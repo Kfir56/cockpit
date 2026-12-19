@@ -899,6 +899,12 @@ export const register: Register = on => {
     return next(e)
   }).catch(($, e, next) => next(e))
 
+  // A fresh settings pane asks again before "Back to defaults" resets.
+  on('ui.open', { id: SETTINGS_PANE }, async ($, e, next) => {
+    await update($, resetArmed, () => false)
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
   on('prompt.submit', async ($, e, next) => {
     const t = Date.now()
     await update($, hints, () => ({ draft: '', items: [] }))

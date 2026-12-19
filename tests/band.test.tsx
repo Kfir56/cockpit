@@ -543,6 +543,20 @@ test('typing events are computed once per pause, whichever event fires', async (
   await ui.unmount()
 })
 
+test('Back to defaults asks again after the pane is closed and reopened', async ($, on) => {
+  stubEngine(on, { store: { prefs: { off: ['git'] } } })
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  let p = await pane($, 'usage-settings')
+  await p.press({ key: 'set-defaults' })
+  expect((await p.find({ type: 'Button', key: 'set-defaults' }))?.props.label).toBe('Sure? Reset settings (pinned skills stay)')
+  await p.unmount()
+  await $.command.run({ command: 'band', args: 'settings' })
+  p = await pane($, 'usage-settings')
+  expect((await p.find({ type: 'Button', key: 'set-defaults' }))?.props.label).toBe('Back to defaults')
+  await p.unmount()
+})
+
 test('budget popups fire once at 80% and once at 100% per day', async ($, on) => {
   const toasts: string[] = []
   stubEngine(on, { store: { prefs: { budget: 2 } }, toasts })
