@@ -854,8 +854,9 @@ export const register: Register = on => {
     }
     const start = startingPrefs(storedPrefs, hasHistory)
     await update($, prefs, () => start.prefs)
-    // Written once, so an existing user keeps the 0.6.0 band and a new one keeps Balanced.
-    if (start.isNew && hasHistory) await $.store.set('prefs', start.prefs)
+    // Saved once, for new and existing users alike: the first session writes cockpit data, so a later start would otherwise
+    // read a new user as an existing one and hand them the 0.6.0 look.
+    if (start.isNew) await $.store.set('prefs', start.prefs)
     await loadSaved($)
     await update($, model, () => null)
     try {

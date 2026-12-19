@@ -28,7 +28,7 @@ const USAGE = {
 }
 
 // Every engine call the mod makes, answered as the engine would.
-function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown; claude?: string; cockpit?: string; latest?: { claude?: string; cockpit?: string }; fetched?: string[]; toasts?: string[]; gets?: string[]; ownClock?: boolean } = {}) {
+function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown; claude?: string; cockpit?: string; latest?: { claude?: string; cockpit?: string }; fetched?: string[]; toasts?: string[]; gets?: string[]; sets?: unknown[]; ownClock?: boolean } = {}) {
   const store: Record<string, unknown> = { ...seed.store }
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.usage', () => ({ value: USAGE }))
@@ -73,7 +73,7 @@ function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store
   }))
   on('settings.read', () => ({ value: { 'ponytail@ponytail': true, 'hyperframes@hyperframes': false } }))
   on('store.get', (_, e) => (seed.gets?.push(e.key), { value: store[e.key] }))
-  on('store.set', (_, e) => ((store[e.key] = e.value), { value: undefined }))
+  on('store.set', (_, e) => (e.key === 'prefs' && seed.sets?.push(e.value), (store[e.key] = e.value), { value: undefined }))
   on('command.register', () => ({ value: { command: 'band' } }))
   on('ui.toast', (_, e) => (seed.toasts?.push(e.text), { value: undefined }))
   if (!seed.ownClock) {
@@ -640,7 +640,7 @@ test('picking Minimal then flipping a chip shows Custom', async ($, on) => {
   expect((await p.find({ type: 'Button', key: 'preset-custom' }))?.props.label).toBe('● Custom')
 })
 
-test('changing alerts keeps the preset, /band off flips it to Custom', async ($, on) => {
+test('changing the band switch keeps the preset, /band off flips it to Custom', async ($, on) => {
   stubEngine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const p = await pane($, 'usage-settings')
@@ -656,4 +656,26 @@ test('the default is Balanced and the 0.6.0 defaults stay frozen', async () => {
   expect(PRESETS.balanced.off).toEqual(['time', 'counts', 'streak', 'cost', 'modes'])
   expect(V060_DEFAULTS.off).toEqual(['streak', 'counts'])
   expect(V060_DEFAULTS.preset).toBe('custom')
+})
+
+test('a new user stays on Balanced in the next session; an existing one stays on 0.6.0', async ($, on) => {
+  const sets: unknown[] = []
+  stubEngine(on, { sets })
+  for (let i = 0; i < 2; i++) {
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  }
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: '$1.50' })).toBe(undefined)
+  expect(sets.length).toBe(1)
+  expect((sets[0] as { preset: string }).preset).toBe('balanced')
+})
+
+test('an existing user without prefs is saved once as 0.6.0 and keeps that band', async ($, on) => {
+  const sets: unknown[] = []
+  stubEngine(on, { sets, store: { days: {} } })
+  for (let i = 0; i < 2; i++) await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: '$1.50' }))?.text).toBe('$1.50')
+  expect(sets.length).toBe(1)
+  expect((sets[0] as { preset: string }).preset).toBe('custom')
 })
