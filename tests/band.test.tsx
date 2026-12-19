@@ -291,6 +291,19 @@ test('the risk ✕ hides the warning until a new risky action', async ($, on) =>
   await ui.unmount()
 })
 
+test('the risk chip comes back for a repeated command', async ($, on) => {
+  stubEngine(on)
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.tool.call({ tool: 'Bash', command: 'git reset --hard' })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'risk-dismiss' })
+  expect(await ui.find({ type: 'Text', text: /⚠/ })).toBe(undefined)
+  await $.tool.call({ tool: 'Bash', command: 'git reset --hard' })
+  expect((await ui.find({ type: 'Text', text: /⚠/ }))?.text).toBe('⚠ git reset --hard')
+  await ui.unmount()
+})
+
 test('bypass permissions stays hidden until the mode changes', async ($, on) => {
   let mode = 'bypassPermissions'
   stubEngine(on, { permMode: () => mode })

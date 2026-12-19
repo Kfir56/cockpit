@@ -35,6 +35,7 @@ const lastTurn = atom({ plugin: 'cockpit', key: 'lastTurn' } as const, [])
 const saved = atom({ plugin: 'cockpit', key: 'saved' } as const, [])
 const risks = atom({ plugin: 'cockpit', key: 'risks' } as const, [])
 // What the risk ✕ hid: warning labels (cleared by the next prompt) and the permission mode it hid "bypass permissions on" for.
+const BYPASS_LABEL = 'bypass permissions on'
 const riskDismissed = atom({ plugin: 'cockpit', key: 'riskDismissed' } as const, { labels: [], mode: undefined })
 const promptLog = atom({ plugin: 'cockpit', key: 'promptLog' } as const, [])
 const todos = atom({ plugin: 'cockpit', key: 'todos' } as const, [])
@@ -469,6 +470,7 @@ async function refreshEnv($: EngineInterface) {
     .map(([id]) => id.split('@')[0]!)
     .sort()
 
+  const modeNow = typeof permissions?.defaultMode === 'string' ? permissions.defaultMode : undefined
   await update($, env, () => ({
     connectors,
     plugins,
@@ -477,10 +479,9 @@ async function refreshEnv($: EngineInterface) {
       .map(c => ({ name: c.name, description: c.description, plugin: c.plugin }))
       .sort((a, b) => a.name.localeCompare(b.name)),
     commands: commands.length,
-    mode: typeof permissions?.defaultMode === 'string' ? permissions.defaultMode : undefined,
+    mode: modeNow,
   }))
   // A hidden "bypass permissions on" comes back once the mode has changed.
-  const modeNow = typeof permissions?.defaultMode === 'string' ? permissions.defaultMode : undefined
   await update($, riskDismissed, d => (d.mode && d.mode !== modeNow ? { ...d, mode: undefined } : d))
 }
 
@@ -1560,15 +1561,15 @@ export const register: Register = on => {
     const evNow = await read($, env)
     const dismissed = await read($, riskDismissed)
     const bypassShown = evNow?.mode === 'bypassPermissions' && dismissed.mode !== evNow.mode
-    const riskLabels = [...riskList.filter(r => !dismissed.labels.includes(r)), ...(bypassShown ? ['bypass permissions on'] : [])].filter(
+    const riskLabels = [...riskList.filter(r => !dismissed.labels.includes(r)), ...(bypassShown ? [BYPASS_LABEL] : [])].filter(
       r => !pr.riskOff.includes(r),
     )
     if (shows('risk') && riskLabels.length) {
       const label = `⚠ ${riskLabels.join(' · ')}`
       const hide = () =>
         void update($, riskDismissed, d => ({
-          labels: [...new Set([...d.labels, ...riskLabels])].filter(l => l !== 'bypass permissions on'),
-          mode: riskLabels.includes('bypass permissions on') ? evNow?.mode : d.mode,
+          labels: [...new Set([...d.labels, ...riskLabels])].filter(l => l !== BYPASS_LABEL),
+          mode: riskLabels.includes(BYPASS_LABEL) ? evNow?.mode : d.mode,
         }))
       add(
         1,
