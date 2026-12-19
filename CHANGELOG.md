@@ -2,6 +2,11 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.9.0
+
+### Added
+- Colour themes: Default, Calm, Mono and Contrast, picked in Settings under Look with a small preview. Red always means danger.
+
 ## 0.8.0
 
 ### Added

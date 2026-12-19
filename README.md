@@ -62,7 +62,20 @@ Pick a starting look with one click, in Settings or on the welcome card the firs
 | Balanced (new installs) | Minimal plus Model, Changes, Timer, Cache and Git | Suggestions, tips and model fit on |
 | Everything | Every chip, with a second row | Everything on |
 
-New installs start on Balanced. If you used cockpit before, your band stays exactly as it was and shows Custom. Presets only touch the chips, the second row, the details card sections and the typing helpers. Alerts, budget, risk list, short labels, meters and pins stay as you set them.
+New installs start on Balanced. If you used cockpit before, your band stays exactly as it was and shows Custom. Presets only touch the chips, the second row, the details card sections and the typing helpers. Alerts, budget, risk list, short labels, meters, theme and pins stay as you set them.
+
+## Themes
+
+Settings, Look, Colours. Four choices; red always means danger in all of them.
+
+| Theme | For |
+| --- | --- |
+| Default | Green, orange and red, as before. |
+| Calm | Quieter cool colours for the fine states, if the bright ones tire you. |
+| Mono | No colour except red: plain text and plain bars, so only danger stands out. |
+| Contrast | The strong colours in bold, easier to read at a glance. |
+
+A small preview in Settings shows each theme's meter at 30%, 70% and 90%. Themes use your Claude Code colours, so they follow light and dark mode. Presets never change your theme.
 
 ## Every chip, in one sentence
 
@@ -92,7 +105,7 @@ On the band, room-left chips (Context, limits, cache) sit on the left, then safe
 - **Room left**: Context, limits, cache and cost chips (on the band, Cost sits with the other chips on the right), popups at any percent you type (1 to 100), and a daily budget.
 - **Safety**: risk, changes, git, timer and updates chips, and which risky actions to watch.
 - **While you type**: the model chip, suggestions, vague-prompt tips, model and thinking suggestions, and how many to show.
-- **Look**: the modes chip and which modes to show, a second row or `+N more`, short labels, meter bars.
+- **Look**: the modes chip and which modes to show, a second row or `+N more`, short labels, meter bars, and the colour theme.
 - **Details card**: which sections to show.
 - **Skills in every session**: the skills your CLAUDE.md or a plugin hook already loads, plus skills you pin. Type to find a skill and pin it; Claude loads pinned skills at the start of each new session.
 - **Fun**: streak, time and counts chips, a break reminder and record popups.

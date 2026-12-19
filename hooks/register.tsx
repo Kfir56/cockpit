@@ -4,6 +4,8 @@ import type { EngineInterface, Register, RenderChildren, SessionMeasureInput, Se
 import { applyPreset, startingPrefs, withPatch, type PresetName } from './presets'
 import { CARD_LABELS, CARD_SECTIONS, CHIPS, CHIP_HELP, CHIP_SHORT, DEFAULT_PREFS, RISK_LABELS, SETTINGS_GROUPS, normalizePrefs, resetPrefs } from './prefs'
 import type { SettingsGroup } from './prefs'
+import { THEME_LABELS, THEME_NAMES, color, isBold, roleFor } from './theme'
+import type { Role, ThemeName } from './theme'
 import { CONNECTOR_INFO, isBigJob, pickModel, suggest, vagueTip } from './suggest'
 import { CHECK_EVERY_MS, CLAUDE_LATEST_URL, COCKPIT_LATEST_URL, MIN_CLAUDE, buildItems, cmpVersion, isNewer, versionOf } from './updates'
 import type { UpdatesSeen } from './updates'
@@ -50,7 +52,7 @@ const welcome = atom({ plugin: 'cockpit', key: 'welcome' } as const, false)
 const autoSkills = atom({ plugin: 'cockpit', key: 'autoSkills' } as const, [])
 const hints = atom({ plugin: 'cockpit', key: 'hints' } as const, { draft: '', items: [] })
 // Shape tag: prefs from before the settings pane are read again from $.store.
-const prefs = atom({ plugin: 'cockpit', key: 'prefs' } as const, DEFAULT_PREFS, { shape: 'prefs-5' })
+const prefs = atom({ plugin: 'cockpit', key: 'prefs' } as const, DEFAULT_PREFS, { shape: 'prefs-6' })
 const life = atom({ plugin: 'cockpit', key: 'life' } as const, null)
 const banked = atom({ plugin: 'cockpit', key: 'banked' } as const, { usd: 0, mins: 0, tools: 0, turns: 0 })
 const isCounted = atom({ plugin: 'cockpit', key: 'isCounted' } as const, false)
@@ -151,7 +153,6 @@ const clockFmt = (ms: number) => {
 const usd = (n: number) => `$${n.toFixed(2)}`
 const minsUntil = (at: number, from: number) => Math.max(0, (at - from) / 60000)
 const clamp = (v: number) => Math.min(100, Math.max(0, Math.round(v)))
-const tone = (p: number) => (p >= 85 ? 'error' : p >= 60 ? 'warning' : 'success')
 const sparkline = (xs: number[]) => xs.map(x => SPARK[Math.min(7, Math.floor((clamp(x) / 100) * 8))]).join('')
 const dayKey = (t: number) => {
   const d = new Date(t)
@@ -1102,6 +1103,7 @@ export const register: Register = on => {
     const skillList = (await read($, skillsUsed)).map(x => x.split(':').pop() ?? x)
     const u = await read($, usage)
     const open = list.filter(x => x.status !== 'completed')
+    const th = (await getPrefs($)).theme
     const head = (title: string) => (
       <Box key={`rh-${title}`} paddingTop="sm">
         <Text weight="semibold">{title}</Text>
@@ -1116,7 +1118,7 @@ export const register: Register = on => {
         {head(`Still open (${open.length})`)}
         {open.length ? (
           open.map((x, i) => (
-            <Text key={`todo-${i}`} size="caption" color={x.status === 'in_progress' ? 'claude' : undefined}>
+            <Text key={`todo-${i}`} size="caption" color={x.status === 'in_progress' ? color(th, 'accent', e.surface) : undefined}>
               {`${x.status === 'in_progress' ? '▶' : '○'} ${x.content}`}
             </Text>
           ))
@@ -1151,6 +1153,7 @@ export const register: Register = on => {
   on('ui.render', { component: 'Pane', requestId: UPDATES_PANE }, async ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e)
     const up = await read($, updates)
+    const th = (await getPrefs($)).theme
     const recheck = <Button key="upd-check" plain label="Check now" onPress={() => void checkUpdates($, true).catch(() => undefined)} />
     if (!up) return <Box flexDirection="column" gap="xs"><Text dimColor>Not checked yet.</Text>{recheck}</Box>
     const when = up.checkedAt ? `Checked ${new Date(up.checkedAt).toLocaleString()}.` : 'Could not reach the update sources yet.'
@@ -1165,7 +1168,7 @@ export const register: Register = on => {
             <Box key={`upd-${i}`} flexDirection="column" gap="xs" paddingTop="sm">
               <Box key={`upd-head-${i}`} flexDirection="row" gap="sm" alignItems="center">
                 <Text weight="medium">{x.name}</Text>
-                <Text size="caption" tabular color={isDue ? 'warning' : undefined} dimColor={!isDue}>
+                <Text size="caption" tabular color={isDue ? color(th, 'warn', e.surface) : undefined} dimColor={!isDue}>
                   {isDue ? `${x.current} → ${x.latest}` : x.latest ? `${x.current} · up to date` : `${x.current} · newest unknown`}
                 </Text>
               </Box>
@@ -1419,6 +1422,29 @@ export const register: Register = on => {
             pill('meters', 'Meter bars', p.meters === 'bar', set({ meters: p.meters === 'bar' ? 'number' : 'bar' })),
           ]),
           note('look-help', 'No second row: chips that do not fit fold behind “+N more”.'),
+          <Box key="theme-row" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap="md" rowGap="xs">
+            <Text size="caption" dimColor>Colours:</Text>
+            {THEME_NAMES.map(n => (
+              <Button
+                key={`theme-${n}`}
+                plain
+                dimColor={p.theme !== n}
+                label={`${p.theme === n ? '●' : '○'} ${THEME_LABELS[n]}`}
+                onPress={() => void savePrefs($, withPatch(p, { theme: n }))}
+              />
+            ))}
+          </Box>,
+          <Box key="theme-preview" flexDirection="row" columnGap="md" alignItems="center">
+            {[30, 70, 90].map(v => (
+              <Box key={`pv-${v}`} flexDirection="row" gap="xs" alignItems="center">
+                <Box width={5} height={e.surface === 'terminal' ? 1 : 0.3} backgroundColor={color(p.theme, 'track', e.surface)}>
+                  <Box width={`${v}%`} height={e.surface === 'terminal' ? 1 : 0.3} backgroundColor={color(p.theme, roleFor(v), e.surface) ?? 'text'} />
+                </Box>
+                <Text size="caption" weight={isBold(p.theme) ? 'bold' : 'medium'} tabular color={v < 60 ? undefined : color(p.theme, roleFor(v), e.surface)}>{`${v}%`}</Text>
+              </Box>
+            ))}
+          </Box>,
+          note('theme-help', 'Red always means danger. Mono uses no other colour; Contrast is bold; Calm is quieter.'),
         ])}
 
         {group('card', 'Details card', `${CARD_SECTIONS.length - p.cardOff.length} of ${CARD_SECTIONS.length} sections`, [
@@ -1507,11 +1533,13 @@ export const register: Register = on => {
     // Sizes are text cells on every surface.
     const BAR_W = 5
     const BAR_H = isTerminal ? 1 : 0.3
-    const TRACK = isTerminal ? 'userMessageBackground' : 'promptBorder'
-
+    const th: ThemeName = pr.theme
+    const hue = (r: Role) => color(th, r, e.surface)
+    const strong = isBold(th) ? ('bold' as const) : ('medium' as const)
+    // A bar needs a fill even when the theme draws the role plain.
     const bar = (pct: number, w = BAR_W) => (
-      <Box width={w} height={BAR_H} backgroundColor={TRACK}>
-        {pct ? <Box width={`${pct}%`} height={BAR_H} backgroundColor={tone(pct)} /> : null}
+      <Box width={w} height={BAR_H} backgroundColor={hue('track')}>
+        {pct ? <Box width={`${pct}%`} height={BAR_H} backgroundColor={hue(roleFor(pct)) ?? 'text'} /> : null}
       </Box>
     )
 
@@ -1522,18 +1550,18 @@ export const register: Register = on => {
         <Box key={key} flexDirection="row" gap="xs" alignItems="center" flexShrink={0}>
           <Text size="caption" dimColor>{label}</Text>
           {pct == null || !showBar ? null : bar(pct)}
-          <Text size="caption" weight="medium" tabular color={pct == null || pct < 60 ? undefined : tone(pct)}>
+          <Text size="caption" weight={strong} tabular color={pct == null || pct < 60 ? undefined : hue(roleFor(pct))}>
             {pct == null ? '–' : `${pct}%`}
           </Text>
-          {extra ? <Text size="caption" color="warning" tabular>{extra}</Text> : null}
+          {extra ? <Text size="caption" color={hue('warn')} tabular>{extra}</Text> : null}
         </Box>
       )
     }
 
-    const chip = (key: string, icon: string, value: string, color?: string) => (
+    const chip = (key: string, icon: string, value: string, tint?: string) => (
       <Box key={key} flexDirection="row" gap="xs" alignItems="center" flexShrink={0}>
         <Text size="caption" dimColor>{icon}</Text>
-        <Text size="caption" weight="medium" tabular color={color}>{value}</Text>
+        <Text size="caption" weight={strong} tabular color={tint}>{value}</Text>
       </Box>
     )
 
@@ -1595,7 +1623,7 @@ export const register: Register = on => {
         up?.isBelowMinimum ? 0 : 6,
         label,
         <Button key="updates" plain onPress={() => void $.ui.open({ id: UPDATES_PANE, title: 'Updates' })}>
-          <Text size="caption" weight="medium" color={up?.isBelowMinimum ? 'error' : 'suggestion'}>{label}</Text>
+          <Text size="caption" weight={strong} color={up?.isBelowMinimum ? hue('bad') : hue('link')}>{label}</Text>
         </Button>,
         'updates',
       )
@@ -1649,7 +1677,7 @@ export const register: Register = on => {
     if (shows('turn') && (isRunning || tc.lastMs != null)) {
       // Running: how long this turn has taken. Idle: how long the last one took.
       const v = isRunning ? clockFmt(t - tc.startedAt!) : `last ${clockFmt(tc.lastMs!)}`
-      add(1, 2, `⏳ ${v}`, chip('turn', '⏳', v, isRunning ? 'claude' : undefined), 'turn')
+      add(1, 2, `⏳ ${v}`, chip('turn', '⏳', v, isRunning ? hue('accent') : undefined), 'turn')
     }
     if (shows('time')) add(2, 6, `⏱ ${span(hereMins)}`, chip('time', '⏱', span(hereMins)), 'time')
     if (shows('counts')) {
@@ -1665,7 +1693,7 @@ export const register: Register = on => {
         0,
         soon ? 3 : 10,
         `⚡ ${text}`,
-        <Text key="cache" size="caption" tabular color={soon ? 'warning' : cacheWarm ? 'success' : 'inactive'}>{`⚡ ${text}`}</Text>,
+        <Text key="cache" size="caption" tabular color={soon ? hue('warn') : cacheWarm ? hue('good') : 'inactive'}>{`⚡ ${text}`}</Text>,
         'cache',
       )
     }
@@ -1780,7 +1808,7 @@ export const register: Register = on => {
           {pickerRow}
           {modelRow}
           {limitWarn ? (
-            <Text key="hint-limit" size="caption" color="warning">{`⚠ ${limitWarn}`}</Text>
+            <Text key="hint-limit" size="caption" color={hue('warn')}>{`⚠ ${limitWarn}`}</Text>
           ) : null}
           {tip ? <Text key="hint-tip" size="caption" dimColor>{`✎ ${tip}`}</Text> : null}
           {hint.items.length ? (
@@ -1914,7 +1942,7 @@ export const register: Register = on => {
         <Box width={10} flexShrink={0}><Text size="caption" dimColor>Context</Text></Box>
         <Text size="caption" tabular>{`${k(u.context.tokens)} of ${k(u.context.window)} tokens`}</Text>
         {ctxHistory.length > 1 ? (
-          <Box mono><Text size="caption" color={tone(clamp(ctxHistory[ctxHistory.length - 1] ?? 0))}>{sparkline(ctxHistory)}</Text></Box>
+          <Box mono><Text size="caption" color={hue(roleFor(clamp(ctxHistory[ctxHistory.length - 1] ?? 0)))}>{sparkline(ctxHistory)}</Text></Box>
         ) : null}
         <Text size="caption" dimColor>{`${u.context.tokens != null ? `${k(Math.max(0, u.context.window - u.context.tokens))} left · ` : ''}conversation memory, compacts near full`}</Text>
       </Box>,
@@ -1926,7 +1954,7 @@ export const register: Register = on => {
           LABELS[x.kind] ?? x.kind,
           `${clamp(x.percent)}% used${resets ? ` · resets in ${resets}` : ''}`,
           eta != null ? `at this pace full in ~${span(eta)}` : undefined,
-          eta != null ? 'warning' : undefined,
+          eta != null ? hue('warn') : undefined,
         )
       }),
       u.cache && has('cache')
