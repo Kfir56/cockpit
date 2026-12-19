@@ -34,7 +34,7 @@ export const CHIP_HELP: Record<Chip, string> = {
   cost: 'Cost: what this session has cost so far, in dollars.',
   modes: 'Modes: modes that plugins add (like caveman). A filled dot is on. Click one to switch it.',
   changes: 'Changes: the files Claude edited in its last turn, and how many lines. Click it to see them.',
-  risk: 'Risk: a red warning when Claude does something hard to undo, like a force push or a recursive delete. It clears on your next prompt.',
+  risk: 'Risk: a red warning when Claude does something hard to undo, like a force push or a recursive delete. Most warnings clear on your next prompt; "bypass permissions on" stays while that mode is on.',
   updates: 'Updates: shows when a newer Claude Code or cockpit is out. Red means Claude Code is too old for the band.',
 }
 

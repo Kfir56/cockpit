@@ -638,10 +638,10 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
     case 'reset':
       if (chip === 'all') {
         await save(resetPrefs(p, true))
-        return 'Settings, pinned skills and hidden modes reset.'
+        return 'Settings, pinned skills and hidden modes are back to Balanced.'
       }
       await save(resetPrefs(p, false))
-      return 'Settings reset. Pinned skills and hidden modes kept; `/band reset all` clears them too.'
+      return 'Settings are back to Balanced. Pinned skills and hidden modes kept; `/band reset all` clears them too.'
     case 'prompts':
       await $.ui.open({ id: PROMPTS_PANE, title: 'Saved prompts' })
       return 'Saved prompts pane opened.'
@@ -668,7 +668,7 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
       return 'Settings pane opened.'
     case 'welcome':
       await update($, welcome, () => true)
-      return 'Welcome card shown.'
+      return p.isHidden ? 'The band is hidden, so the welcome card has nowhere to show. Run `/band show` first.' : 'Welcome card shown.'
     case 'skills':
       await $.ui.open({ id: SKILLS_PANE, title: 'Skills' })
       return 'Skills pane opened.'
@@ -704,8 +704,8 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
         '/band settings every option, in a pane',
         '/band welcome  show the welcome card again',
         '/band pin <skill> · /band unpin <skill>   load a skill in every session',
-        '/band reset    settings back to defaults (pinned skills and hidden modes stay)',
-        '/band reset all   settings, pinned skills and hidden modes back to defaults',
+        '/band reset    settings back to Balanced (pinned skills and hidden modes stay)',
+        '/band reset all   settings, pinned skills and hidden modes back to Balanced',
       ].join('\n')
   }
 }
@@ -856,9 +856,10 @@ export const register: Register = on => {
     await update($, now, () => Date.now())
     const storedPrefs = await $.store.get('prefs')
     let hasHistory = false
-    for (const k of ['prefs', 'days', 'lifetime', 'records', 'saved', 'unlocked', 'updatesSeen']) {
+    for (const k of ['days', 'lifetime', 'records', 'saved', 'unlocked', 'updatesSeen', 'knownModes', 'picks']) {
       if ((await $.store.get(k)) != null) hasHistory = true
     }
+    if (storedPrefs != null) hasHistory = true
     const start = startingPrefs(storedPrefs, hasHistory)
     await update($, prefs, () => start.prefs)
     // Saved once, for new and existing users alike: the first session writes cockpit data, so a later start would otherwise
@@ -1452,7 +1453,7 @@ export const register: Register = on => {
             key="set-defaults"
             plain
             dimColor={!armed}
-            label={armed ? 'Sure? Reset settings (pins and hidden modes stay)' : 'Back to defaults'}
+            label={armed ? 'Sure? Back to Balanced (pins and hidden modes stay)' : 'Back to defaults'}
             onPress={() => {
               if (!armed) return void update($, resetArmed, () => true)
               void update($, resetArmed, () => false)
@@ -1789,7 +1790,7 @@ export const register: Register = on => {
               onPress={() => void closeWelcome(applyPreset(pr, n))}
             />
           ))}
-          {pr.preset === 'custom' ? <Button key="welcome-custom" plain label="● Custom" onPress={() => {}} /> : null}
+          {pr.preset === 'custom' && !tight ? <Button key="welcome-custom" plain label="● Custom" onPress={() => {}} /> : null}
           {tight ? null : (
             <Button
               key="welcome-details"

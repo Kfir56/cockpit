@@ -523,7 +523,7 @@ test('Back to defaults needs a second click', async ($, on) => {
   const p = await pane($, 'usage-settings')
   await p.press({ key: 'grp-safety' })
   await p.press({ key: 'set-defaults' })
-  expect((await p.find({ type: 'Button', key: 'set-defaults' }))?.props.label).toBe('Sure? Reset settings (pins and hidden modes stay)')
+  expect((await p.find({ type: 'Button', key: 'set-defaults' }))?.props.label).toBe('Sure? Back to Balanced (pins and hidden modes stay)')
   expect((await p.find({ type: 'Button', key: 'set-chip-git' }))?.props.label).toBe('○ Git')
   await p.press({ key: 'set-defaults' })
   expect((await p.find({ type: 'Button', key: 'set-chip-git' }))?.props.label).toBe('● Git')
@@ -557,7 +557,7 @@ test('Back to defaults asks again after the pane is closed and reopened', async 
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   let p = await pane($, 'usage-settings')
   await p.press({ key: 'set-defaults' })
-  expect((await p.find({ type: 'Button', key: 'set-defaults' }))?.props.label).toBe('Sure? Reset settings (pins and hidden modes stay)')
+  expect((await p.find({ type: 'Button', key: 'set-defaults' }))?.props.label).toBe('Sure? Back to Balanced (pins and hidden modes stay)')
   await p.unmount()
   await $.command.run({ command: 'band', args: 'settings' })
   p = await pane($, 'usage-settings')
@@ -773,4 +773,30 @@ test('every chip has help and sits in one group', async ($, on) => {
   await p.press({ key: 'grp-safety' })
   expect(await p.find({ type: 'Text', text: CHIP_HELP.risk })).toBeDefined()
   await p.unmount()
+})
+
+test('an existing user at 50 columns gets a one-line welcome row', async ($, on) => {
+  stubEngine(on, { store: { ...NOWELCOME, days: { '2026-12-18': { usd: 1, mins: 30 } } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop', props: { ...BAND.props, bodyColumns: 50 } })
+  expect(await ui.find({ type: 'Button', key: 'welcome-ok' })).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: 'welcome-balanced' })).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: 'welcome-custom' })).toBe(undefined)
+  expect(await ui.find({ type: 'Button', key: 'welcome-details' })).toBe(undefined)
+  expect((await ui.find({ type: 'Text', text: 'Context' }))?.text).toBe('Context')
+})
+
+test('/band welcome tells you to show the band when it is hidden; reset replies say Balanced', async ($, on) => {
+  stubEngine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect((await $.command.run({ command: 'band', args: 'welcome' })).text).toBe('Welcome card shown.')
+  await $.command.run({ command: 'band', args: 'hide' })
+  expect((await $.command.run({ command: 'band', args: 'welcome' })).text).toMatch(/\/band show/)
+  expect((await $.command.run({ command: 'band', args: 'reset' })).text).toMatch(/Balanced/)
+  expect((await $.command.run({ command: 'band', args: 'reset all' })).text).toMatch(/Balanced/)
+  expect((await $.command.run({ command: 'band', args: 'help' })).text).toMatch(/\/band reset +settings back to Balanced/)
+})
+
+test('the risk help does not promise every warning clears on the next prompt', async () => {
+  expect(CHIP_HELP.risk).toMatch(/bypass permissions/)
 })

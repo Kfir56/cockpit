@@ -13,7 +13,7 @@ All notable changes to cockpit. Format follows [Keep a Changelog](https://keepac
 - Settings are grouped by the question they answer: Room left, Safety, While you type, Look, Details card, Skills in every session and Fun.
 - New installs start on Balanced, a calmer band. If you used cockpit before, your band stays as it was and shows Custom.
 - Back to defaults and `/band reset` now return to Balanced (pinned skills and hidden modes still stay).
-- On a narrow band the welcome card keeps to one line.
+- On a narrow band the welcome card keeps its buttons to one line.
 
 ## 0.6.1
 
