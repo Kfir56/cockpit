@@ -934,3 +934,35 @@ test('the card shows headed groups and the footer opens Changes and Updates', as
   expect(opened.at(-1)).toBe('usage-updates')
   await ui.unmount()
 })
+
+test('the card never says none while bypass permissions is on', async ($, on) => {
+  stubEngine(on, { permMode: () => 'bypassPermissions' })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'toggle' })
+  expect((await ui.find({ type: 'Text', text: /⚠ none/ }))).toBe(undefined)
+  expect(await ui.find({ type: 'Text', text: /bypass permissions on/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a hidden bypass warning comes back when the mode changes and returns within one session', async ($, on) => {
+  let mode = 'bypassPermissions'
+  stubEngine(on, { permMode: () => mode })
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', () => ({ text: '' }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'risk-dismiss' })
+  expect(await ui.find({ type: 'Text', text: /⚠/ })).toBe(undefined)
+  const turn = async (id: string) => {
+    await $.turn.start({ text: 'go', turnId: id })
+    await $.turn.complete({ turnId: id, durationMs: 5000, reason: 'answer', answer: 'done', isAborted: false })
+  }
+  mode = 'default'
+  await turn('t1')
+  mode = 'bypassPermissions'
+  await turn('t2')
+  expect((await ui.find({ type: 'Text', text: /bypass permissions on/ }))?.text).toBe('⚠ bypass permissions on')
+  await ui.unmount()
+})

@@ -34,8 +34,8 @@ const turnFiles = atom({ plugin: 'cockpit', key: 'turnFiles' } as const, [])
 const lastTurn = atom({ plugin: 'cockpit', key: 'lastTurn' } as const, [])
 const saved = atom({ plugin: 'cockpit', key: 'saved' } as const, [])
 const risks = atom({ plugin: 'cockpit', key: 'risks' } as const, [])
-// What the risk ✕ hid: warning labels (cleared by the next prompt) and the permission mode it hid "bypass permissions on" for.
 const BYPASS_LABEL = 'bypass permissions on'
+// What the risk ✕ hid: warning labels (cleared by the next prompt) and the permission mode it hid "bypass permissions on" for.
 const riskDismissed = atom({ plugin: 'cockpit', key: 'riskDismissed' } as const, { labels: [], mode: undefined })
 const promptLog = atom({ plugin: 'cockpit', key: 'promptLog' } as const, [])
 const todos = atom({ plugin: 'cockpit', key: 'todos' } as const, [])
@@ -442,6 +442,15 @@ function guessName(id: string, tools: string[]) {
   }
   const [best, n] = [...counts].sort((a, b) => b[1] - a[1])[0] ?? []
   return best && n! >= Math.max(2, tools.length * 0.6) ? titleCase(best) : `Connector ${id.slice(0, 4)}`
+}
+
+/** Every standing warning (stored risks plus bypass mode, minus the ones switched off), and which of them the ✕ has not hidden. */
+async function riskState($: EngineInterface, riskOff: string[]) {
+  const ev = await read($, env)
+  const dismissed = await read($, riskDismissed)
+  const all = [...(await read($, risks)), ...(ev?.mode === 'bypassPermissions' ? [BYPASS_LABEL] : [])].filter(r => !riskOff.includes(r))
+  const shown = all.filter(r => (r === BYPASS_LABEL ? dismissed.mode !== ev?.mode : !dismissed.labels.includes(r)))
+  return { all, shown, mode: ev?.mode }
 }
 
 async function refreshEnv($: EngineInterface) {
@@ -1557,25 +1566,19 @@ export const register: Register = on => {
         add(0, x === five ? 1 : 4, `${label} ▬▬▬▬▬ 100% ${eta ?? ''}`, meter(x.kind, label, x.percent, eta), x.kind)
       }
     }
-    const riskList = await read($, risks)
-    const evNow = await read($, env)
-    const dismissed = await read($, riskDismissed)
-    const bypassShown = evNow?.mode === 'bypassPermissions' && dismissed.mode !== evNow.mode
-    const riskLabels = [...riskList.filter(r => !dismissed.labels.includes(r)), ...(bypassShown ? [BYPASS_LABEL] : [])].filter(
-      r => !pr.riskOff.includes(r),
-    )
+    const { shown: riskLabels, mode: evMode } = await riskState($, pr.riskOff)
     if (shows('risk') && riskLabels.length) {
       const label = `⚠ ${riskLabels.join(' · ')}`
       const hide = () =>
         void update($, riskDismissed, d => ({
           labels: [...new Set([...d.labels, ...riskLabels])].filter(l => l !== BYPASS_LABEL),
-          mode: riskLabels.includes(BYPASS_LABEL) ? evNow?.mode : d.mode,
+          mode: riskLabels.includes(BYPASS_LABEL) ? evMode : d.mode,
         }))
       add(
         1,
         1,
         label + ' ✕',
-        <Box key="risk" flexDirection="row" alignItems="center" gap="xs">
+        <Box key="risk" flexDirection="row" alignItems="center" gap="xs" flexShrink={0}>
           <Text size="caption" weight="semibold" color="error">{label}</Text>
           <Button key="risk-dismiss" plain dimColor label="✕" onPress={hide} />
         </Box>,
@@ -1889,7 +1892,7 @@ export const register: Register = on => {
       const shown = rows.flat().filter(Boolean)
       return shown.length ? [head(`h-${key}`, text), ...shown] : []
     }
-    const riskNow = (await read($, risks)).filter(r => !pr.riskOff.includes(r))
+    const riskCard = await riskState($, pr.riskOff)
     const changedNow = await read($, lastTurn)
     const changedPlus = changedNow.reduce((n, c) => n + (c.added ?? 0), 0)
     const changedMinus = changedNow.reduce((n, c) => n + (c.removed ?? 0), 0)
@@ -1900,8 +1903,8 @@ export const register: Register = on => {
           {changedNow.length ? `✎ ${changedNow.length} file${changedNow.length === 1 ? '' : 's'}${changedPlus || changedMinus ? ` +${changedPlus} −${changedMinus}` : ''}` : 'none yet'}
         </Text>
         <Button key="card-see" plain dimColor label="[see]" onPress={() => void $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' })} />
-        <Text size="caption" color={riskNow.length ? 'error' : undefined} dimColor={!riskNow.length}>
-          {riskNow.length ? `⚠ ${riskNow.join(' · ')}` : '⚠ none'}
+        <Text size="caption" color={riskCard.shown.length ? 'error' : undefined} dimColor={!riskCard.shown.length}>
+          {riskCard.shown.length ? `⚠ ${riskCard.shown.join(' · ')}` : riskCard.all.length ? `⚠ ${riskCard.all.join(' · ')} (hidden)` : '⚠ none'}
         </Text>
       </Box>
     )
@@ -1946,21 +1949,21 @@ export const register: Register = on => {
       ]),
       ...group('prompts', 'Your prompts', [
         ev && has('connected') ? (
-            <Box key="d-skills" flexDirection="row" gap="sm" alignItems="flex-start">
-              <Box width={10} flexShrink={0}><Text size="caption" dimColor>Skills</Text></Box>
-              <Box flexDirection="row" flexWrap="wrap" columnGap="sm" flexShrink={1} alignItems="center">
-                {skillNames.map(n => (
-                  <Button key={`used-${n}`} plain label={`/${n}`} onPress={() => void $.prompt.fill({ text: `/${n} ` })} />
-                ))}
-                <Button
-                  key="browse"
-                  plain
-                  dimColor
-                  label={`Browse all ${ev.skills.length} ▸`}
-                  onPress={() => void $.ui.open({ id: SKILLS_PANE, title: 'Skills' })}
-                />
-              </Box>
+          <Box key="d-skills" flexDirection="row" gap="sm" alignItems="flex-start">
+            <Box width={10} flexShrink={0}><Text size="caption" dimColor>Skills</Text></Box>
+            <Box flexDirection="row" flexWrap="wrap" columnGap="sm" flexShrink={1} alignItems="center">
+              {skillNames.map(n => (
+                <Button key={`used-${n}`} plain label={`/${n}`} onPress={() => void $.prompt.fill({ text: `/${n} ` })} />
+              ))}
+              <Button
+                key="browse"
+                plain
+                dimColor
+                label={`Browse all ${ev.skills.length} ▸`}
+                onPress={() => void $.ui.open({ id: SKILLS_PANE, title: 'Skills' })}
+              />
             </Box>
+          </Box>
         ) : null,
         ev && has('connected') ? (
           <Box key="d-env-hint">
@@ -1981,34 +1984,34 @@ export const register: Register = on => {
       ]),
       ...group('setup', 'Your setup · click one to use it', [
         ev && has('connected') ? (
-            <Box key="d-conn" flexDirection="row" gap="sm" alignItems="flex-start">
-              <Box width={10} flexShrink={0}><Text size="caption" dimColor>Connectors</Text></Box>
-              <Box flexDirection="row" flexWrap="wrap" columnGap="md" rowGap="xs" flexShrink={1}>
-                {ev.connectors.length
-                  ? ev.connectors.map(c => (
-                      <Box key={`conn-box-${c.name}`} flexDirection="column" width={20}>
-                        <Button
-                          key={`conn-${c.name}`}
-                          plain
-                          label={c.name}
-                          onPress={() => void $.prompt.fill({ text: `Use ${c.name} to ` })}
-                        />
-                        <Text size="caption" dimColor wrap="truncate">
-                          {`${CONNECTOR_INFO[c.name]?.desc ?? 'connector'} · ${c.tools} tools`}
-                        </Text>
-                      </Box>
-                    ))
-                  : <Text size="caption" dimColor>none</Text>}
-              </Box>
+          <Box key="d-conn" flexDirection="row" gap="sm" alignItems="flex-start">
+            <Box width={10} flexShrink={0}><Text size="caption" dimColor>Connectors</Text></Box>
+            <Box flexDirection="row" flexWrap="wrap" columnGap="md" rowGap="xs" flexShrink={1}>
+              {ev.connectors.length
+                ? ev.connectors.map(c => (
+                    <Box key={`conn-box-${c.name}`} flexDirection="column" width={20}>
+                      <Button
+                        key={`conn-${c.name}`}
+                        plain
+                        label={c.name}
+                        onPress={() => void $.prompt.fill({ text: `Use ${c.name} to ` })}
+                      />
+                      <Text size="caption" dimColor wrap="truncate">
+                        {`${CONNECTOR_INFO[c.name]?.desc ?? 'connector'} · ${c.tools} tools`}
+                      </Text>
+                    </Box>
+                  ))
+                : <Text size="caption" dimColor>none</Text>}
             </Box>
+          </Box>
         ) : null,
         ev && has('connected') ? (
-            line(
-              'd-plugins',
-              'Plugins',
-              ev.plugins.length ? ev.plugins.join(' · ') : 'none',
-              ev.plugins.length ? `${ev.plugins.length} on` : undefined,
-            )
+          line(
+            'd-plugins',
+            'Plugins',
+            ev.plugins.length ? ev.plugins.join(' · ') : 'none',
+            ev.plugins.length ? `${ev.plugins.length} on` : undefined,
+          )
         ) : null,
       ]),
       <Box key="d-foot" flexDirection="row" justifyContent="space-between" alignItems="center" paddingTop="xs">

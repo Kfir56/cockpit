@@ -10,7 +10,7 @@ All notable changes to cockpit. Format follows [Keep a Changelog](https://keepac
 - The details card is grouped under Room left, This session, Your prompts, Today and Your setup, with Changes and Updates buttons in its footer.
 
 ### Changed
-- The band is ordered room, then safety, then the rest.
+- The band is ordered room, then safety, then the rest. If you used cockpit before, you will see Cache move to the left next to the meters, and Risk move to the right side next to Changes.
 
 ## 0.7.0
 
