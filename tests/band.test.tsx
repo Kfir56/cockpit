@@ -1,0 +1,402 @@
+// @ts-nocheck -- stubs answer only the fields the mod reads; the module itself is fully type-checked.
+import { expect, test } from 'claude-code/testing'
+
+const BAND = {
+  plugin: 'cockpit',
+  component: 'AbovePrompt',
+  props: {
+    hasSurvey: false,
+    isCollapsed: false,
+    isWorking: false,
+    maxRows: 6,
+    bodyColumns: 120,
+    scroll: { offset: 0, bodyRows: 6 },
+    view: {},
+  },
+} as const
+
+const USAGE = {
+  startedAt: Date.now() - 42 * 60000,
+  context: { percent: 31, tokens: 62000, window: 200000 },
+  rateLimits: [
+    { kind: 'five_hour', percentUsed: 40, resetsAt: new Date(Date.now() + 3600000).toISOString() },
+    { kind: 'seven_day', percentUsed: 12 },
+  ],
+  cost: { usd: 1.5 },
+}
+
+// Every engine call the mod makes, answered as the engine would.
+function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown } = {}) {
+  const store: Record<string, unknown> = { ...seed.store }
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.usage', () => ({ value: USAGE }))
+  on('session.model', () => ({ value: seed.model ?? 'claude-opus-5-5' }))
+  on('process.run', (_, e) =>
+    seed.run?.(e) ??
+    (e.argv[0] === 'node'
+      ? { value: { exitCode: 0, stdout: 'ponytail=full\n', stderr: '' } }
+      : e.argv.includes('--numstat')
+      ? { value: { exitCode: 0, stdout: '7\t2\tsrc/app.ts\n', stderr: '' } }
+      : e.argv.includes('rev-parse')
+      ? { value: { exitCode: 0, stdout: 'main\n', stderr: '' } }
+      : { value: { exitCode: 0, stdout: ' 2 files changed, 12 insertions(+), 3 deletions(-)\n', stderr: '' } }),
+  )
+  on('session.info', () => ({ value: { transcriptPath: '/t', configRoot: '/cfg' } }))
+  on('fs.read', (_, e) =>
+    /[\\/]cfg[\\/]\.ponytail-active$/.test(e.path) ? { value: 'full\n' } : { deny: 'missing' },
+  )
+  on('ui.status', () => ({ value: undefined }))
+  on('tool.list', () => ({
+    value: [
+      { name: 'Bash', description: '', mcp: false },
+      { name: 'mcp__abcdef01-2345-6789-abcd-ef0123456789__firecrawl_search', description: '', mcp: true },
+      { name: 'mcp__claude-artifacts__guide', description: '', mcp: true },
+      { name: 'mcp__ccd_session__mark_chapter', description: '', mcp: true },
+    ],
+  }))
+  on('command.list', () => ({
+    value: seed.commands ?? [
+      { name: 'help', description: '', source: 'builtin' },
+      { name: 'frontend-design', description: '', source: 'plugin', plugin: 'frontend-design' },
+    ],
+  }))
+  on('settings.read', () => ({ value: { 'ponytail@ponytail': true, 'hyperframes@hyperframes': false } }))
+  on('store.get', (_, e) => ({ value: store[e.key] }))
+  on('store.set', (_, e) => ((store[e.key] = e.value), { value: undefined }))
+  on('command.register', () => ({ value: { command: 'band' } }))
+  on('clock.every', () => ({ value: undefined }))
+  on('clock.after', () => ({ value: undefined }))
+  on('tool.call', () => ({ result: {} }))
+  on('command.run', (_, e) => (seed.ran?.push(`/${e.command} ${e.args}`), { text: seed.ran ? `${e.command} set` : '' }))
+}
+
+test('the band shows meters, model, git and counts on every surface', async ($, on) => {
+  stubEngine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.tool.call({ tool: 'Edit', file_path: '/a/b.ts', old_string: 'x', new_string: 'y' })
+
+  for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
+    const ui = await $.ui.mount({ ...BAND, surface })
+    expect((await ui.find({ type: 'Text', text: 'Context' }))?.text).toBe('Context')
+    expect((await ui.find({ type: 'Text', text: '31%' }))?.text).toBe('31%')
+    expect((await ui.find({ type: 'Button', key: 'model' }))?.props.label).toBe('Opus 5.5')
+    expect((await ui.find({ type: 'Text', text: 'main' }))?.text).toBe('main')
+    expect((await ui.find({ type: 'Button', key: 'mode-ponytail' }))?.props.label).toBe('● ponytail')
+    expect(await ui.find({ type: 'Text', text: 'caveman' })).toBe(undefined)
+    expect((await ui.find({ type: 'Text', text: '+12' }))?.text).toBe('+12')
+    expect((await ui.find({ type: 'Text', text: '$1.50' }))?.text).toBe('$1.50')
+    await ui.unmount()
+  }
+})
+
+test('/band hide removes the band and /band brings it back', async ($, on) => {
+  stubEngine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const hidden = await $.command.run({ command: 'band', args: 'hide' })
+  expect(hidden.text).toContain('hidden')
+  let ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: 'Context' })).toBe(undefined)
+  await ui.unmount()
+
+  await $.command.run({ command: 'band', args: '' })
+  ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: 'Context' }))?.text).toBe('Context')
+  await ui.unmount()
+})
+
+test('/band off git hides only that chip', async ($, on) => {
+  stubEngine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'band', args: 'off git' })
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: 'main' })).toBe(undefined)
+  expect((await ui.find({ type: 'Text', text: 'Context' }))?.text).toBe('Context')
+  await ui.unmount()
+})
+
+test('a narrow band puts what does not fit on a second row', async ($, on) => {
+  stubEngine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop', props: { ...BAND.props, bodyColumns: 50 } })
+  expect((await ui.find({ type: 'Text', text: 'Context' }))?.text).toBe('Context')
+  expect((await ui.find({ type: 'Text', text: '$1.50' }))?.text).toBe('$1.50')
+  expect((await ui.find({ type: 'Text', text: 'main' }))?.text).toBe('main')
+  await ui.unmount()
+})
+
+test('with one row, chips that do not fit hide behind +N', async ($, on) => {
+  stubEngine(on, { store: { prefs: { rows: 1 } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop', props: { ...BAND.props, bodyColumns: 50 } })
+  expect((await ui.find({ type: 'Text', text: '5h' }))?.text).toBe('5h')
+  expect(await ui.find({ type: 'Text', text: 'main' })).toBe(undefined)
+  expect((await ui.find({ type: 'Button', key: 'more' }))?.props.label).toMatch(/^\+\d+ more/)
+  await ui.press({ key: 'more' })
+  expect((await ui.find({ type: 'Text', text: 'main' }))?.text).toBe('main')
+  expect((await ui.find({ type: 'Button', key: 'more' }))?.props.label).toBe('less ▴')
+  expect(await ui.find({ type: 'Text', text: 'Details' })).toBe(undefined)
+  await ui.unmount()
+})
+
+test('the model chip shows effort, and the suggestion switches the session itself', async ($, on) => {
+  const ran: string[] = []
+  stubEngine(on, { model: 'claude-sonnet-5-5', ran })
+  on('config.list', () => ({ value: [{ key: 'effortLevel', label: 'Effort', kind: 'choice', value: 'medium', provider: {}, isLocked: false }] }))
+  on('prompt.edit', () => ({ text: 'refactor the whole auth module and find the root cause of the race condition', cursor: 0 }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.edit({ origin: { kind: 'person' }, text: '', cursor: 0, start: 0, end: 0, inputText: 'x' })
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Button', key: 'model' }))?.props.label).toBe('Sonnet 5.5 · medium')
+  expect((await ui.find({ type: 'Text', text: /^🧠 Fits: Opus · xhigh/ }))?.text).toMatch(/Opus/)
+  await ui.press({ key: 'model-use' })
+  expect(ran).toEqual(['/model opus', '/effort xhigh'])
+
+  await ui.press({ key: 'model' })
+  await ui.press({ key: 'pick-effort-low' })
+  expect(ran.at(-1)).toBe('/effort low')
+  await ui.unmount()
+})
+
+const PANE = { title: 'x', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} }
+const pane = ($, id: string) => $.ui.mount({ plugin: 'cockpit', component: 'Pane', requestId: id, surface: 'desktop', props: PANE })
+
+test('the details card lists connectors, plugins and skills', async ($, on) => {
+  stubEngine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'toggle' })
+  expect((await ui.find({ type: 'Button', key: 'conn-Firecrawl' }))?.props.label).toBe('Firecrawl')
+  expect((await ui.find({ type: 'Text', text: 'Plugins' }))?.text).toBe('Plugins')
+  expect((await ui.find({ type: 'Button', key: 'browse' }))?.props.label).toMatch(/Browse/)
+  await ui.unmount()
+})
+
+test('tool tally hides app plumbing and skills count from the Skill tool', async ($, on) => {
+  stubEngine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__ccd_turn__update_plan', items: [] })
+  await $.tool.call({ tool: 'mcp__abcdef01-2345-6789-abcd-ef0123456789__firecrawl_search', query: 'x' })
+  await $.tool.call({ tool: 'Skill', skill: 'frontend-design:frontend-design' })
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'toggle' })
+  expect(await ui.find({ type: 'Text', text: /update_plan/ })).toBe(undefined)
+  expect((await ui.find({ type: 'Text', text: /mostly firecrawl_search/ }))?.text).toMatch(/mostly firecrawl_search/)
+  expect((await ui.find({ type: 'Button', key: 'used-frontend-design' }))?.props.label).toBe('/frontend-design')
+  await ui.unmount()
+})
+
+test('clicking a connector starts a prompt with it', async ($, on) => {
+  stubEngine(on)
+  const filled: string[] = []
+  on('prompt.fill', (_, e) => (filled.push(e.text), { isFilled: true }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'toggle' })
+  await ui.press({ key: 'conn-Firecrawl' })
+  expect(filled).toEqual(['Use Firecrawl to '])
+  await ui.unmount()
+})
+
+test('the skills pane lists skills by plugin and fills the prompt on click', async ($, on) => {
+  stubEngine(on)
+  const filled: string[] = []
+  on('prompt.fill', (_, e) => (filled.push(e.text), { isFilled: true }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const p = await pane($, 'usage-skills')
+  await p.press({ key: 'pick-frontend-design' })
+  expect(filled).toEqual(['/frontend-design '])
+  expect((await p.find({ type: 'Button', key: 'pin-frontend-design' }))?.props.label).toBe('Pin')
+  await p.unmount()
+})
+
+test('typing a prompt suggests fitting skills and connectors, and a click uses one', async ($, on) => {
+  stubEngine(on)
+  const filled: string[] = []
+  on('prompt.fill', (_, e) => (filled.push(e.text), { isFilled: true }))
+  on('prompt.edit', () => ({ text: 'deploy the frontend design to vercel production', cursor: 0 }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.edit({ origin: { kind: 'person' }, text: '', cursor: 0, start: 0, end: 0, inputText: 'x' })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'hint-frontend-design' })
+  expect(filled).toEqual(['/frontend-design deploy the frontend design to vercel production'])
+  await ui.unmount()
+})
+
+test('the settings pane turns a chip off and the choice is saved', async ($, on) => {
+  stubEngine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const p = await pane($, 'usage-settings')
+  expect((await p.find({ type: 'Button', key: 'set-chip-git' }))?.props.label).toBe('● Git')
+  await p.press({ key: 'set-chip-git' })
+  await p.press({ key: 'grp-alerts' })
+  await p.select({ key: 'set-budget', value: '20' })
+  await p.unmount()
+
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await band.find({ type: 'Text', text: 'main' })).toBe(undefined)
+  await band.unmount()
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const again = await pane($, 'usage-settings')
+  expect((await again.find({ type: 'Button', key: 'set-chip-git' }))?.props.label).toBe('○ Git')
+  expect((await again.find({ type: 'Select', key: 'set-budget' }))?.props.value).toBe('20')
+  await again.unmount()
+})
+
+test('a risky command shows a warning chip until the next prompt', async ($, on) => {
+  stubEngine(on)
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.tool.call({ tool: 'Bash', command: 'git push --force origin main' })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /force push/ }))?.text).toBe('⚠ force push')
+  await $.prompt.submit({ text: 'next thing' })
+  expect(await ui.find({ type: 'Text', text: /force push/ })).toBe(undefined)
+  await ui.unmount()
+})
+
+test('after a turn edits files, a chip opens what changed', async ($, on) => {
+  stubEngine(on)
+  const filled: string[] = []
+  on('prompt.fill', (_, e) => (filled.push(e.text), { isFilled: true }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', () => ({ text: '' }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.turn.start({ text: 'go', turnId: 't1' })
+  await $.tool.call({ tool: 'Edit', file_path: '/repo/src/app.ts', old_string: 'a', new_string: 'b' })
+  await $.turn.complete({ turnId: 't1', durationMs: 5000, reason: 'answer', answer: 'done', isAborted: false })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Button', key: 'changes' }))?.props.label).toBe('✎ 1 file +7 −2')
+  await ui.unmount()
+  const p = await pane($, 'usage-changes')
+  await p.press({ key: 'chg-review' })
+  expect(filled[0]).toMatch(/^Review the changes you just made to app\.ts/)
+  await p.unmount()
+})
+
+test('saved prompts: starters fill the box, and the current draft can be saved', async ($, on) => {
+  stubEngine(on)
+  const filled: string[] = []
+  on('prompt.fill', (_, e) => (filled.push(e.text), { isFilled: true }))
+  on('prompt.read', () => ({ value: { text: 'Check the logs first' } }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const p = await pane($, 'usage-prompts')
+  await p.press({ key: 'sp-use-0' })
+  expect(filled[0]).toBe('Review the changes you just made and list any bugs or risks')
+  await p.press({ key: 'sp-add' })
+  expect((await p.find({ type: 'Button', key: 'sp-use-5' }))?.props.label).toBe('Check the logs first')
+  await p.unmount()
+})
+
+test('the recap lists prompts and open tasks', async ($, on) => {
+  stubEngine(on)
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.submit({ text: 'add a login page' })
+  await $.tool.call({ tool: 'mcp__ccd_turn__update_plan', items: [{ content: 'Build form', status: 'in_progress' }, { content: 'Add tests', status: 'pending' }] })
+  await $.tool.call({ tool: 'mcp__ccd_turn__update_plan', advance: true })
+  const p = await pane($, 'usage-recap')
+  expect((await p.find({ type: 'Text', text: '1. add a login page' }))?.text).toBe('1. add a login page')
+  expect((await p.find({ type: 'Text', text: '▶ Add tests' }))?.text).toBe('▶ Add tests')
+  expect(await p.find({ type: 'Text', text: /Build form/ })).toBe(undefined)
+  await p.unmount()
+})
+
+test('a vague draft gets a tip', async ($, on) => {
+  stubEngine(on)
+  on('prompt.edit', () => ({ text: 'fix it', cursor: 6 }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.edit({ origin: { kind: 'person' }, text: '', cursor: 0, start: 0, end: 0, inputText: 'x' })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /^✎/ }))?.text).toBe('✎ Say what is wrong and what it should do instead')
+  await ui.unmount()
+})
+
+test('a pinned skill reaches the system prompt of the next session', async ($, on) => {
+  stubEngine(on)
+  on('prompt.compose', () => ({ sections: [{ id: 'intro', text: 'hi', scope: 'shared' }] }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect((await $.command.run({ command: 'band', args: 'pin frontend-design' })).text).toMatch(/pinned/)
+  const p = await pane($, 'usage-settings')
+  await p.press({ key: 'grp-skills' })
+  expect((await p.find({ type: 'Button', key: 'unpin-frontend-design' }))?.props.label).toBe('✕')
+  await p.press({ key: 'set-mode-ponytail' })
+  await p.unmount()
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await band.find({ type: 'Button', key: 'mode-ponytail' })).toBe(undefined)
+  await band.unmount()
+  const r = await $.prompt.compose({ model: 'm', promptModel: 'm', surfaces: ['desktop'], tools: [], outputStyle: null, traits: [] })
+  expect(r.sections.at(-1)?.text).toMatch(/- frontend-design/)
+})
+
+test('settings from an older version and many skills still draw', async ($, on) => {
+  stubEngine(on, {
+    store: { prefs: { isHidden: false, off: ['git'] } },
+    commands: Array.from({ length: 100 }, (_, i) => ({ name: `skill-${i}`, description: 'x', source: 'plugin', plugin: 'big' })),
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const p = await pane($, 'usage-settings')
+  expect((await p.find({ type: 'Button', key: 'set-chip-git' }))?.props.label).toBe('○ Git')
+  await p.press({ key: 'grp-skills' })
+  expect((await p.find({ type: 'Input', key: 'pin-find' }))?.props.label).toBe('Find a skill to pin')
+  await p.unmount()
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await band.find({ type: 'Text', text: 'Context' })).not.toBe(undefined)
+  await band.unmount()
+})
+
+test('the streak chip shows from the first day when turned on', async ($, on) => {
+  stubEngine(on, { store: { prefs: { off: [] } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /^1d$/ }))?.text).toBe('1d')
+  await ui.unmount()
+})
+
+test('a mode chip turns its mode off and back on', async ($, on) => {
+  const writes: string[] = []
+  let flag = 'ponytail=full\n'
+  stubEngine(on, { run: e => {
+    if (e.argv[0] === 'node' && e.argv[2]?.includes('rmSync')) {
+      writes.push(`${e.argv[3]}=${e.argv[4]}`)
+      flag = e.argv[4] ? `${e.argv[3]}=${e.argv[4]}\n` : ''
+      return { value: { exitCode: 0, stdout: '', stderr: '' } }
+    }
+    if (e.argv[0] === 'node') return { value: { exitCode: 0, stdout: flag, stderr: '' } }
+    return { value: { exitCode: 0, stdout: 'main\n', stderr: '' } }
+  } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'mode-ponytail' })
+  expect((await ui.find({ type: 'Button', key: 'mode-ponytail' }))?.props.label).toBe('○ ponytail')
+  await ui.press({ key: 'mode-ponytail' })
+  expect((await ui.find({ type: 'Button', key: 'mode-ponytail' }))?.props.label).toBe('● ponytail')
+  expect(writes).toEqual(['ponytail=', 'ponytail=full'])
+  await ui.unmount()
+})
+
+test('alert percents take any number from 1 to 100, and skills are pinned by search', async ($, on) => {
+  stubEngine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const p = await pane($, 'usage-settings')
+  await p.press({ key: 'grp-alerts' })
+  await p.input({ key: 'set-ctx', text: '73' })
+  expect((await p.find({ type: 'Input', key: 'set-ctx' }))?.props.value).toBe('73')
+  await p.input({ key: 'set-ctx', text: '150' })
+  expect((await p.find({ type: 'Input', key: 'set-ctx' }))?.props.value).toBe('73')
+
+  await p.press({ key: 'grp-skills' })
+  await p.input({ key: 'pin-find', text: 'front', kind: 'change' })
+  await p.press({ key: 'pin-frontend-design' })
+  expect((await p.find({ type: 'Button', key: 'unpin-frontend-design' }))?.props.label).toBe('✕')
+  await p.press({ key: 'unpin-frontend-design' })
+  expect(await p.find({ type: 'Button', key: 'unpin-frontend-design' })).toBe(undefined)
+  await p.unmount()
+})

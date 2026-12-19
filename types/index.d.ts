@@ -1,0 +1,144 @@
+export type Limit = { kind: string; percent: number; resetsAt?: string }
+export type Cache = { isWarm: boolean; expiresAt?: number; ttl: string }
+export type Usage = {
+  startedAt: number
+  context: { percent?: number; tokens?: number; window: number }
+  limits: Limit[]
+  usd?: number
+  cache?: Cache
+}
+export type Stats = { turns: number; tools: number; files: string[]; byTool: Record<string, number> }
+/** First reading in the current 5h window, for the burn-rate forecast. */
+export type Pace = { percent: number; at: number; resetsAt?: string }
+export type TurnClock = { startedAt?: number; lastMs?: number }
+export type Git = { branch: string; added: number; removed: number }
+/** What this session has already added to the stored totals. */
+export type Banked = { usd: number; mins: number; tools: number; turns: number }
+export type Activity = { since: number; last: number; isBreakShown: boolean }
+
+/** Chips the row can show; `/usage off <chip>` hides one. */
+export type Chip = 'limits' | 'model' | 'git' | 'turn' | 'time' | 'counts' | 'cache' | 'streak' | 'cost' | 'modes' | 'changes' | 'risk'
+/** A reply-style plugin that is on, read from its `~/.claude/.<name>-active` flag. */
+/** A plugin mode from its `.<name>-active` flag: `level` is 'off' when the flag is gone. */
+export type Mode = { name: string; level: string }
+export type FileChange = { path: string; added?: number; removed?: number }
+export type Connector = { name: string; tools: number }
+export type SkillEntry = { name: string; description: string; plugin?: string }
+export type Env = { connectors: Connector[]; plugins: string[]; skills: SkillEntry[]; commands: number; mode?: string }
+export type Todo = { content: string; status: string }
+export type Prefs = {
+  isHidden: boolean
+  off: Chip[]
+  /** Popups when context or a limit crosses a threshold. */
+  alerts: boolean
+  ctxAlert: number
+  limitAlert: number
+  /** Skill and connector suggestions while typing. */
+  suggest: boolean
+  /** Tips when a prompt looks too vague. */
+  promptHints: boolean
+  /** Popups for records and badges. */
+  celebrate: boolean
+  breakReminder: boolean
+  breakMinutes: number
+  /** Daily budget in USD; 0 is off. */
+  budget: number
+  /** Short labels (Ctx, Wk) to save room. */
+  compact: boolean
+  /** How meters draw: a bar with its percent, or the percent alone. */
+  meters: 'bar' | 'number'
+  /** Most skill and connector suggestions shown at once. */
+  maxSkills: number
+  maxConnectors: number
+  /** Details-card sections turned off. */
+  cardOff: CardSection[]
+  /** Risk warnings turned off, by label. */
+  riskOff: string[]
+  /** Modes left out of the modes chip, by name. */
+  hiddenModes: string[]
+  /** Skills Claude is told to load at the start of every session. */
+  pinned: string[]
+  /** Rows the band may use: 1 puts chips that don't fit behind a +N button. */
+  rows: number
+  /** More chips: 'effort', or 'plugin:<name>' for any enabled plugin. */
+  extraChips: string[]
+  /** Suggest a model and effort level while typing. */
+  modelHint: boolean
+}
+
+export type ModelPick = { model: 'haiku' | 'sonnet' | 'opus'; effort: 'low' | 'medium' | 'high' | 'xhigh'; why: string }
+export type AutoSkill = { name: string; source: string }
+
+export type CardSection = 'context' | 'limits' | 'cache' | 'session' | 'today' | 'streak' | 'connected'
+
+export type Records = { mins: number; usd: number; tools: number }
+export type Lifetime = { usd: number; mins: number; tools: number; turns: number; sessions: number }
+export type Day = { usd: number; mins: number }
+/** Across-session figures mirrored from $.store for drawing. */
+export type Life = {
+  todayUsd: number
+  todayMins: number
+  weekUsd: number
+  weekMins: number
+  streak: number
+  records: Records
+  lifetime: Lifetime
+  unlocked: string[]
+}
+
+declare module 'claude-code' {
+  interface PluginState {
+    'cockpit': {
+      usage: Usage | null
+      stats: Stats
+      now: number
+      isOpen: boolean
+      pace: Pace | null
+      /** Context % after each measurement, newest last, at most 24. */
+      history: number[]
+      /** Threshold alerts already shown, as `kind:threshold:resetsAt`. */
+      alerted: string[]
+      turn: TurnClock
+      git: Git | null
+      model: string | null
+      modes: Mode[]
+      /** What this session can reach: connectors, plugins, skills. */
+      env: Shaped<Env | null>
+      /** Skills run this session, in first-use order. */
+      skillsUsed: string[]
+      /** Skills and connectors that fit the draft in the prompt box. */
+      /** Files the running turn edited. */
+      turnFiles: string[]
+      /** What the last finished turn changed. */
+      lastTurn: FileChange[]
+      /** Saved prompts, mirrored from $.store for drawing. */
+      saved: string[]
+      /** Risky actions seen since the last prompt. */
+      risks: string[]
+      /** Prompts sent this session, newest last, at most 40. */
+      promptLog: string[]
+      /** The latest task list Claude kept (TodoWrite or the app's plan). */
+      todos: Todo[]
+      /** Effort level the last model request used. */
+      effortNow: string | null
+      /** Whether the chips that did not fit are shown (one-row mode). */
+      moreOpen: boolean
+      /** What the person typed in Settings to find a skill to pin. */
+      pinQuery: string
+      /** Which Settings groups are unfolded. */
+      settingsOpen: string[]
+      /** Whether the model and effort picker row is open. */
+      picker: boolean
+      /** Skills something else loads every session (CLAUDE.md, a plugin hook). */
+      autoSkills: AutoSkill[]
+      hints: { draft: string; items: { kind: 'skill' | 'connector'; name: string; score: number }[] }
+      prefs: Shaped<Prefs>
+      life: Life | null
+      banked: Banked
+      isCounted: boolean
+      activity: Activity | null
+      /** Records already celebrated this session. */
+      celebrated: string[]
+    }
+  }
+}

@@ -1,0 +1,1728 @@
+import { atom, read, update } from 'claude-code'
+import type { EngineInterface, Register, RenderChildren, SessionMeasureInput, SessionUsage, Timer } from 'claude-code'
+
+import { CARD_LABELS, CARD_SECTIONS, CHIPS, CHIP_SHORT, DEFAULT_PREFS, RISK_LABELS, normalizePrefs } from './prefs'
+import { CONNECTOR_INFO, isBigJob, pickModel, suggest, vagueTip } from './suggest'
+import type { AutoSkill, CardSection, FileChange, ModelPick, Todo } from '../types'
+import type { Chip, Day, Life, Lifetime, Limit, Pace, Prefs, Records, Stats, Usage } from '../types'
+
+// A slim row above the prompt: usage meters, model, git, turn timer, what the
+// last turn changed, risk warnings, cache and cost. While typing it suggests
+// skills and connectors and flags vague prompts. ▸ opens a details card with
+// panes for skills, saved prompts, a session recap and settings.
+
+// ---- session state (kept across reloads) ----
+const usage = atom({ plugin: 'cockpit', key: 'usage' } as const, null)
+const stats = atom({ plugin: 'cockpit', key: 'stats' } as const, { turns: 0, tools: 0, files: [], byTool: {} })
+const now = atom({ plugin: 'cockpit', key: 'now' } as const, 0)
+const isOpen = atom({ plugin: 'cockpit', key: 'isOpen' } as const, false)
+const pace = atom({ plugin: 'cockpit', key: 'pace' } as const, null)
+const history = atom({ plugin: 'cockpit', key: 'history' } as const, [])
+const alerted = atom({ plugin: 'cockpit', key: 'alerted' } as const, [])
+const turn = atom({ plugin: 'cockpit', key: 'turn' } as const, {})
+const git = atom({ plugin: 'cockpit', key: 'git' } as const, null)
+const model = atom({ plugin: 'cockpit', key: 'model' } as const, null)
+const modes = atom({ plugin: 'cockpit', key: 'modes' } as const, [])
+// Shape tag: an older version stored `skills` as a count; that value is declined.
+const env = atom({ plugin: 'cockpit', key: 'env' } as const, null, { shape: 'env-2' })
+const skillsUsed = atom({ plugin: 'cockpit', key: 'skillsUsed' } as const, [])
+const turnFiles = atom({ plugin: 'cockpit', key: 'turnFiles' } as const, [])
+const lastTurn = atom({ plugin: 'cockpit', key: 'lastTurn' } as const, [])
+const saved = atom({ plugin: 'cockpit', key: 'saved' } as const, [])
+const risks = atom({ plugin: 'cockpit', key: 'risks' } as const, [])
+const promptLog = atom({ plugin: 'cockpit', key: 'promptLog' } as const, [])
+const todos = atom({ plugin: 'cockpit', key: 'todos' } as const, [])
+const effortNow = atom({ plugin: 'cockpit', key: 'effortNow' } as const, null)
+const moreOpen = atom({ plugin: 'cockpit', key: 'moreOpen' } as const, false)
+const pinQuery = atom({ plugin: 'cockpit', key: 'pinQuery' } as const, '')
+const settingsOpen = atom({ plugin: 'cockpit', key: 'settingsOpen' } as const, ['row'])
+const picker = atom({ plugin: 'cockpit', key: 'picker' } as const, false)
+const autoSkills = atom({ plugin: 'cockpit', key: 'autoSkills' } as const, [])
+const hints = atom({ plugin: 'cockpit', key: 'hints' } as const, { draft: '', items: [] })
+// Shape tag: prefs from before the settings pane are read again from $.store.
+const prefs = atom({ plugin: 'cockpit', key: 'prefs' } as const, DEFAULT_PREFS, { shape: 'prefs-3' })
+const life = atom({ plugin: 'cockpit', key: 'life' } as const, null)
+const banked = atom({ plugin: 'cockpit', key: 'banked' } as const, { usd: 0, mins: 0, tools: 0, turns: 0 })
+const isCounted = atom({ plugin: 'cockpit', key: 'isCounted' } as const, false)
+const activity = atom({ plugin: 'cockpit', key: 'activity' } as const, null)
+const celebrated = atom({ plugin: 'cockpit', key: 'celebrated' } as const, [])
+
+// ---- constants ----
+const SKILLS_PANE = 'usage-skills'
+const MODELS: ModelPick['model'][] = ['haiku', 'sonnet', 'opus']
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
+/**
+ * Reads the text that tells Claude which skills to load each session: the
+ * global and project CLAUDE.md, and what plugin hooks added as the session
+ * started (the first lines of the transcript).
+ */
+const READ_STARTUP = `
+const fs = require('fs'), path = require('path'), os = require('os');
+const [transcript, cwd] = process.argv.slice(1);
+const dir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
+const out = [];
+for (const [src, f] of [['CLAUDE.md', path.join(dir, 'CLAUDE.md')], ['project CLAUDE.md', path.join(cwd || '.', 'CLAUDE.md')]]) {
+  try { out.push({ src, text: fs.readFileSync(f, 'utf8').slice(0, 20000) }); } catch {}
+}
+try {
+  const fd = fs.openSync(transcript, 'r'); const buf = Buffer.alloc(400000);
+  const n = fs.readSync(fd, buf, 0, buf.length, 0); fs.closeSync(fd);
+  for (const line of buf.toString('utf8', 0, n).split('\\n').slice(0, 40)) {
+    try {
+      const o = JSON.parse(line); const a = o.attachment;
+      if (a && a.type === 'hook_additional_context') out.push({ src: 'plugin hook', text: [].concat(a.content).join('\\n').slice(0, 20000) });
+    } catch {}
+  }
+} catch {}
+console.log(JSON.stringify(out));`
+/** Short labels for the compact setting. */
+const SHORT: Record<string, string> = { Context: 'Ctx', Week: 'Wk' }
+const SETTINGS_PANE = 'usage-settings'
+const CHANGES_PANE = 'usage-changes'
+const RECAP_PANE = 'usage-recap'
+/** Actions worth a second look: what a tool call does, and a short label. */
+const RISKS: [RegExp, string][] = [
+  [/\bgit\s+push\b.*(--force|-f\b)/, 'force push'],
+  [/\bgit\s+push\b/, 'git push'],
+  [/\bgit\s+reset\s+--hard\b/, 'git reset --hard'],
+  [/\brm\s+-[a-z]*r[a-z]*f|\brm\s+-[a-z]*f[a-z]*r|Remove-Item\b.*-Recurse/i, 'recursive delete'],
+  [/\b(vercel\b.*--prod|vercel\s+deploy|netlify\s+deploy|firebase\s+deploy|fly\s+deploy)/, 'deploy'],
+  [/\bnpm\s+publish\b|\bpnpm\s+publish\b/, 'npm publish'],
+  [/\bdrop\s+(table|database)\b|\btruncate\s+table\b/i, 'drops data'],
+]
+const PROMPTS_PANE = 'usage-prompts'
+/** Starter prompts for a new install; the person edits the list in the Prompts pane. */
+const STARTER_PROMPTS = [
+  'Review the changes you just made and list any bugs or risks',
+  'Write tests for what you just changed, then run them',
+  'Explain this simply, as if I am new to the codebase',
+  'Make the smallest change that fixes this, nothing else',
+  'Before changing anything, tell me your plan in 3 bullets',
+]
+const EDITORS = new Set(['Edit', 'Write', 'NotebookEdit', 'MultiEdit'])
+const LABELS: Record<string, string> = { five_hour: '5h', seven_day: 'Week', spend_limit: 'Spend' }
+const SPARK = '▁▂▃▄▅▆▇█'
+const IDLE_GAP_MIN = 15
+
+const ALERT_TEXT: Record<string, string> = {
+  context: 'Context is {p}% full: Claude Code will compact the conversation soon',
+  five_hour: '5-hour limit at {p}%',
+  seven_day: 'Weekly limit at {p}%',
+}
+
+type Facts = { life: Lifetime; streak: number; todayUsd: number; sessionMins: number; files: number; hour: number }
+const ACHIEVEMENTS: { id: string; name: string; test: (f: Facts) => boolean }[] = [
+  { id: 'first', name: 'Hello there: first prompt', test: f => f.life.turns >= 1 },
+  { id: 'tools100', name: 'Centurion: 100 tool calls', test: f => f.life.tools >= 100 },
+  { id: 'tools1000', name: 'Toolsmith: 1,000 tool calls', test: f => f.life.tools >= 1000 },
+  { id: 'tools10000', name: 'Machine: 10,000 tool calls', test: f => f.life.tools >= 10000 },
+  { id: 'marathon', name: 'Marathon: 3 hours in one session', test: f => f.sessionMins >= 180 },
+  { id: 'files20', name: 'Busy hands: 20 files in one session', test: f => f.files >= 20 },
+  { id: 'day10', name: 'Big day: $10 in one day', test: f => f.todayUsd >= 10 },
+  { id: 'streak7', name: 'On fire: 7-day streak', test: f => f.streak >= 7 },
+  { id: 'streak30', name: 'Unstoppable: 30-day streak', test: f => f.streak >= 30 },
+  { id: 'sessions50', name: 'Regular: 50 sessions', test: f => f.life.sessions >= 50 },
+  { id: 'owl', name: 'Night owl: working after midnight', test: f => f.hour >= 0 && f.hour < 4 },
+]
+
+// ---- formatting ----
+const k = (n?: number) => (n == null ? '–' : n >= 1000 ? Math.round(n / 1000) + 'k' : String(n))
+const span = (mins: number) => {
+  const d = Math.floor(mins / 1440), hr = Math.floor((mins % 1440) / 60), m = Math.round(mins % 60)
+  return d ? `${d}d ${hr}h` : hr ? `${hr}h ${m}m` : `${m}m`
+}
+const clockFmt = (ms: number) => {
+  const sec = Math.floor(ms / 1000)
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`
+}
+const usd = (n: number) => `$${n.toFixed(2)}`
+const minsUntil = (at: number, from: number) => Math.max(0, (at - from) / 60000)
+const clamp = (v: number) => Math.min(100, Math.max(0, Math.round(v)))
+const tone = (p: number) => (p >= 85 ? 'error' : p >= 60 ? 'warning' : 'success')
+const sparkline = (xs: number[]) => xs.map(x => SPARK[Math.min(7, Math.floor((clamp(x) / 100) * 8))]).join('')
+const dayKey = (t: number) => {
+  const d = new Date(t)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+/** "claude-opus-5-5[1m]" -> "Opus 5.5" */
+const modelName = (id: string) => {
+  const [name = id, ...rest] = id.replace(/^claude-/, '').replace(/\[.*\]$/, '').replace(/-\d{8}$/, '').split('-')
+  return [name.charAt(0).toUpperCase() + name.slice(1), rest.join('.')].filter(Boolean).join(' ')
+}
+
+const toUsage = (
+  src: Pick<SessionUsage, 'context' | 'rateLimits' | 'cost' | 'promptCache'> | SessionMeasureInput,
+  startedAt: number,
+): Usage => ({
+  startedAt,
+  context: { percent: src.context.percent, tokens: src.context.tokens, window: src.context.window },
+  limits: src.rateLimits.map(r => ({ kind: r.kind, percent: r.percentUsed, resetsAt: r.resetsAt })),
+  usd: src.cost?.usd,
+  cache: src.promptCache && { isWarm: src.promptCache.isWarm, expiresAt: src.promptCache.expiresAt, ttl: src.promptCache.ttl },
+})
+
+/** Minutes until the 5h window fills at the pace seen since the first reading in it. */
+const forecast = (l: Limit, p: Pace | null, t: number) => {
+  if (!p || p.resetsAt !== l.resetsAt || l.percent <= p.percent) return undefined
+  const perMin = (l.percent - p.percent) / Math.max(1, (t - p.at) / 60000)
+  const mins = (100 - l.percent) / perMin
+  const reset = l.resetsAt ? minsUntil(Date.parse(l.resetsAt), t) : Infinity
+  return mins < reset ? mins : undefined
+}
+
+const streakOf = (days: Record<string, Day>, t: number) => {
+  let n = 0
+  let at = t
+  if (!(days[dayKey(at)]?.mins ?? 0)) at -= 86_400_000 // today not started yet: count from yesterday
+  while ((days[dayKey(at)]?.mins ?? 0) > 0) {
+    n += 1
+    at -= 86_400_000
+  }
+  return n
+}
+
+// ---- across-session store ----
+async function load<T>($: EngineInterface, key: string, fallback: T): Promise<T> {
+  const v = await $.store.get(key)
+  return v == null ? fallback : ({ ...fallback, ...(v as object) } as T)
+}
+
+/** Adds what this session did since the last call to the stored totals, then celebrates. */
+async function bank($: EngineInterface) {
+  const u = await read($, usage)
+  if (!u) return
+  const s = await read($, stats)
+  const b = await read($, banked)
+  const t = Date.now()
+  const mins = Math.floor(minsUntil(t, u.startedAt))
+  const d = {
+    usd: Math.max(0, (u.usd ?? 0) - b.usd),
+    mins: Math.max(0, mins - b.mins),
+    tools: Math.max(0, s.tools - b.tools),
+    turns: Math.max(0, s.turns - b.turns),
+  }
+  const firstTime = !(await read($, isCounted))
+  const { celebrate, budget } = await getPrefs($)
+
+  const days = await load<Record<string, Day>>($, 'days', {})
+  const today = dayKey(t)
+  const day = days[today] ?? { usd: 0, mins: 0 }
+  days[today] = { usd: day.usd + d.usd, mins: day.mins + d.mins }
+  for (const key of Object.keys(days).sort().slice(0, -60)) delete days[key]
+
+  const lt = await load<Lifetime>($, 'lifetime', { usd: 0, mins: 0, tools: 0, turns: 0, sessions: 0 })
+  const lifetime: Lifetime = {
+    usd: lt.usd + d.usd,
+    mins: lt.mins + d.mins,
+    tools: lt.tools + d.tools,
+    turns: lt.turns + d.turns,
+    sessions: lt.sessions + (firstTime ? 1 : 0),
+  }
+
+  // Records: celebrate once per session, and only when beating an earlier one.
+  const rec = await load<Records>($, 'records', { mins: 0, usd: 0, tools: 0 })
+  const session: Records = { mins, usd: u.usd ?? 0, tools: s.tools }
+  const done = await read($, celebrated)
+  const names: Record<keyof Records, (v: number) => string> = {
+    mins: v => `longest session (${span(v)})`,
+    usd: v => `priciest session (${usd(v)})`,
+    tools: v => `most tool calls in a session (${v})`,
+  }
+  const beaten: string[] = []
+  for (const key of ['mins', 'usd', 'tools'] as const) {
+    if (session[key] <= rec[key]) continue
+    if (rec[key] > 0 && !done.includes(key)) {
+      if (celebrate) $.ui.toast(`🏆 New record: ${names[key](session[key])}`, { key: `usage-record-${key}` })
+      beaten.push(key)
+    }
+    rec[key] = session[key]
+  }
+  if (beaten.length) await update($, celebrated, c => [...c, ...beaten])
+
+  const streak = streakOf(days, t)
+  const unlocked = (await $.store.get('unlocked')) as string[] | undefined ?? []
+  const facts: Facts = { life: lifetime, streak, todayUsd: days[today]!.usd, sessionMins: mins, files: s.files.length, hour: new Date(t).getHours() }
+  const fresh = ACHIEVEMENTS.filter(a => !unlocked.includes(a.id) && a.test(facts))
+  if (celebrate) for (const a of fresh) $.ui.toast(`🏅 Achievement unlocked: ${a.name}`, { key: `usage-ach-${a.id}` })
+  const allUnlocked = [...unlocked, ...fresh.map(a => a.id)]
+
+  await $.store.set('days', days)
+  await $.store.set('lifetime', lifetime)
+  await $.store.set('records', rec)
+  if (fresh.length) await $.store.set('unlocked', allUnlocked)
+
+  await update($, banked, () => ({ usd: u.usd ?? 0, mins, tools: s.tools, turns: s.turns }))
+  if (firstTime) await update($, isCounted, () => true)
+
+  const week = Object.entries(days).filter(([key]) => key > dayKey(t - 7 * 86_400_000))
+  const summary: Life = {
+    todayUsd: days[today]!.usd,
+    todayMins: days[today]!.mins,
+    weekUsd: week.reduce((a, [, v]) => a + v.usd, 0),
+    weekMins: week.reduce((a, [, v]) => a + v.mins, 0),
+    streak,
+    records: rec,
+    lifetime,
+    unlocked: allUnlocked,
+  }
+  await update($, life, () => summary)
+
+  // Daily budget: one popup at 80% and one at 100%, per day.
+  if (budget > 0) {
+    const spent = summary.todayUsd
+    const level = spent >= budget ? 100 : spent >= budget * 0.8 ? 80 : 0
+    const key = `budget:${level}:${today}`
+    if (level && !(await read($, alerted)).includes(key)) {
+      $.ui.toast(
+        level === 100 ? `💸 Daily budget reached: ${usd(spent)} of ${usd(budget)}` : `💸 80% of today's budget: ${usd(spent)} of ${usd(budget)}`,
+        { key: 'usage-budget' },
+      )
+      await update($, alerted, a => [...a, key].slice(-50))
+    }
+  }
+}
+
+/** Stores a reading, starts the 5h pace over when that window resets, and raises threshold toasts. */
+async function remember($: EngineInterface, u: Usage) {
+  await update($, usage, () => u)
+  const five = u.limits.find(l => l.kind === 'five_hour')
+  if (five) {
+    await update($, pace, p =>
+      p && p.resetsAt === five.resetsAt && p.percent <= five.percent
+        ? p
+        : { percent: five.percent, at: Date.now(), resetsAt: five.resetsAt },
+    )
+  }
+
+  const ctx = u.context.percent
+  if (ctx != null) {
+    await update($, history, hist => (hist[hist.length - 1] === ctx ? hist : [...hist, ctx].slice(-24)))
+  }
+
+  const readings = [
+    { kind: 'context', percent: ctx, window: 'session' },
+    ...u.limits.map(l => ({ kind: l.kind, percent: l.percent as number | undefined, window: l.resetsAt ?? '' })),
+  ]
+  const p = await getPrefs($)
+  if (!p.alerts) return
+  // One popup per threshold per window: context at its setting, each limit at its setting and at 95%.
+  const limits = [p.limitAlert, ...(p.limitAlert < 95 ? [95] : [])]
+  const thresholds: Record<string, number[]> = { context: [p.ctxAlert], five_hour: limits, seven_day: limits }
+  const shown = await read($, alerted)
+  const fresh: string[] = []
+  for (const r of readings) {
+    if (r.percent == null) continue
+    const crossed = (thresholds[r.kind] ?? []).filter(th => r.percent! >= th).pop()
+    const key = `${r.kind}:${crossed}:${r.window}`
+    if (crossed == null || shown.includes(key)) continue
+    fresh.push(key)
+    $.ui.toast((ALERT_TEXT[r.kind] ?? r.kind).replace('{p}', String(clamp(r.percent))), { key: `usage-${r.kind}` })
+  }
+  if (fresh.length) await update($, alerted, a => [...a, ...fresh].slice(-50))
+}
+
+/**
+ * Plugins with a mode that is on, from any `.<name>-active` flag file in the
+ * Claude config folder (ponytail, caveman and others use this convention).
+ * Read through node, not $.fs: a mod's file read outside the project can wait
+ * on a permission check the desktop app never shows.
+ */
+const READ_FLAGS = `
+const fs = require('fs'), path = require('path'), os = require('os');
+const dir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
+for (const f of fs.readdirSync(dir)) {
+  const m = /^\\.([a-z0-9][a-z0-9-]*)-active$/.exec(f);
+  if (!m) continue;
+  try { console.log(m[1] + '=' + fs.readFileSync(path.join(dir, f), 'utf8').split(/\\r?\\n/)[0].trim()); } catch {}
+}`
+async function refreshModes($: EngineInterface) {
+  const run = await $.process.run(['node', '-e', READ_FLAGS], { timeoutMs: 3000 })
+  const raw = run.stdout
+    .split(/\r?\n/)
+    .map(line => /^([a-z0-9-]+)=(.*)$/.exec(line.trim()))
+    .filter((m): m is RegExpExecArray => m !== null)
+  // Every mode seen once is remembered with the flag it wrote, so a mode that
+  // is off still shows as a chip that turns it back on.
+  const known = { ...(((await $.store.get('knownModes')) ?? {}) as Record<string, string>) }
+  for (const m of raw) known[m[1]!] = m[2] ?? ''
+  await $.store.set('knownModes', known)
+  const on = new Map(raw.map(m => [m[1]!, m[2] ?? '']))
+  // A flag holding its own name (caveman writes "caveman") is the default level.
+  const level = (name: string, v: string) => (!v || v === name ? 'full' : v)
+  const list = Object.keys(known)
+    .sort()
+    .map(name => ({ name, level: on.has(name) ? level(name, on.get(name)!) : 'off' }))
+  await update($, modes, () => list)
+}
+
+const WRITE_FLAG = `
+const fs = require('fs'), path = require('path'), os = require('os');
+const [name, value] = process.argv.slice(1);
+const dir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
+const file = path.join(dir, '.' + name + '-active');
+if (value) fs.writeFileSync(file, value); else fs.rmSync(file, { force: true });`
+
+/** Turns a plugin's mode on (with the flag it last wrote) or off, as its own commands do. */
+async function toggleMode($: EngineInterface, name: string) {
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) return
+  const m = (await read($, modes)).find(x => x.name === name)
+  const known = ((await $.store.get('knownModes')) ?? {}) as Record<string, string>
+  const turnOn = !m || m.level === 'off'
+  const run = await $.process.run(['node', '-e', WRITE_FLAG, name, turnOn ? known[name] || name : ''], { timeoutMs: 3000 })
+  await refreshModes($)
+  $.ui.toast(
+    run.exitCode !== 0
+      ? `Could not change ${name}: ${run.stderr.trim().split('\n')[0]}`
+      : turnOn
+      ? `${name} on. It applies from your next prompt.`
+      : `${name} off. It applies from your next prompt.`,
+    { key: 'usage-mode' },
+  )
+}
+
+/** Connector ids that are UUIDs get a name from a tool only they have. */
+const CONNECTOR_HINTS: [RegExp, string][] = [
+  [/^firecrawl_/, 'Firecrawl'],
+  [/^execute_sql$/, 'Supabase'],
+  [/^list_deployments$/, 'Vercel'],
+  [/^suggest_time$/, 'Google Calendar'],
+  [/^graphify_/, 'Graphify'],
+  [/^batch$/, 'Claude Docs'],
+]
+const FRIENDLY: Record<string, string> = {
+  'claude-artifacts': 'Artifacts',
+  'plugin_claude-platform_docs': 'Claude API docs',
+  Claude_Browser: 'Browser',
+  'claude-in-chrome': 'Chrome',
+  'computer-use': 'Computer use',
+  'scheduled-tasks': 'Scheduled tasks',
+  'mcp-registry': 'Connector registry',
+  visualize: 'Visualize',
+  terminal: 'Terminal',
+}
+/** The app's own plumbing, not something the person connected. */
+const HIDDEN_SERVER = /^(ccd_|plugin-authoring$|claude-code-remote$)/
+
+/** "mcp__server__tool" -> "tool"; undefined for the app's own plumbing tools. */
+const toolLabel = (name: string) => {
+  const m = /^mcp__(.+?)__(.+)$/.exec(name)
+  if (!m) return name
+  return HIDDEN_SERVER.test(m[1]!) ? undefined : m[2]!
+}
+
+const titleCase = (w: string) => w.replace(/[-_]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase()).trim()
+
+/**
+ * A readable name for a connector the hints don't know: its own id when that is
+ * a word ("github", "plugin_slack_slack"), else a prefix most of its tools share
+ * ("notion_search", "notion_fetch" -> "Notion"), else a short id.
+ */
+function guessName(id: string, tools: string[]) {
+  if (!/^[0-9a-f-]{36}$/.test(id)) {
+    const parts = id.split('_').filter(Boolean)
+    return titleCase(parts[0] === 'plugin' ? (parts[parts.length - 1] ?? id) : id)
+  }
+  const counts = new Map<string, number>()
+  for (const t of tools) {
+    const head = /^([a-z]+)[_-]/i.exec(t)?.[1]?.toLowerCase()
+    if (head && head.length > 2) counts.set(head, (counts.get(head) ?? 0) + 1)
+  }
+  const [best, n] = [...counts].sort((a, b) => b[1] - a[1])[0] ?? []
+  return best && n! >= Math.max(2, tools.length * 0.6) ? titleCase(best) : `Connector ${id.slice(0, 4)}`
+}
+
+async function refreshEnv($: EngineInterface) {
+  const [tools, commands, enabled] = await Promise.all([
+    $.tool.list().catch(() => []),
+    $.command.list().catch(() => []),
+    $.settings.read({ key: 'enabledPlugins' }).catch(() => undefined),
+  ])
+  const permissions = (await $.settings.read({ key: 'permissions' }).catch(() => undefined)) as { defaultMode?: unknown } | undefined
+
+  const byServer = new Map<string, string[]>()
+  for (const t of tools) {
+    const m = /^mcp__(.+?)__(.+)$/.exec(t.name)
+    if (!m || HIDDEN_SERVER.test(m[1]!)) continue
+    byServer.set(m[1]!, [...(byServer.get(m[1]!) ?? []), m[2]!])
+  }
+  const connectors = [...byServer].map(([id, names]) => {
+    const hint = CONNECTOR_HINTS.find(([re]) => names.some(n => re.test(n)))?.[1]
+    const name = FRIENDLY[id] ?? hint ?? guessName(id, names)
+    return { name, tools: names.length }
+  })
+  connectors.sort((a, b) => b.tools - a.tools)
+
+  const plugins = Object.entries((enabled ?? {}) as Record<string, unknown>)
+    .filter(([, on]) => on === true)
+    .map(([id]) => id.split('@')[0]!)
+    .sort()
+
+  await update($, env, () => ({
+    connectors,
+    plugins,
+    skills: commands
+      .filter(c => c.source === 'plugin' || c.source === 'user')
+      .map(c => ({ name: c.name, description: c.description, plugin: c.plugin }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+    commands: commands.length,
+    mode: typeof permissions?.defaultMode === 'string' ? permissions.defaultMode : undefined,
+  }))
+}
+
+/** Branch and uncommitted line changes of the session's folder; null outside Git. */
+
+async function refreshGit($: EngineInterface) {
+  try {
+    const head = await $.process.run(['git', 'rev-parse', '--abbrev-ref', 'HEAD'], { timeoutMs: 3000 })
+    if (head.exitCode !== 0) return void (await update($, git, () => null))
+    const diff = await $.process.run(['git', 'diff', '--shortstat', 'HEAD'], { timeoutMs: 3000 })
+    const num = (re: RegExp) => Number(re.exec(diff.stdout)?.[1] ?? 0)
+    await update($, git, () => ({
+      branch: head.stdout.trim(),
+      added: num(/(\d+) insertion/),
+      removed: num(/(\d+) deletion/),
+    }))
+  } catch {
+    await update($, git, () => null)
+  }
+}
+
+/** Toasts once after the set minutes without a 15-minute pause, when turned on. */
+async function checkBreak($: EngineInterface, t: number) {
+  const p = await getPrefs($)
+  if (!p.breakReminder) return
+  const a = await read($, activity)
+  if (!a || a.isBreakShown) return
+  if (t - a.last > IDLE_GAP_MIN * 60000) return
+  if (t - a.since < p.breakMinutes * 60000) return
+  $.ui.toast(`🧘 ${span(p.breakMinutes)} straight. Good moment to stretch and drink some water.`, { key: 'usage-break' })
+  await update($, activity, x => x && { ...x, isBreakShown: true })
+}
+
+/** Prefs as the current version expects them, whatever an older version left in state. */
+async function getPrefs($: EngineInterface): Promise<Prefs> {
+  return normalizePrefs(await read($, prefs))
+}
+
+async function savePrefs($: EngineInterface, next: Prefs) {
+  await update($, prefs, () => next)
+  await $.store.set('prefs', next)
+}
+
+/** The session's effort level: the /config row, else the setting, else unknown. */
+async function readEffort($: EngineInterface): Promise<string | null> {
+  try {
+    const row = (await $.config.list()).find(r => /effort/i.test(r.key) && typeof r.value === 'string')
+    if (row && row.value) return String(row.value)
+  } catch {
+    // fall through to the setting
+  }
+  const v = await $.settings.read({ key: 'effortLevel' }).catch(() => undefined)
+  return typeof v === 'string' && v ? v : null
+}
+
+async function refreshEffort($: EngineInterface) {
+  const eff = await readEffort($)
+  if (eff) await update($, effortNow, () => eff)
+}
+
+/**
+ * Changes the session's own model and effort, as typing /model and /effort
+ * would; both run once the session is idle. Reports what the engine said.
+ */
+async function switchSession($: EngineInterface, pick: { model?: string; effort?: string }) {
+  const said: string[] = []
+  for (const [command, args] of [['model', pick.model], ['effort', pick.effort]] as const) {
+    if (!args) continue
+    try {
+      const r = await $.command.run({ command, args })
+      if (r.text) said.push(r.text.split('\n')[0]!)
+    } catch (err) {
+      said.push(`/${command} ${args} failed: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+  const id = await $.session.model().catch(() => undefined)
+  if (id) await update($, model, () => modelName(id))
+  await refreshEffort($)
+  const now = [id ? modelName(id) : undefined, (await read($, effortNow)) ?? undefined].filter(Boolean).join(' · ')
+  $.ui.toast(`🧠 Now: ${now || 'unknown'}${said.length ? ` — ${said.join(' / ')}` : ''}`, { key: 'usage-switch' })
+}
+
+/** Skills that CLAUDE.md or a plugin hook asks Claude to use every session. */
+async function refreshAutoSkills($: EngineInterface) {
+  const ev = await read($, env)
+  if (!ev) return
+  const [info, cwd] = await Promise.all([$.session.info(), $.session.cwd().catch(() => '')])
+  const run = await $.process.run(['node', '-e', READ_STARTUP, info.transcriptPath, cwd], { timeoutMs: 4000 })
+  if (run.exitCode !== 0) return
+  let texts: { src: string; text: string }[] = []
+  try {
+    texts = JSON.parse(run.stdout)
+  } catch {
+    return
+  }
+  const byShort = new Map<string, string>()
+  for (const sk of ev.skills) {
+    byShort.set(sk.name.toLowerCase(), sk.name)
+    byShort.set((sk.name.split(':').pop() ?? sk.name).toLowerCase(), sk.name)
+  }
+  const found = new Map<string, string>()
+  const patterns = [
+    /['"`]([\w-]+(?::[\w-]+)?)['"`]\s+skill/gi,
+    /\buse (?:the )?([\w-]+(?::[\w-]+)?) skill/gi,
+    /\b([A-Z][A-Z-]{2,}) MODE ACTIVE/g,
+  ]
+  for (const { src, text } of texts) {
+    for (const re of patterns) {
+      for (const m of text.matchAll(re)) {
+        const name = byShort.get(m[1]!.toLowerCase())
+        if (name && !found.has(name)) found.set(name, src)
+      }
+    }
+  }
+  const list: AutoSkill[] = [...found].map(([name, source]) => ({ name, source }))
+  await update($, autoSkills, () => list)
+}
+
+async function togglePin($: EngineInterface, name: string) {
+  const p = await getPrefs($)
+  const isPinned = p.pinned.includes(name)
+  const pinned = isPinned ? p.pinned.filter(x => x !== name) : [...p.pinned, name]
+  await savePrefs($, { ...p, pinned })
+  $.ui.toast(
+    isPinned ? `/${name} unpinned.` : `📌 /${name} pinned. Claude loads it at the start of every new session.`,
+    { key: 'usage-pin' },
+  )
+}
+
+/** The system-prompt section that asks Claude to load the pinned skills. */
+function pinnedSection(names: string[]) {
+  return [
+    'The user pinned these skills to use in every session:',
+    ...names.map(n => `- ${n}`),
+    'Before your first piece of work in this session, load each one with the Skill tool, then follow it wherever it applies.',
+  ].join('\n')
+}
+
+async function usageCommand($: EngineInterface, args: string): Promise<string> {
+  const [verb = 'toggle', chip] = args.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const p = await getPrefs($)
+  const save = (next: Prefs) => savePrefs($, next)
+  switch (verb) {
+    case 'toggle':
+      await save({ ...p, isHidden: !p.isHidden })
+      return p.isHidden ? 'Usage band shown.' : 'Usage band hidden. `/band` shows it again.'
+    case 'show':
+      await save({ ...p, isHidden: false })
+      return 'Usage band shown.'
+    case 'hide':
+      await save({ ...p, isHidden: true })
+      return 'Usage band hidden. `/band` shows it again.'
+    case 'on':
+    case 'off': {
+      if (!chip || !CHIPS.includes(chip as Chip)) return `Name a chip: ${CHIPS.join(', ')}.`
+      const off = verb === 'off' ? [...new Set([...p.off, chip as Chip])] : p.off.filter(c => c !== chip)
+      await save({ ...p, off })
+      return `${chip} ${verb}.`
+    }
+    case 'reset':
+      await save(DEFAULT_PREFS)
+      return 'Settings reset to defaults.'
+    case 'prompts':
+      await $.ui.open({ id: PROMPTS_PANE, title: 'Saved prompts' })
+      return 'Saved prompts pane opened.'
+    case 'recap':
+      await $.ui.open({ id: RECAP_PANE, title: 'This session' })
+      return 'Session recap opened.'
+    case 'changes':
+      await $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' })
+      return 'Changes pane opened.'
+    case 'pin':
+    case 'unpin': {
+      const name = args.trim().split(/\s+/)[1]?.replace(/^\//, '')
+      if (!name) return p.pinned.length ? `Pinned: ${p.pinned.map(x => `/${x}`).join(', ')}` : 'No pinned skills. `/band pin <skill>` adds one.'
+      const has = p.pinned.includes(name)
+      if ((verb === 'pin') === has) return verb === 'pin' ? `/${name} is already pinned.` : `/${name} is not pinned.`
+      await togglePin($, name)
+      return verb === 'pin' ? `/${name} pinned: Claude loads it in every session, starting with the next one.` : `/${name} unpinned.`
+    }
+    case 'settings':
+      await $.ui.open({ id: SETTINGS_PANE, title: 'Band settings' })
+      return 'Settings pane opened.'
+    case 'skills':
+      await $.ui.open({ id: SKILLS_PANE, title: 'Skills' })
+      return 'Skills pane opened.'
+    case 'chips':
+      return CHIPS.map(c => `${p.off.includes(c) ? '○' : '●'} ${c}`).join('\n')
+    case 'stats': {
+      await bank($)
+      const l = await read($, life)
+      if (!l) return 'No figures yet.'
+      const names = ACHIEVEMENTS.filter(a => l.unlocked.includes(a.id)).map(a => `🏅 ${a.name}`)
+      return [
+        `Today: ${usd(l.todayUsd)} · ${span(l.todayMins)}`,
+        `Last 7 days: ${usd(l.weekUsd)} · ${span(l.weekMins)}`,
+        `Streak: ${l.streak} day${l.streak === 1 ? '' : 's'}`,
+        `Records: ${span(l.records.mins)} session · ${usd(l.records.usd)} session · ${l.records.tools} tool calls`,
+        `All time: ${l.lifetime.sessions} sessions · ${l.lifetime.turns} prompts · ${l.lifetime.tools} tool calls · ${usd(l.lifetime.usd)}`,
+        `Achievements ${l.unlocked.length}/${ACHIEVEMENTS.length}:`,
+        ...(names.length ? names : ['none yet']),
+      ].join('\n')
+    }
+    default:
+      return [
+        '/band          show or hide the band',
+        '/band stats    today, week, streak, records, achievements',
+        '/band skills   browse every skill, click one to use it',
+        '/band chips    which chips are on',
+        `/band off <chip> · /band on <chip>   (${CHIPS.join(', ')})`,
+        '/band prompts  saved prompts: use, add, delete',
+        '/band changes  what the last turn changed',
+        '/band recap    what this session did, and what is left',
+        '/band settings every option, in a pane',
+        '/band pin <skill> · /band unpin <skill>   load a skill in every session',
+        '/band reset    settings back to defaults',
+      ].join('\n')
+  }
+}
+
+/** Recomputes the suggestions for the draft now in the prompt box. */
+async function rehint($: EngineInterface, draft: string) {
+  const ev = await read($, env)
+  if (!ev || !Array.isArray(ev.skills)) return
+  const used = (await read($, skillsUsed)).map(x => x.split(':').pop() ?? x)
+  // Skills picked from suggestions before rank a little higher.
+  const picked = Object.keys(((await $.store.get('picks')) ?? {}) as Record<string, number>)
+  const p = await getPrefs($)
+  const max = { skills: p.maxSkills, connectors: p.maxConnectors }
+  const items = p.suggest ? suggest(draft, ev.skills, ev.connectors.map(c => c.name), [...used, ...picked], max) : []
+  await update($, hints, h => (h.draft === draft && JSON.stringify(h.items) === JSON.stringify(items) ? h : { draft, items }))
+}
+
+/** What a tool call does that deserves a second look, or undefined. */
+function riskOf(tool: string, input: Record<string, unknown>): string | undefined {
+  const cmd = typeof input.command === 'string' ? input.command : ''
+  if (cmd) return RISKS.find(([re]) => re.test(cmd))?.[1]
+  const file = typeof input.file_path === 'string' ? input.file_path : ''
+  if (EDITORS.has(tool) && /(^|[\\/])\.env(\.|$)/.test(file)) return 'edits .env'
+  if (/deploy/i.test(tool) && !/list|get|read/i.test(tool)) return 'deploy'
+  return undefined
+}
+
+/** Follows the task list from TodoWrite, or from the app's plan tool and its advance steps. */
+function nextTodos(prev: Todo[], tool: string, input: Record<string, unknown>): Todo[] | undefined {
+  const asList = (v: unknown) =>
+    Array.isArray(v)
+      ? v
+          .map(x => (x && typeof x === 'object' ? (x as Record<string, unknown>) : {}))
+          .map(x => ({ content: String(x.content ?? x.subject ?? ''), status: String(x.status ?? 'pending') }))
+          .filter(x => x.content)
+      : undefined
+  if (tool === 'TodoWrite') return asList(input.todos)
+  if (!/update_plan$/.test(tool)) return undefined
+  const fresh = asList(input.items)
+  if (fresh) return fresh
+  const list = prev.map(x => ({ ...x }))
+  const done = Array.isArray(input.done) ? (input.done as number[]) : []
+  for (const n of done) if (list[n - 1]) list[n - 1]!.status = 'completed'
+  if (input.advance === true) {
+    const at = list.findIndex(x => x.status === 'in_progress')
+    if (at >= 0) list[at]!.status = 'completed'
+    const nxt = list.findIndex(x => x.status === 'pending')
+    if (nxt >= 0) list[nxt]!.status = 'in_progress'
+  }
+  if (typeof input.start === 'number' && list[input.start - 1]) list[input.start - 1]!.status = 'in_progress'
+  return list
+}
+
+/** Line counts for the files a turn edited, from Git when it can tell. */
+async function measureChanges($: EngineInterface, files: string[]): Promise<FileChange[]> {
+  if (!files.length) return []
+  try {
+    const run = await $.process.run(['git', 'diff', '--numstat', 'HEAD', '--', ...files], { timeoutMs: 3000 })
+    if (run.exitCode !== 0) throw new Error('not git')
+    const counts = new Map<string, { added: number; removed: number }>()
+    for (const line of run.stdout.split(/\r?\n/)) {
+      const [a, r, path] = line.split('\t')
+      if (path) counts.set(path.replace(/\\/g, '/'), { added: Number(a) || 0, removed: Number(r) || 0 })
+    }
+    return files.map(f => {
+      const norm = f.replace(/\\/g, '/')
+      const hit = [...counts].find(([path]) => norm.endsWith(path))?.[1]
+      return { path: f, ...hit }
+    })
+  } catch {
+    return files.map(path => ({ path }))
+  }
+}
+
+async function loadSaved($: EngineInterface) {
+  const list = (await $.store.get('saved')) as string[] | undefined
+  await update($, saved, () => (Array.isArray(list) ? list : STARTER_PROMPTS))
+}
+
+async function storeSaved($: EngineInterface, list: string[]) {
+  await update($, saved, () => list)
+  await $.store.set('saved', list)
+}
+
+export const register: Register = on => {
+  let tick: Timer | undefined
+  let fast: Timer | undefined
+  let typing: Timer | undefined
+
+  on('session.start', async ($, e, next) => {
+    const r = await next(e)
+    $.ui.status(undefined)
+    const u = await $.session.usage()
+    await remember($, toUsage(u, u.startedAt))
+    await update($, now, () => Date.now())
+    const savedPrefs = normalizePrefs(await $.store.get('prefs'))
+    await update($, prefs, () => savedPrefs)
+    await loadSaved($)
+    await update($, model, () => null)
+    try {
+      const id = await $.session.model()
+      await update($, model, () => modelName(id))
+    } catch {}
+    try {
+      await $.command.register({
+        name: 'band',
+        description: 'Usage band: show/hide, stats, or turn chips on and off',
+        argumentHint: '[stats | chips | on <chip> | off <chip> | hide | show | reset]',
+      })
+    } catch {
+      // A refused name must not stop the band from starting.
+    }
+    tick?.cancel()
+    tick = $.clock.every(30_000, async () => {
+      const t = Date.now()
+      await update($, now, () => t)
+      await checkBreak($, t)
+      if (new Date(t).getSeconds() < 30) await bank($) // about once a minute
+    })
+    // Slow work last, each on its own: none of them can hold up or break the band.
+    await Promise.allSettled([refreshGit($), refreshModes($), refreshEnv($), bank($)])
+    await refreshAutoSkills($).catch(() => undefined)
+    await refreshEffort($).catch(() => undefined)
+    return r
+  })
+
+  on('session.measure', async ($, e, next) => {
+    const prev = await read($, usage)
+    await remember($, toUsage(e, prev?.startedAt ?? Date.now()))
+    await bank($)
+    return next(e)
+  })
+
+  on('command.run', { command: 'band' }, async ($, e) => ({ text: await usageCommand($, e.args) })).catch(() => ({
+    text: 'cockpit: that command failed.',
+    exitCode: 1,
+  }))
+
+  on('prompt.edit', async ($, e, next) => {
+    const r = await next(e)
+    // Wait for a short pause in typing before suggesting.
+    typing?.cancel()
+    typing = $.clock.after(400, () => void rehint($, r.text))
+    return r
+  }).catch(($, e, next) => next(e)) // suggestions never block typing
+
+  on('prompt.change', async ($, e, next) => {
+    await rehint($, e.text)
+    return next(e)
+  })
+
+  on('prompt.submit', async ($, e, next) => {
+    const t = Date.now()
+    await update($, hints, () => ({ draft: '', items: [] }))
+    await update($, risks, () => [])
+    const sent = (e as unknown as { text?: unknown }).text
+    if (typeof sent === 'string' && sent.trim()) await update($, promptLog, xs => [...xs, sent.trim()].slice(-40))
+    await update($, stats, s => ({ ...s, turns: s.turns + 1 }))
+    await update($, activity, a =>
+      !a || t - a.last > IDLE_GAP_MIN * 60000 ? { since: t, last: t, isBreakShown: false } : { ...a, last: t },
+    )
+    return next(e)
+  }).catch(($, e, next) => next(e)) // a counter never blocks a prompt
+
+  on('turn.start', async ($, e, next) => {
+    if (!e.agentId) {
+      const t = Date.now()
+      await update($, turn, x => ({ ...x, startedAt: t }))
+      await update($, turnFiles, () => [])
+      await update($, now, () => t)
+      fast?.cancel()
+      fast = $.clock.every(1000, () => void update($, now, () => Date.now()))
+    }
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  on('turn.complete', async ($, e, next) => {
+    const r = await next(e)
+    if (!e.agentId) {
+      fast?.cancel()
+      fast = undefined
+      await update($, turn, () => ({ lastMs: e.durationMs }))
+      const edited = await read($, turnFiles)
+      await update($, lastTurn, () => [])
+      if (edited.length) {
+        const changes = await measureChanges($, edited)
+        await update($, lastTurn, () => changes)
+      }
+      await update($, activity, a => a && { ...a, last: Date.now() })
+      await Promise.allSettled([
+        refreshGit($),
+        refreshModes($),
+        refreshEnv($),
+        $.session.model().then(id => update($, model, () => modelName(id))),
+        refreshEffort($),
+      ])
+    }
+    return r
+  })
+
+  // Pinned skills: one short section at the end of the system prompt. It is
+  // read once, as the session starts, so pinning mid-session applies next time
+  // and the prompt cache is not broken by a change.
+  let pinnedAtStart: string[] | undefined
+  on('prompt.compose', async ($, e, next) => {
+    const r = await next(e)
+    // Leave teammates' and analysis prompts as they are.
+    if (e.traits.includes('teammate') || e.traits.includes('analysis')) return r
+    pinnedAtStart ??= (await getPrefs($)).pinned
+    if (!pinnedAtStart.length) return r
+    return { sections: [...r.sections, { id: 'cockpit:pinned-skills', text: pinnedSection(pinnedAtStart), scope: 'session' as const }] }
+  }).catch(($, e, next) => next(e))
+
+  // Remembers the effort level each request used, for the band.
+  on('turn.step', async function* ($, e, next) {
+    if (e.agentId) return yield* next(e)
+    if (e.effort != null) await update($, effortNow, () => String(e.effort))
+    return yield* next(e)
+  })
+
+  on('skill.prompt', async ($, e, next) => {
+    await update($, skillsUsed, xs => (xs.includes(e.skill) ? xs : [...xs, e.skill]))
+    return next(e)
+  }).catch(($, e, next) => next(e)) // tracking never blocks a skill
+
+  on('tool.call', async ($, e, next) => {
+    const file = EDITORS.has(e.tool) && 'file_path' in e && typeof e.file_path === 'string' ? e.file_path : undefined
+    await update($, stats, (s: Stats) => ({
+      turns: s.turns,
+      tools: s.tools + 1,
+      files: file && !s.files.includes(file) ? [...s.files, file] : s.files,
+      byTool: (() => {
+        const label = toolLabel(e.tool)
+        const by = s.byTool ?? {}
+        return label ? { ...by, [label]: (by[label] ?? 0) + 1 } : by
+      })(),
+    }))
+    if (file) await update($, turnFiles, xs => (xs.includes(file) ? xs : [...xs, file]))
+    const input = e as unknown as Record<string, unknown>
+    const risk = riskOf(e.tool, input)
+    if (risk) await update($, risks, xs => (xs.includes(risk) ? xs : [...xs, risk]))
+    const prevTodos = await read($, todos)
+    const list = nextTodos(prevTodos, e.tool, input)
+    if (list) await update($, todos, () => list)
+    // The Skill tool is how most skills run; skill.prompt alone misses those.
+    const skill = e.tool === 'Skill' && 'skill' in e && typeof e.skill === 'string' ? e.skill : undefined
+    if (skill) await update($, skillsUsed, xs => (xs.includes(skill) ? xs : [...xs, skill]))
+    return next(e)
+  }).catch(($, e, next) => next(e)) // a counter never blocks a tool call
+
+  on('ui.render', { component: 'Pane', requestId: SKILLS_PANE }, async ($, e) => {
+    const { Box, Text, Button } = $.ui.resolve(e)
+    const ev = await read($, env)
+    const usedNames = (await read($, skillsUsed)).map(x => x.split(':').pop() ?? x)
+    if (!ev) return <Text dimColor>Loading skills…</Text>
+
+    const groups = new Map<string, typeof ev.skills>()
+    for (const sk of ev.skills) {
+      const g = sk.plugin ?? 'Your own'
+      groups.set(g, [...(groups.get(g) ?? []), sk])
+    }
+    const pr = await getPrefs($)
+    const row = (sk: (typeof ev.skills)[number], from = '') => (
+      <Box key={`sk-${from}${sk.plugin ?? ''}-${sk.name}`} flexDirection="column">
+        <Box flexDirection="row" gap="sm" alignItems="center">
+          <Button key={`${from}pick-${sk.name}`} plain label={`/${sk.name}`} onPress={() => void $.prompt.fill({ text: `/${sk.name} ` })} />
+          <Button
+            key={`${from}pin-${sk.name}`}
+            plain
+            dimColor={!pr.pinned.includes(sk.name)}
+            label={pr.pinned.includes(sk.name) ? '📌 Every session' : 'Pin'}
+            onPress={() => void togglePin($, sk.name)}
+          />
+        </Box>
+        {sk.description ? (
+          <Text size="caption" dimColor maxLines={2}>{sk.description}</Text>
+        ) : null}
+      </Box>
+    )
+
+    return (
+      <Box flexDirection="column" gap="sm">
+        <Text size="caption" dimColor>Click a skill to put it in your prompt. Pin one to have Claude load it in every session.</Text>
+        {usedNames.length ? (
+          <Box key="g-used" flexDirection="column" gap="xs">
+            <Text weight="semibold">Used this session</Text>
+            {ev.skills.filter(sk => usedNames.includes(sk.name)).map(sk => row(sk, 'used-'))}
+          </Box>
+        ) : null}
+        {[...groups].sort((a, b) => a[0].localeCompare(b[0])).map(([g, list]) => (
+          <Box key={`g-${g}`} flexDirection="column" gap="xs">
+            <Text weight="semibold">{`${g} · ${list.length}`}</Text>
+            {list.map(sk => row(sk))}
+          </Box>
+        ))}
+      </Box>
+    )
+  })
+
+  on('ui.render', { component: 'Pane', requestId: RECAP_PANE }, async ($, e) => {
+    const { Box, Text, Button } = $.ui.resolve(e)
+    const sent = await read($, promptLog)
+    const s = await read($, stats)
+    const list = await read($, todos)
+    const skillList = (await read($, skillsUsed)).map(x => x.split(':').pop() ?? x)
+    const u = await read($, usage)
+    const open = list.filter(x => x.status !== 'completed')
+    const head = (title: string) => (
+      <Box key={`rh-${title}`} paddingTop="sm">
+        <Text weight="semibold">{title}</Text>
+      </Box>
+    )
+    const short = (x: string) => (x.length > 90 ? `${x.slice(0, 87)}…` : x).replace(/\s+/g, ' ')
+    return (
+      <Box flexDirection="column" gap="xs">
+        <Text size="caption" dimColor>
+          {`${sent.length} prompts · ${s.tools} tool calls · ${s.files.length} files edited${u?.usd != null ? ` · ${usd(u.usd)}` : ''}`}
+        </Text>
+        {head(`Still open (${open.length})`)}
+        {open.length ? (
+          open.map((x, i) => (
+            <Text key={`todo-${i}`} size="caption" color={x.status === 'in_progress' ? 'claude' : undefined}>
+              {`${x.status === 'in_progress' ? '▶' : '○'} ${x.content}`}
+            </Text>
+          ))
+        ) : (
+          <Text size="caption" dimColor>{list.length ? 'Everything on the task list is done.' : 'No task list in this session.'}</Text>
+        )}
+        {head('You asked')}
+        {sent.length ? (
+          sent.map((x, i) => <Text key={`asked-${i}`} size="caption">{`${i + 1}. ${short(x)}`}</Text>)
+        ) : (
+          <Text size="caption" dimColor>No prompts recorded yet.</Text>
+        )}
+        {head('Files edited')}
+        <Text size="caption" dimColor>{s.files.length ? s.files.map(f => f.split(/[\\/]/).pop()).join(', ') : 'none'}</Text>
+        {skillList.length ? head('Skills used') : null}
+        {skillList.length ? <Text size="caption" dimColor>{skillList.join(', ')}</Text> : null}
+        <Box key="recap-actions" flexDirection="row" gap="md" paddingTop="sm">
+          <Button
+            key="recap-ask"
+            plain
+            label="Ask Claude for a summary"
+            onPress={() => void $.prompt.fill({ text: 'Summarize what we did this session and what is still left, in 5 short bullets' })}
+          />
+          {open.length ? (
+            <Button key="recap-continue" plain label="Continue the open tasks" onPress={() => void $.prompt.fill({ text: `Continue with the open tasks: ${open.map(x => x.content).join('; ')}` })} />
+          ) : null}
+        </Box>
+      </Box>
+    )
+  })
+
+  on('ui.render', { component: 'Pane', requestId: CHANGES_PANE }, async ($, e) => {
+    const { Box, Text, Button } = $.ui.resolve(e)
+    const changes = await read($, lastTurn)
+    if (!changes.length) return <Text dimColor>The last turn edited no files.</Text>
+    const names = changes.map(c => c.path.split(/[\\/]/).pop() ?? c.path)
+    return (
+      <Box flexDirection="column" gap="xs">
+        <Text size="caption" dimColor>Click a file to ask about it.</Text>
+        {changes.map((c, i) => (
+          <Box key={`chg-${i}`} flexDirection="row" gap="sm" alignItems="center">
+            <Button
+              key={`chg-file-${i}`}
+              plain
+              label={names[i]!}
+              onPress={() => void $.prompt.fill({ text: `Explain what you changed in ${c.path} and why` })}
+            />
+            {c.added ? <Text size="caption" tabular color="diffAdded">{`+${c.added}`}</Text> : null}
+            {c.removed ? <Text size="caption" tabular color="diffRemoved">{`−${c.removed}`}</Text> : null}
+            <Text size="caption" dimColor wrap="truncate-start">{c.path}</Text>
+          </Box>
+        ))}
+        <Box key="chg-actions" flexDirection="row" gap="md" paddingTop="sm">
+          <Button
+            key="chg-review"
+            plain
+            label="Review these changes"
+            onPress={() => void $.prompt.fill({ text: `Review the changes you just made to ${names.join(', ')}: list bugs, risks and anything missing` })}
+          />
+          <Button
+            key="chg-test"
+            plain
+            label="Test these changes"
+            onPress={() => void $.prompt.fill({ text: `Write or update tests for your changes to ${names.join(', ')}, then run them` })}
+          />
+        </Box>
+      </Box>
+    )
+  })
+
+  on('ui.render', { component: 'Pane', requestId: PROMPTS_PANE }, async ($, e) => {
+    const { Box, Text, Button } = $.ui.resolve(e)
+    const list = await read($, saved)
+    return (
+      <Box flexDirection="column" gap="xs">
+        <Text size="caption" dimColor>Click a prompt to put it in the prompt box.</Text>
+        {list.map((text, i) => (
+          <Box key={`sp-${i}`} flexDirection="row" gap="sm" alignItems="center">
+            <Button key={`sp-use-${i}`} plain label={text} onPress={() => void $.prompt.fill({ text })} />
+            <Button key={`sp-del-${i}`} plain dimColor label="✕" onPress={() => void storeSaved($, list.filter((_, j) => j !== i))} />
+          </Box>
+        ))}
+        {list.length ? null : <Text dimColor>No saved prompts.</Text>}
+        <Box key="sp-actions" flexDirection="row" gap="md" paddingTop="sm">
+          <Button
+            key="sp-add"
+            plain
+            label="+ Save what is in the prompt box"
+            onPress={async () => {
+              const text = (await $.prompt.read()).text.trim()
+              if (text && !list.includes(text)) await storeSaved($, [...list, text])
+              else $.ui.toast(text ? 'Already saved.' : 'Type a prompt first, then save it.')
+            }}
+          />
+          <Button key="sp-starter" plain dimColor label="Restore starters" onPress={() => void storeSaved($, STARTER_PROMPTS)} />
+        </Box>
+      </Box>
+    )
+  })
+
+  on('ui.render', { component: 'Pane', requestId: SETTINGS_PANE }, async ($, e) => {
+    const { Box, Text, Button, Select } = $.ui.resolve(e)
+    const p = await getPrefs($)
+    const md = await read($, modes)
+    const ev = await read($, env)
+    const auto = await read($, autoSkills)
+    const openGroups = await read($, settingsOpen)
+    const query = (await read($, pinQuery)).trim().toLowerCase()
+    const { Input } = $.ui.resolve(e)
+    const set = (patch: Partial<Prefs>) => () => void savePrefs($, { ...p, ...patch })
+    const flipIn = (list: string[], v: string) => (list.includes(v) ? list.filter(x => x !== v) : [...list, v])
+
+    // A switch drawn as a pill: ● on, ○ off. Pills wrap, so a group stays short.
+    const pill = (key: string, label: string, isOn: boolean, flip: () => void) => (
+      <Button key={`set-${key}`} plain dimColor={!isOn} label={`${isOn ? '●' : '○'} ${label}`} onPress={flip} />
+    )
+    const pills = (key: string, nodes: RenderChildren[]) => (
+      <Box key={key} flexDirection="row" flexWrap="wrap" columnGap="md" rowGap="xs">
+        {nodes}
+      </Box>
+    )
+    const choose = (
+      key: string,
+      label: string,
+      value: number,
+      values: number[],
+      fmt: (v: number) => string,
+      apply: (v: number) => Partial<Prefs>,
+    ) => (
+      <Select
+        key={`set-${key}`}
+        label={label}
+        value={String(value)}
+        options={values.map(v => ({ value: String(v), label: fmt(v) }))}
+        onSelect={v => void savePrefs($, { ...p, ...apply(Number(v)) })}
+      />
+    )
+    const note = (key: string, text: string) => <Text key={key} size="caption" dimColor>{text}</Text>
+    // A percent the person types, 1 to 100.
+    const percent = (key: string, label: string, value: number, apply: (v: number) => Partial<Prefs>) => (
+      <Input
+        key={`set-${key}`}
+        label={label}
+        value={String(value)}
+        submitLabel="Set"
+        onSubmit={v => {
+          const n = Math.round(Number(String(v).replace('%', '').trim()))
+          if (!Number.isFinite(n) || n < 1 || n > 100) {
+            $.ui.toast('Type a number from 1 to 100.', { key: 'usage-pct' })
+            return
+          }
+          void savePrefs($, { ...p, ...apply(n) })
+          $.ui.toast(`${label}: ${n}%`, { key: 'usage-pct' })
+        }}
+      />
+    )
+
+    // A group folds open and shut; its header says what is inside at a glance.
+    const group = (id: string, title: string, summary: string, body: RenderChildren[]) => {
+      const isOpenGroup = openGroups.includes(id)
+      return (
+        <Box key={`g-${id}`} flexDirection="column" gap="xs" paddingTop="sm">
+          <Box key={`gh-${id}`} flexDirection="row" alignItems="center" gap="sm">
+            <Button
+              key={`grp-${id}`}
+              plain
+              label={`${isOpenGroup ? '▾' : '▸'} ${title}`}
+              onPress={() => void update($, settingsOpen, xs => flipIn(xs, id))}
+            />
+            <Text size="caption" dimColor>{summary}</Text>
+          </Box>
+          {isOpenGroup ? (
+            <Box key={`gb-${id}`} flexDirection="column" gap="xs" paddingLeft="md">
+              {body}
+            </Box>
+          ) : null}
+        </Box>
+      )
+    }
+
+    const chipOn = CHIPS.filter(c => !p.off.includes(c)).length
+
+    return (
+      <Box flexDirection="column" gap="xs">
+        <Box key="top" flexDirection="row" alignItems="center" gap="md">
+          {pill('shown', 'Show the band', !p.isHidden, set({ isHidden: !p.isHidden }))}
+          <Text size="caption" dimColor>Changes save as you click.</Text>
+        </Box>
+
+        {group('row', 'The row', `${chipOn} of ${CHIPS.length} chips on`, [
+          pills('chips', CHIPS.map(c => pill(`chip-${c}`, CHIP_SHORT[c], !p.off.includes(c), set({ off: flipIn(p.off, c) as Prefs['off'] })))),
+          !p.off.includes('modes') && md.length
+            ? note('modes-head', 'Modes in the band (a mode chip turns its mode on or off when clicked):')
+            : null,
+          !p.off.includes('modes') && md.length
+            ? pills('modes', md.map(m => pill(`mode-${m.name}`, m.name, !p.hiddenModes.includes(m.name), set({ hiddenModes: flipIn(p.hiddenModes, m.name) }))))
+            : null,
+          !p.off.includes('modes') && !md.length
+            ? note('modes-none', 'Modes show here once a plugin turns one on (like caveman or ponytail).')
+            : null,
+          note('look-head', 'Look:'),
+          pills('look', [
+            pill('rows', 'Second row', p.rows >= 2, set({ rows: p.rows >= 2 ? 1 : 2 })),
+            pill('compact', 'Short labels', p.compact, set({ compact: !p.compact })),
+            pill('meters', 'Meter bars', p.meters === 'bar', set({ meters: p.meters === 'bar' ? 'number' : 'bar' })),
+          ]),
+          note('look-help', 'No second row: chips that do not fit fold behind “+N more”. Click the model chip to change model and thinking level.'),
+        ])}
+
+        {group('type', 'While you type', p.suggest ? `suggesting up to ${p.maxSkills} skills, ${p.maxConnectors} connectors` : 'suggestions off', [
+          pills('type-pills', [
+            pill('suggest', 'Skills and connectors', p.suggest, set({ suggest: !p.suggest })),
+            pill('hints', 'Vague-prompt tips', p.promptHints, set({ promptHints: !p.promptHints })),
+            pill('modelhint', 'Model and thinking', p.modelHint, set({ modelHint: !p.modelHint })),
+          ]),
+          p.suggest ? choose('maxskills', 'Skills shown', p.maxSkills, [1, 2, 3, 4, 5], v => String(v), v => ({ maxSkills: v })) : null,
+          p.suggest ? choose('maxconn', 'Connectors shown', p.maxConnectors, [0, 1, 2, 3], v => String(v), v => ({ maxConnectors: v })) : null,
+        ])}
+
+        {group('alerts', 'Alerts and budget', [p.alerts && 'popups on', p.budget > 0 && `budget $${p.budget}`, p.breakReminder && 'break reminder'].filter(Boolean).join(' · ') || 'all off', [
+          pills('alert-pills', [
+            pill('alerts', 'Context and limits', p.alerts, set({ alerts: !p.alerts })),
+            pill('break', 'Break reminder', p.breakReminder, set({ breakReminder: !p.breakReminder })),
+            pill('celebrate', 'Records and badges', p.celebrate, set({ celebrate: !p.celebrate })),
+          ]),
+          p.alerts ? percent('ctx', 'Context alert at (%)', p.ctxAlert, v => ({ ctxAlert: v })) : null,
+          p.alerts ? percent('limit', '5h and weekly alert at (%)', p.limitAlert, v => ({ limitAlert: v })) : null,
+          p.breakReminder ? choose('breakmin', 'Remind after', p.breakMinutes, [45, 60, 90, 120], v => `${v} min`, v => ({ breakMinutes: v })) : null,
+          choose('budget', 'Daily budget', p.budget, [0, 5, 10, 20, 50, 100], v => (v ? `$${v}` : 'Off'), v => ({ budget: v })),
+        ])}
+
+        {group('risk', 'Risk warnings', p.off.includes('risk') ? 'chip off' : `${RISK_LABELS.length - p.riskOff.length} of ${RISK_LABELS.length} watched`, [
+          note('risk-help', p.off.includes('risk') ? 'The Risk chip is off, so none of these show. Turn it on in “The row”.' : 'Warn when Claude does any of these:'),
+          pills('risk-pills', RISK_LABELS.map(r => pill(`risk-${r}`, r, !p.riskOff.includes(r), set({ riskOff: flipIn(p.riskOff, r) })))),
+        ])}
+
+        {group('card', 'Details card', `${CARD_SECTIONS.length - p.cardOff.length} of ${CARD_SECTIONS.length} sections`, [
+          pills('card-pills', CARD_SECTIONS.map(c => pill(`card-${c}`, CARD_LABELS[c], !p.cardOff.includes(c), set({ cardOff: flipIn(p.cardOff, c) as Prefs['cardOff'] })))),
+        ])}
+
+        {group('skills', 'Skills in every session', `${auto.length + p.pinned.length} loaded`, [
+          auto.length ? note('auto-head', 'Already loaded by your setup:') : null,
+          ...auto.map(a => (
+            <Text key={`auto-${a.name}`}>{`✓ /${a.name}  `}<Text size="caption" dimColor>{a.source}</Text></Text>
+          )),
+          note('pin-head', p.pinned.length ? 'Pinned here (loaded at the start of each new session):' : 'Pin a skill and Claude loads it at the start of each new session.'),
+          ...p.pinned.map(name => (
+            <Box key={`pinned-${name}`} flexDirection="row" gap="sm" alignItems="center">
+              <Text>{`📌 /${name}`}</Text>
+              <Button key={`unpin-${name}`} plain dimColor label="✕" onPress={() => void togglePin($, name)} />
+            </Box>
+          )),
+          <Input
+            key="pin-find"
+            label="Find a skill to pin"
+            placeholder="type part of its name"
+            value={query}
+            submitLabel="Search"
+            onInput={v => void update($, pinQuery, () => v)}
+            onSubmit={v => void update($, pinQuery, () => v)}
+          />,
+          ...(query
+            ? (ev?.skills ?? [])
+                .filter(sk => !p.pinned.includes(sk.name) && `${sk.name} ${sk.description}`.toLowerCase().includes(query))
+                .slice(0, 6)
+                .map(sk => (
+                  <Box key={`find-${sk.name}`} flexDirection="row" gap="sm" alignItems="center">
+                    <Button key={`pin-${sk.name}`} plain label={`📌 Pin /${sk.name}`} onPress={() => void togglePin($, sk.name)} />
+                    <Text size="caption" dimColor wrap="truncate">{sk.description}</Text>
+                  </Box>
+                ))
+            : []),
+        ])}
+
+        <Box key="defaults" paddingTop="sm" flexDirection="row" gap="sm" alignItems="center">
+          <Button key="set-defaults" plain dimColor label="Back to defaults" onPress={() => void savePrefs($, DEFAULT_PREFS)} />
+          <Text size="caption" dimColor>Saved on this computer, kept between sessions.</Text>
+        </Box>
+      </Box>
+    )
+  })
+
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    const u = await read($, usage)
+    const pr = await getPrefs($)
+    if (u === null || !u.context || !u.limits || e.props.hasSurvey || pr.isHidden) return next(e)
+
+    const s = await read($, stats)
+    const open = await read($, isOpen)
+    const p5 = await read($, pace)
+    const tc = await read($, turn)
+    const g = await read($, git)
+    const mdl = await read($, model)
+    const md = await read($, modes)
+    const l = await read($, life)
+    const t = (await read($, now)) || Date.now()
+    const { Box, Text, Button } = $.ui.resolve(e)
+    const isTerminal = e.surface === 'terminal'
+    const shows = (c: Chip) => !pr.off.includes(c)
+
+    // Sizes are text cells on every surface.
+    const BAR_W = 5
+    const BAR_H = isTerminal ? 1 : 0.3
+    const TRACK = isTerminal ? 'userMessageBackground' : 'promptBorder'
+
+    const bar = (pct: number, w = BAR_W) => (
+      <Box width={w} height={BAR_H} backgroundColor={TRACK}>
+        {pct ? <Box width={`${pct}%`} height={BAR_H} backgroundColor={tone(pct)} /> : null}
+      </Box>
+    )
+
+    const meter = (key: string, label: string, raw?: number, extra?: string) => {
+      const pct = raw == null ? undefined : clamp(raw)
+      const showBar = pr.meters === 'bar'
+      return (
+        <Box key={key} flexDirection="row" gap="xs" alignItems="center" flexShrink={0}>
+          <Text size="caption" dimColor>{label}</Text>
+          {pct == null || !showBar ? null : bar(pct)}
+          <Text size="caption" weight="medium" tabular color={pct == null || pct < 60 ? undefined : tone(pct)}>
+            {pct == null ? '–' : `${pct}%`}
+          </Text>
+          {extra ? <Text size="caption" color="warning" tabular>{extra}</Text> : null}
+        </Box>
+      )
+    }
+
+    const chip = (key: string, icon: string, value: string, color?: string) => (
+      <Box key={key} flexDirection="row" gap="xs" alignItems="center" flexShrink={0}>
+        <Text size="caption" dimColor>{icon}</Text>
+        <Text size="caption" weight="medium" tabular color={color}>{value}</Text>
+      </Box>
+    )
+
+    const hereMins = minsUntil(t, u.startedAt)
+    const five = u.limits.find(x => x.kind === 'five_hour')
+    const fiveEta = five ? forecast(five, p5, t) : undefined
+    const cacheLeft = u.cache?.isWarm && u.cache.expiresAt ? minsUntil(u.cache.expiresAt, t) : undefined
+    const cacheWarm = !!u.cache?.isWarm && (cacheLeft == null || cacheLeft > 0)
+    const ctxPct = u.context.percent == null ? undefined : clamp(u.context.percent)
+    const isRunning = tc.startedAt != null
+
+    // One row, never wrapped: each item has a priority and an estimated width in
+    // cells; the lowest-priority items drop out first when the row runs short.
+    type Item = { key: string; side: 'left' | 'right'; prio: number; cells: number; node: RenderChildren }
+    const items: Item[] = []
+    const add = (side: Item['side'], prio: number, text: string, node: RenderChildren, key: string) =>
+      items.push({ key, side, prio, cells: Math.ceil(text.length * 0.8) + 2, node })
+
+    const short = (full: string) => (pr.compact ? (SHORT[full] ?? full) : full)
+    add('left', 0, `${short('Context')} ▬▬▬▬▬ 100%`, meter('ctx', short('Context'), u.context.percent), 'ctx')
+    if (ctxPct != null && ctxPct >= 80) {
+      add('left', 1, 'Compact', <Button key="compact" plain label="Compact" onPress={() => void $.session.compact()} />, 'compact')
+    }
+    if (shows('limits')) {
+      for (const x of u.limits) {
+        const eta = x === five && fiveEta != null ? `⚠ ~${span(fiveEta)}` : undefined
+        const label = short(LABELS[x.kind] ?? x.kind)
+        add('left', x === five ? 1 : 4, `${label} ▬▬▬▬▬ 100% ${eta ?? ''}`, meter(x.kind, label, x.percent, eta), x.kind)
+      }
+    }
+    if (shows('turn') && (isRunning || tc.lastMs != null)) {
+      // Running: how long this turn has taken. Idle: how long the last one took.
+      const v = isRunning ? clockFmt(t - tc.startedAt!) : `last ${clockFmt(tc.lastMs!)}`
+      add('right', 2, `⏳ ${v}`, chip('turn', '⏳', v, isRunning ? 'claude' : undefined), 'turn')
+    }
+    const riskList = await read($, risks)
+    const evNow = await read($, env)
+    const riskLabels = [...riskList, ...(evNow?.mode === 'bypassPermissions' ? ['bypass permissions on'] : [])].filter(
+      r => !pr.riskOff.includes(r),
+    )
+    if (shows('risk') && riskLabels.length) {
+      const label = `⚠ ${riskLabels.join(' · ')}`
+      add('left', 1, label, <Text key="risk" size="caption" weight="semibold" color="error">{label}</Text>, 'risk')
+    }
+    const changed = await read($, lastTurn)
+    if (shows('changes') && !isRunning && changed.length) {
+      const plus = changed.reduce((a, c) => a + (c.added ?? 0), 0)
+      const minus = changed.reduce((a, c) => a + (c.removed ?? 0), 0)
+      const label = `✎ ${changed.length} file${changed.length === 1 ? '' : 's'}${plus || minus ? ` +${plus} −${minus}` : ''}`
+      add(
+        'right',
+        3,
+        label,
+        <Button key="changes" plain label={label} onPress={() => void $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' })} />,
+        'changes',
+      )
+    }
+    if (shows('model') && mdl) {
+      const eff = await read($, effortNow)
+      const label = eff ? `${mdl} · ${eff}` : mdl
+      add('right', 5, label, <Button key="model" plain label={label} onPress={() => void update($, picker, v => !v)} />, 'model')
+    }
+    if (shows('modes')) {
+      for (const m of md.filter(x => !pr.hiddenModes.includes(x.name))) {
+        const isOn = m.level !== 'off'
+        const label = `${isOn ? '●' : '○'} ${m.name}${isOn && m.level !== 'full' ? `:${m.level}` : ''}`
+        add(
+          'right',
+          4,
+          label,
+          <Button key={`mode-${m.name}`} plain dimColor={!isOn} label={label} onPress={() => void toggleMode($, m.name)} />,
+          `mode-${m.name}`,
+        )
+      }
+    }
+    if (shows('git') && g) {
+      const diff = `${g.added ? ` +${g.added}` : ''}${g.removed ? ` −${g.removed}` : ''}`
+      add(
+        'right',
+        8,
+        `⎇ ${g.branch}${diff}`,
+        <Box key="git" flexDirection="row" gap="xs" alignItems="center" flexShrink={0}>
+          <Text size="caption" dimColor>⎇</Text>
+          <Text size="caption" weight="medium" wrap="truncate">{g.branch}</Text>
+          {g.added ? <Text size="caption" tabular color="diffAdded">{`+${g.added}`}</Text> : null}
+          {g.removed ? <Text size="caption" tabular color="diffRemoved">{`−${g.removed}`}</Text> : null}
+        </Box>,
+        'git',
+      )
+    }
+    if (shows('time')) add('right', 6, `⏱ ${span(hereMins)}`, chip('time', '⏱', span(hereMins)), 'time')
+    if (shows('counts')) {
+      add('right', 7, `💬 ${s.turns}`, chip('turns', '💬', String(s.turns)), 'turns')
+      add('right', 7, `🔧 ${s.tools}`, chip('tools', '🔧', String(s.tools)), 'tools')
+      add('right', 9, `📝 ${s.files.length}`, chip('files', '📝', String(s.files.length)), 'files')
+    }
+    if (shows('cache') && u.cache) {
+      // Warm: replies are cheaper and faster for the minutes shown; orange when it is about to cool.
+      const soon = cacheWarm && cacheLeft != null && cacheLeft < 5
+      const text = cacheWarm ? `cache ${cacheLeft != null ? span(cacheLeft) : 'warm'}` : 'cache cold'
+      add(
+        'right',
+        soon ? 3 : 10,
+        `⚡ ${text}`,
+        <Text key="cache" size="caption" tabular color={soon ? 'warning' : cacheWarm ? 'success' : 'inactive'}>{`⚡ ${text}`}</Text>,
+        'cache',
+      )
+    }
+    if (shows('streak') && l && l.streak >= 1) {
+      add('right', 7, `🔥 ${l.streak}d`, chip('streak', '🔥', `${l.streak}d`), 'streak')
+    }
+    if (shows('cost')) {
+      add('right', 0, usd(u.usd ?? 0), <Text key="cost" size="caption" weight="semibold" tabular>{usd(u.usd ?? 0)}</Text>, 'cost')
+    }
+    add('right', 0, '▸', <Button key="toggle" plain dimColor label={open ? '▾' : '▸'} onPress={() => update($, isOpen, v => !v)} />, 'toggle')
+
+    const budget = Math.max(30, (e.props.bodyColumns ?? 120) - 6)
+    const kept = new Set<string>()
+    let used = 0
+    for (const it of [...items].sort((a, b) => a.prio - b.prio)) {
+      if (used + it.cells > budget) continue
+      used += it.cells
+      kept.add(it.key)
+    }
+    const pick = (side: Item['side']) => items.filter(it => it.side === side && kept.has(it.key)).map(it => it.node)
+    // What did not fit: a second row, or behind a +N button that unfolds them here.
+    const moreShown = await read($, moreOpen)
+    const dropped = items.filter(it => !kept.has(it.key)).sort((a, b) => a.prio - b.prio)
+    const overflow = dropped.length
+      ? pr.rows >= 2
+        ? (
+            <Box key="row2" flexDirection="row" alignItems="center" justifyContent="flex-end" gap="sm" flexWrap="wrap">
+              {dropped.map(it => it.node)}
+            </Box>
+          )
+        : (
+            <Box key="row2" flexDirection="row" alignItems="center" justifyContent="flex-end" gap="sm" flexWrap="wrap">
+              {moreShown ? dropped.map(it => it.node) : null}
+              <Button
+                key="more"
+                plain
+                dimColor
+                label={moreShown ? 'less ▴' : `+${dropped.length} more ▾`}
+                onPress={() => void update($, moreOpen, v => !v)}
+              />
+            </Box>
+          )
+      : null
+
+    const row = (
+      <Box key="rows" flexDirection="column" gap="xs">
+      <Box key="row" flexDirection="row" alignItems="center" justifyContent="space-between" gap="md">
+        <Box key="left" flexDirection="row" alignItems="center" gap="md" flexShrink={0}>
+          {pick('left')}
+        </Box>
+        <Box key="right" flexDirection="row" alignItems="center" gap="sm" flexShrink={1} justifyContent="flex-end">
+          {pick('right')}
+        </Box>
+      </Box>
+      {overflow}
+      </Box>
+    )
+
+    const hint = await read($, hints)
+    const fillWith = (prefix: string, pick?: string) => async () => {
+      await $.prompt.fill({ text: `${prefix}${hint.draft.trimStart()}` })
+      if (pick) {
+        const picks = ((await $.store.get('picks')) ?? {}) as Record<string, number>
+        await $.store.set('picks', { ...picks, [pick]: (picks[pick] ?? 0) + 1 })
+      }
+    }
+    const tip = pr.promptHints ? vagueTip(hint.draft) : undefined
+    const fit = pr.modelHint ? pickModel(hint.draft) : undefined
+    const nowModel = (mdl ?? '').toLowerCase()
+    const nowEffort = await read($, effortNow)
+    const cap = (w: string) => `${w[0]!.toUpperCase()}${w.slice(1)}`
+    const fitLabel = fit ? `${cap(fit.model)} · ${fit.effort}` : ''
+    const isFit = fit != null && nowModel.startsWith(fit.model) && nowEffort === fit.effort
+    const pickerOpen = await read($, picker)
+    const modelRow = fit && !isFit ? (
+      <Box key="hint-model" flexDirection="row" alignItems="center" gap="sm">
+        <Text size="caption" dimColor>{`🧠 Fits: ${fitLabel} (${fit.why})`}</Text>
+        <Button
+          key="model-use"
+          plain
+          label={`Switch to ${fitLabel}`}
+          onPress={() => void switchSession($, { model: nowModel.startsWith(fit.model) ? undefined : fit.model, effort: fit.effort })}
+        />
+      </Box>
+    ) : null
+    const pickerRow = pickerOpen ? (
+      <Box key="picker" flexDirection="column" gap="xs">
+        <Box key="picker-models" flexDirection="row" alignItems="center" gap="sm">
+          <Text size="caption" dimColor>Model</Text>
+          {MODELS.map(m => (
+            <Button key={`pick-model-${m}`} plain dimColor={!nowModel.startsWith(m)} label={cap(m)} onPress={() => void switchSession($, { model: m })} />
+          ))}
+        </Box>
+        <Box key="picker-efforts" flexDirection="row" alignItems="center" gap="sm">
+          <Text size="caption" dimColor>Thinking</Text>
+          {EFFORTS.map(x => (
+            <Button key={`pick-effort-${x}`} plain dimColor={nowEffort !== x} label={x} onPress={() => void switchSession($, { effort: x })} />
+          ))}
+        </Box>
+      </Box>
+    ) : null
+    const fiveLeft = five?.resetsAt ? span(minsUntil(Date.parse(five.resetsAt), t)) : undefined
+    const limitWarn =
+      hint.draft && isBigJob(hint.draft) && five && (five.percent >= 75 || (fiveEta != null && fiveEta < 60))
+        ? `This looks like a big job, and the 5h limit is at ${clamp(five.percent)}%${fiveLeft ? ` (resets in ${fiveLeft})` : ''}`
+        : undefined
+    const hintRow =
+      hint.items.length || tip || limitWarn || modelRow || pickerRow ? (
+        <Box key="hints" flexDirection="column" gap="xs">
+          {pickerRow}
+          {modelRow}
+          {limitWarn ? (
+            <Text key="hint-limit" size="caption" color="warning">{`⚠ ${limitWarn}`}</Text>
+          ) : null}
+          {tip ? <Text key="hint-tip" size="caption" dimColor>{`✎ ${tip}`}</Text> : null}
+          {hint.items.length ? (
+            <Box key="hint-items" flexDirection="row" alignItems="center" gap="sm" flexWrap="wrap">
+              <Text size="caption" dimColor>💡 Fits this prompt:</Text>
+              {hint.items.map(it =>
+                it.kind === 'skill' ? (
+                  <Button key={`hint-${it.name}`} plain label={`/${it.name}`} onPress={fillWith(`/${it.name} `, it.name)} />
+                ) : (
+                  <Button key={`hint-${it.name}`} plain label={`${it.name} ↗`} onPress={fillWith(`Use ${it.name}: `)} />
+                ),
+              )}
+              <Button key="hint-dismiss" plain dimColor label="✕" onPress={() => update($, hints, h => ({ ...h, items: [] }))} />
+            </Box>
+          ) : null}
+        </Box>
+      ) : null
+
+    if (!open) {
+      return (
+        <Box flexDirection="column" gap="xs" paddingX="xs">
+          {hintRow}
+          {row}
+        </Box>
+      )
+    }
+
+    const line = (key: string, label: string, value: string, note?: string, noteColor?: string) => (
+      <Box key={key} flexDirection="row" gap="sm" alignItems="flex-start">
+        <Box width={10} flexShrink={0}><Text size="caption" dimColor>{label}</Text></Box>
+        <Box flexShrink={1}><Text size="caption" tabular>{value}</Text></Box>
+        {note ? (
+          <Box flexShrink={0}>
+            <Text size="caption" tabular color={noteColor} dimColor={!noteColor} wrap="truncate">{note}</Text>
+          </Box>
+        ) : null}
+      </Box>
+    )
+
+    const perHour = hereMins >= 5 && u.usd ? u.usd / (hereMins / 60) : undefined
+    const perPrompt = s.turns && u.usd ? u.usd / s.turns : undefined
+    const ctxHistory = await read($, history)
+    const ev = await read($, env)
+    const skillNames = (await read($, skillsUsed)).map(x => x.split(':').pop() ?? x)
+    const tally = new Map<string, number>()
+    for (const [name, n] of Object.entries(s.byTool ?? {})) {
+      const label = toolLabel(name) // also tidies counts an older version stored by full id
+      if (label) tally.set(label, (tally.get(label) ?? 0) + n)
+    }
+    const topTools = [...tally].sort((a, b) => b[1] - a[1]).slice(0, 5)
+
+    const has = (c: CardSection) => !pr.cardOff.includes(c)
+    const details = [
+      !has('context') ? null : <Box key="d-ctx" flexDirection="row" gap="sm" alignItems="center">
+        <Box width={10} flexShrink={0}><Text size="caption" dimColor>Context</Text></Box>
+        <Text size="caption" tabular>{`${k(u.context.tokens)} of ${k(u.context.window)} tokens`}</Text>
+        {ctxHistory.length > 1 ? (
+          <Box mono><Text size="caption" color={tone(clamp(ctxHistory[ctxHistory.length - 1] ?? 0))}>{sparkline(ctxHistory)}</Text></Box>
+        ) : null}
+        <Text size="caption" dimColor>{`${u.context.tokens != null ? `${k(Math.max(0, u.context.window - u.context.tokens))} left · ` : ''}conversation memory, compacts near full`}</Text>
+      </Box>,
+      ...(!has('limits') ? [] : u.limits).map(x => {
+        const resets = x.resetsAt ? span(minsUntil(Date.parse(x.resetsAt), t)) : undefined
+        const eta = x === five ? fiveEta : undefined
+        return line(
+          `d-${x.kind}`,
+          LABELS[x.kind] ?? x.kind,
+          `${clamp(x.percent)}% used${resets ? ` · resets in ${resets}` : ''}`,
+          eta != null ? `at this pace full in ~${span(eta)}` : undefined,
+          eta != null ? 'warning' : undefined,
+        )
+      }),
+      u.cache && has('cache')
+        ? line(
+            'd-cache',
+            'Cache',
+            cacheWarm ? `warm${cacheLeft != null ? ` for ${span(cacheLeft)}` : ''}` : 'cold',
+            cacheWarm ? 'reply before it cools and the reply is cheaper and faster' : 'the next reply rereads the whole conversation',
+          )
+        : null,
+      !has('session') ? null : line(
+        'd-session',
+        'Session',
+        `${span(hereMins)} · ${s.turns} prompts · ${s.tools} tool calls${topTools.length ? ` (mostly ${topTools.slice(0, 3).map(([n]) => n).join(', ')})` : ''}`,
+        [perHour != null && `${usd(perHour)}/h`, perPrompt != null && `${usd(perPrompt)}/prompt`].filter(Boolean).join(' · ') || undefined,
+      ),
+      l && has('today') ? line('d-today', 'Today', `${usd(l.todayUsd)} · ${span(l.todayMins)}`, `last 7 days ${usd(l.weekUsd)} · ${span(l.weekMins)}`) : null,
+      l && has('streak')
+        ? line(
+            'd-streak',
+            'Streak',
+            `🔥 ${l.streak} day${l.streak === 1 ? '' : 's'}`,
+            `records: ${span(l.records.mins)} · ${usd(l.records.usd)} · ${l.records.tools} tools`,
+          )
+        : null,
+      ...(ev && has('connected')
+        ? [
+            <Box key="d-env-head" paddingTop="xs">
+              <Text size="caption" weight="semibold" dimColor>Your setup · click one to use it</Text>
+            </Box>,
+            <Box key="d-conn" flexDirection="row" gap="sm" alignItems="flex-start">
+              <Box width={10} flexShrink={0}><Text size="caption" dimColor>Connectors</Text></Box>
+              <Box flexDirection="row" flexWrap="wrap" columnGap="md" rowGap="xs" flexShrink={1}>
+                {ev.connectors.length
+                  ? ev.connectors.map(c => (
+                      <Box key={`conn-box-${c.name}`} flexDirection="column" width={20}>
+                        <Button
+                          key={`conn-${c.name}`}
+                          plain
+                          label={c.name}
+                          onPress={() => void $.prompt.fill({ text: `Use ${c.name} to ` })}
+                        />
+                        <Text size="caption" dimColor wrap="truncate">
+                          {`${CONNECTOR_INFO[c.name]?.desc ?? 'connector'} · ${c.tools} tools`}
+                        </Text>
+                      </Box>
+                    ))
+                  : <Text size="caption" dimColor>none</Text>}
+              </Box>
+            </Box>,
+            line(
+              'd-plugins',
+              'Plugins',
+              ev.plugins.length ? ev.plugins.join(' · ') : 'none',
+              ev.plugins.length ? `${ev.plugins.length} on` : undefined,
+            ),
+            <Box key="d-skills" flexDirection="row" gap="sm" alignItems="flex-start">
+              <Box width={10} flexShrink={0}><Text size="caption" dimColor>Skills</Text></Box>
+              <Box flexDirection="row" flexWrap="wrap" columnGap="sm" flexShrink={1} alignItems="center">
+                {skillNames.map(n => (
+                  <Button key={`used-${n}`} plain label={`/${n}`} onPress={() => void $.prompt.fill({ text: `/${n} ` })} />
+                ))}
+                <Button
+                  key="browse"
+                  plain
+                  dimColor
+                  label={`Browse all ${ev.skills.length} ▸`}
+                  onPress={() => void $.ui.open({ id: SKILLS_PANE, title: 'Skills' })}
+                />
+              </Box>
+            </Box>,
+            <Box key="d-env-hint">
+              <Text size="caption" dimColor>Click a connector or skill to start a prompt with it.</Text>
+            </Box>,
+          ]
+        : []),
+      <Box key="d-foot" flexDirection="row" justifyContent="space-between" alignItems="center" paddingTop="xs">
+        <Text size="caption" dimColor>/band stats · /band skills · /band settings</Text>
+        <Box flexDirection="row" gap="md" alignItems="center">
+          <Button key="recap" plain dimColor label="Recap" onPress={() => void $.ui.open({ id: RECAP_PANE, title: 'This session' })} />
+          <Button key="prompts" plain dimColor label="Prompts" onPress={() => void $.ui.open({ id: PROMPTS_PANE, title: 'Saved prompts' })} />
+          <Button
+            key="settings"
+            plain
+            dimColor
+            label="⚙ Settings"
+            onPress={() => void $.ui.open({ id: SETTINGS_PANE, title: 'Band settings' })}
+          />
+          <Button key="hide" plain dimColor label="Hide" onPress={() => void usageCommand($, 'hide')} />
+        </Box>
+      </Box>,
+    ]
+
+    return (
+      <Box flexDirection="column" gap="xs" paddingX="xs">
+        {hintRow}
+        {row}
+        <Box flexDirection="column" gap="xs" paddingX="sm" paddingY="xs" borderStyle="round" borderColor="promptBorder">
+          {details}
+        </Box>
+      </Box>
+    )
+  })
+}
