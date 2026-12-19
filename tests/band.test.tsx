@@ -1013,6 +1013,8 @@ test('presets and a bad stored theme never change the theme', async ($, on) => {
   stubEngine(on, { store: { prefs: { theme: 'nonsense', preset: 'custom' } } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const p = await pane($, 'usage-settings')
+  await p.press({ key: 'grp-look' })
+  expect((await p.find({ type: 'Button', key: 'theme-default' }))?.props.label).toBe('● Default')
   expect(applyPreset({ ...DEFAULT_PREFS, theme: 'mono' }, 'everything').theme).toBe('mono')
   expect(V060_DEFAULTS.theme).toBe('default')
   expect(DEFAULT_PREFS.theme).toBe('default')
@@ -1020,6 +1022,17 @@ test('presets and a bad stored theme never change the theme', async ($, on) => {
   const { theme: _t, ...old } = DEFAULT_PREFS
   expect(normalizePrefs(old as never).theme).toBe('default')
   await p.unmount()
+})
+
+test('a reload without a new session keeps saved settings when a pin is saved', async ($, on) => {
+  const sets: unknown[] = []
+  stubEngine(on, { sets, store: { prefs: { ...DEFAULT_PREFS, preset: 'custom', isHidden: true, off: ['git'] } } })
+  // No session.start: the prefs atom is absent, as after a hot reload with a new shape tag.
+  expect((await $.command.run({ command: 'band', args: 'pin frontend-design' })).text).toMatch(/pinned/)
+  const saved = sets.at(-1) as { isHidden: boolean; off: string[]; pinned: string[] }
+  expect(saved.isHidden).toBe(true)
+  expect(saved.off).toEqual(['git'])
+  expect(saved.pinned).toContain('frontend-design')
 })
 
 test('the default theme draws exactly the colours 0.8.0 drew', async ($, on) => {

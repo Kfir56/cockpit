@@ -74,10 +74,12 @@ Settings, Look, Colours. Four choices; red always means danger in all of them.
 | --- | --- |
 | Default | Green, orange and red, as before. |
 | Calm | Quieter cool colours for the fine states, if the bright ones tire you. |
-| Mono | No colour except red: plain text and plain bars, so only danger stands out. |
+| Mono | No green or orange: only danger is red. Line counts keep their diff colours. |
 | Contrast | The strong colours in bold, easier to read at a glance. |
 
 A small preview in Settings shows each theme's meter at 30%, 70% and 90%. Themes use your Claude Code colours, so they follow light and dark mode. Presets never change your theme.
+
+In Mono a 70% value looks the same as 30% (no orange warning); the red at danger still shows.
 
 ## Every chip, in one sentence
 

@@ -65,6 +65,8 @@ const autoSkills = atom({ plugin: 'cockpit', key: 'autoSkills' } as const, [])
 const hints = atom({ plugin: 'cockpit', key: 'hints' } as const, { draft: '', items: [] })
 // Shape tag: prefs from before the settings pane are read again from $.store.
 const prefs = atom({ plugin: 'cockpit', key: 'prefs' } as const, DEFAULT_PREFS, { shape: 'prefs-6' })
+// False until prefs are read from $.store: a hot reload resets the atoms but does not run session.start again.
+const prefsLoaded = atom({ plugin: 'cockpit', key: 'prefsLoaded' } as const, false, { shape: 'prefs-6' })
 const life = atom({ plugin: 'cockpit', key: 'life' } as const, null)
 const banked = atom({ plugin: 'cockpit', key: 'banked' } as const, { usd: 0, mins: 0, tools: 0, turns: 0 })
 const isCounted = atom({ plugin: 'cockpit', key: 'isCounted' } as const, false)
@@ -539,11 +541,18 @@ async function checkBreak($: EngineInterface, t: number) {
 
 /** Prefs as the current version expects them, whatever an older version left in state. */
 async function getPrefs($: EngineInterface): Promise<Prefs> {
+  if (!(await read($, prefsLoaded))) {
+    const start = startingPrefs(await $.store.get('prefs'), true).prefs
+    await update($, prefs, () => start)
+    await update($, prefsLoaded, () => true)
+    return normalizePrefs(start)
+  }
   return normalizePrefs(await read($, prefs))
 }
 
 async function savePrefs($: EngineInterface, next: Prefs) {
   await update($, prefs, () => next)
+  await update($, prefsLoaded, () => true)
   await $.store.set('prefs', next)
 }
 
@@ -890,6 +899,7 @@ export const register: Register = on => {
     if (storedPrefs != null) hasHistory = true
     const start = startingPrefs(storedPrefs, hasHistory)
     await update($, prefs, () => start.prefs)
+    await update($, prefsLoaded, () => true)
     // Saved once, for new and existing users alike: the first session writes cockpit data, so a later start would otherwise
     // read a new user as an existing one and hand them the 0.6.0 look.
     if (start.isNew) await $.store.set('prefs', start.prefs)
@@ -1185,7 +1195,7 @@ export const register: Register = on => {
                 </Text>
               </Box>
               {isDue && x.name.startsWith('cockpit') ? (
-                <Box key="upd-news" flexDirection="row" gap="sm" alignItems="center">
+                <Box key={`upd-news-${i}`} flexDirection="row" gap="sm" alignItems="center">
                   <Text size="caption" dimColor>{`What's new: ${CHANGELOG_URL}`}</Text>
                   <Button key="upd-notes" plain label="Copy" onPress={press => void $.ui.copy({ text: CHANGELOG_URL, surface: press.surface })} />
                 </Box>
@@ -1454,7 +1464,7 @@ export const register: Register = on => {
               </Box>
             ))}
           </Box>,
-          note('theme-help', 'Red always means danger. Mono uses no other colour; Contrast is bold; Calm is quieter.'),
+          note('theme-help', 'Red always means danger. Mono has no green or orange, only danger is red; line counts keep their diff colours; Contrast is bold; Calm is quieter.'),
         ])}
 
         {group('card', 'Details card', `${CARD_SECTIONS.length - p.cardOff.length} of ${CARD_SECTIONS.length} sections`, [

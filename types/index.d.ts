@@ -145,6 +145,8 @@ declare module 'claude-code' {
       autoSkills: AutoSkill[]
       hints: { draft: string; items: { kind: 'skill' | 'connector'; name: string; score: number }[] }
       prefs: Shaped<Prefs>
+      /** Whether prefs were read from the store this load; false after a hot reload. */
+      prefsLoaded: Shaped<boolean>
       life: Life | null
       banked: Banked
       isCounted: boolean
