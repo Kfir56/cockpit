@@ -69,6 +69,9 @@ stay between sessions.
 
 ## Install
 
+Install once and the band shows in every Claude Code session on your computer: every
+folder, every new session, and the terminal, desktop app and VS Code alike.
+
 At the prompt of a terminal session:
 
 ```
@@ -78,8 +81,12 @@ At the prompt of a terminal session:
 From a shell:
 
 ```
-claude plugin install cockpit --marketplace Kfir56/cockpit
+claude plugin install cockpit --marketplace Kfir56/cockpit --scope user
 ```
+
+Both install for your user, which is what makes it show everywhere (`--scope user` is
+the default). Avoid `--scope project` or `--scope local`: those turn cockpit on in one
+folder only.
 
 In the desktop app, where `/plugin` does not run: click + next to the prompt box, then
 Plugins, Add marketplace with `Kfir56/cockpit`, then Add plugin.
