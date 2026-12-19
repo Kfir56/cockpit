@@ -1548,6 +1548,8 @@ export const register: Register = on => {
     const t = (await read($, now)) || Date.now()
     const { Box, Text, Button } = $.ui.resolve(e)
     const isTerminal = e.surface === 'terminal'
+    // A phone, or a very thin window: short labels, notes under their values, footer buttons that wrap.
+    const isNarrow = (e.props.bodyColumns ?? 120) < 46
     const shows = (c: Chip) => !pr.off.includes(c)
 
     // Sizes are text cells on every surface.
@@ -1595,7 +1597,7 @@ export const register: Register = on => {
     const add = (group: Item['group'], prio: number, text: string, node: RenderChildren, key: string) =>
       items.push({ key, group, prio, cells: Math.ceil(text.length * 0.8) + 2, node })
 
-    const short = (full: string) => (pr.compact ? (SHORT[full] ?? full) : full)
+    const short = (full: string) => (pr.compact || isNarrow ? (SHORT[full] ?? full) : full)
     if (shows('context')) add(0, 0, `${short('Context')} ▬▬▬▬▬ 100%`, meter('ctx', short('Context'), u.context.percent), 'ctx')
     if (shows('context') && ctxPct != null && ctxPct >= 80) {
       add(0, 1, 'Compact', <Button key="compact" plain label="Compact" onPress={() => void $.session.compact()} />, 'compact')
@@ -1899,7 +1901,16 @@ export const register: Register = on => {
       )
     }
 
-    const line = (key: string, label: string, value: string, note?: string, noteColor?: string) => (
+    const line = (key: string, label: string, value: string, note?: string, noteColor?: string) =>
+      isNarrow ? (
+        <Box key={key} flexDirection="column">
+          <Box key={`${key}-top`} flexDirection="row" gap="sm" alignItems="flex-start">
+            <Box width={10} flexShrink={0}><Text size="caption" dimColor>{label}</Text></Box>
+            <Box flexShrink={1}><Text size="caption" tabular>{value}</Text></Box>
+          </Box>
+          {note ? <Text key={`${key}-note`} size="caption" tabular color={noteColor} dimColor={!noteColor}>{note}</Text> : null}
+        </Box>
+      ) : (
       <Box key={key} flexDirection="row" gap="sm" alignItems="flex-start">
         <Box width={10} flexShrink={0}><Text size="caption" dimColor>{label}</Text></Box>
         <Box flexShrink={1}><Text size="caption" tabular>{value}</Text></Box>
@@ -2030,7 +2041,7 @@ export const register: Register = on => {
             <Box flexDirection="row" flexWrap="wrap" columnGap="md" rowGap="xs" flexShrink={1}>
               {ev.connectors.length
                 ? ev.connectors.map(c => (
-                    <Box key={`conn-box-${c.name}`} flexDirection="column" width={20}>
+                    <Box key={`conn-box-${c.name}`} flexDirection="column" width={isNarrow ? undefined : 20}>
                       <Button
                         key={`conn-${c.name}`}
                         plain
@@ -2056,8 +2067,8 @@ export const register: Register = on => {
         ) : null,
       ]),
       <Box key="d-foot" flexDirection="row" justifyContent="space-between" alignItems="center" paddingTop="xs">
-        <Text size="caption" dimColor>/band stats · /band skills · /band settings</Text>
-        <Box flexDirection="row" gap="md" alignItems="center">
+        {isNarrow ? null : <Text size="caption" dimColor>/band stats · /band skills · /band settings</Text>}
+        <Box flexDirection="row" flexWrap="wrap" columnGap="md" rowGap="xs" alignItems="center" flexShrink={1}>
           <Button key="card-changes" plain dimColor label="Changes" onPress={() => void $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' })} />
           <Button key="card-updates" plain dimColor label="Updates" onPress={() => void $.ui.open({ id: UPDATES_PANE, title: 'Updates' })} />
           <Button key="recap" plain dimColor label="Recap" onPress={() => void $.ui.open({ id: RECAP_PANE, title: 'This session' })} />

@@ -920,6 +920,24 @@ test('every limit meter, spend included, sits on the room side', async ($, on) =
   }
 })
 
+test('at phone width the band uses short labels and the card keeps its notes and buttons', async ($, on) => {
+  stubEngine(on)
+  await $.session.start({ cwd: '/', surface: 'mobile', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'mobile', props: { ...BAND.props, bodyColumns: 40 } })
+  expect((await ui.find({ type: 'Text', text: 'Ctx' }))?.text).toBe('Ctx')
+  expect(await ui.find({ type: 'Text', text: 'Context' })).toBe(undefined)
+  await ui.press({ key: 'toggle' })
+  expect(await ui.find({ type: 'Text', text: '/band stats · /band skills · /band settings' })).toBe(undefined)
+  expect((await ui.find({ type: 'Button', key: 'settings' }))?.props.label).toBe('⚙ Settings')
+  expect((await ui.find({ type: 'Text', text: '$2.14/h' }))?.text).toBe('$2.14/h')
+  await ui.unmount()
+
+  const wide = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await wide.find({ type: 'Text', text: 'Context' }))?.text).toBe('Context')
+  expect((await wide.find({ type: 'Text', text: '/band stats · /band skills · /band settings' }))?.text).toBe('/band stats · /band skills · /band settings')
+  await wide.unmount()
+})
+
 test('the card shows headed groups and the footer opens Changes and Updates', async ($, on) => {
   stubEngine(on)
   const opened: string[] = []
