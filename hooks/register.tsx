@@ -1427,7 +1427,7 @@ export const register: Register = on => {
           p.suggest ? choose('maxconn', 'Connectors shown', p.maxConnectors, [0, 1, 2, 3], v => String(v), v => ({ maxConnectors: v })) : null,
         ])}
 
-        {group('look', 'Look', `${p.rows >= 2 ? 'two rows' : 'one row'}, ${p.compact ? 'short' : 'full'} labels`, [
+        {group('look', 'Look', `theme: ${THEME_LABELS[p.theme]}, ${p.rows >= 2 ? 'two rows' : 'one row'}, ${p.compact ? 'short' : 'full'} labels`, [
           chipBlock('look'),
           !p.off.includes('modes') && md.length
             ? note('modes-head', 'Modes in the band (a mode chip turns its mode on or off when clicked):')

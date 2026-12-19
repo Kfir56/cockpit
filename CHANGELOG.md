@@ -2,6 +2,11 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.9.1
+
+### Changed
+- Settings: the folded Look group now names your current theme, so you can see it without opening the group.
+
 ## 0.9.0
 
 ### Added
