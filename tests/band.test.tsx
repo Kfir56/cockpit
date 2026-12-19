@@ -1002,6 +1002,8 @@ test('picking a theme in Settings saves it', async ($, on) => {
   await p.unmount()
   p = await pane($, 'usage-settings')
   expect((await p.find({ type: 'Button', key: 'theme-calm' }))?.props.label).toBe('● Calm')
+  // the folded Look header names the theme, so it can be found without unfolding
+  expect(await p.find({ type: 'Text', text: 'theme: Calm, two rows, full labels' })).not.toBe(undefined)
   // preview strip: three meters in the chosen theme
   expect((await p.find({ type: 'Text', text: '30%' }))?.text).toBe('30%')
   expect((await p.find({ type: 'Text', text: '70%' }))?.props.color).toBe(THEMES.calm.warn)
