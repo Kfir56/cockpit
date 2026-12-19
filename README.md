@@ -70,6 +70,14 @@ stay between sessions.
 /band reset      settings back to defaults
 ```
 
+### Outside the band
+
+`/cockpit:recap` gives the session recap as plain text: what you asked, what changed,
+skills used and what is still open. It needs no hooks, so it also works where the band
+can't show, such as cloud sessions and claude.ai project threads, as long as cockpit is
+installed there. It only sees the current session, so totals, streaks and records stay
+with the band.
+
 ## Install
 
 Install once and the band shows in every Claude Code session on your computer: every
