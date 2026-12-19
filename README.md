@@ -58,6 +58,7 @@ stay between sessions.
 
 ```
 /band            show or hide the band
+/band hide · /band show   hide or show the band
 /band settings   every option
 /band skills     browse and pin skills
 /band prompts    saved prompts
@@ -68,8 +69,8 @@ stay between sessions.
 /band chips      which chips are on
 /band off <chip> · /band on <chip>
 /band pin <skill> · /band unpin <skill>
-/band reset      settings back to defaults (keeps pinned skills)
-/band reset all  everything back to defaults, pins included
+/band reset      settings back to defaults (keeps pinned skills and hidden modes)
+/band reset all  everything back to defaults, pins and hidden modes included
 ```
 
 ### Outside the band
@@ -118,6 +119,8 @@ claude plugin uninstall cockpit
 ```
 
 In the desktop app: Plugins, then Remove next to cockpit.
+
+Add `--keep-data` to keep the plugin's saved data (your totals and settings), and `--scope project` or `--scope local` if you installed it for one folder only.
 
 ## Privacy
 

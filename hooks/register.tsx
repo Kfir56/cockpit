@@ -634,10 +634,10 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
     case 'reset':
       if (chip === 'all') {
         await save(resetPrefs(p, true))
-        return 'Settings and pinned skills reset.'
+        return 'Settings, pinned skills and hidden modes reset.'
       }
       await save(resetPrefs(p, false))
-      return 'Settings reset. Pinned skills kept; `/band reset all` clears them too.'
+      return 'Settings reset. Pinned skills and hidden modes kept; `/band reset all` clears them too.'
     case 'prompts':
       await $.ui.open({ id: PROMPTS_PANE, title: 'Saved prompts' })
       return 'Saved prompts pane opened.'
@@ -685,6 +685,7 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
     default:
       return [
         '/band          show or hide the band',
+        '/band hide · /band show   hide or show the band',
         '/band stats    today, week, streak, records, achievements',
         '/band skills   browse every skill, click one to use it',
         '/band chips    which chips are on',
@@ -695,8 +696,8 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
         '/band recap    what this session did, and what is left',
         '/band settings every option, in a pane',
         '/band pin <skill> · /band unpin <skill>   load a skill in every session',
-        '/band reset    settings back to defaults (pinned skills stay)',
-        '/band reset all   settings and pinned skills back to defaults',
+        '/band reset    settings back to defaults (pinned skills and hidden modes stay)',
+        '/band reset all   settings, pinned skills and hidden modes back to defaults',
       ].join('\n')
   }
 }
@@ -857,7 +858,7 @@ export const register: Register = on => {
       await $.command.register({
         name: 'band',
         description: 'Band: show/hide, stats, or turn chips on and off',
-        argumentHint: '[settings | skills | prompts | recap | changes | updates | stats | chips | on <chip> | off <chip> | pin <skill> | hide | show | reset [all]]',
+        argumentHint: '[settings | skills | prompts | recap | changes | updates | stats | chips | on <chip> | off <chip> | pin <skill> | unpin <skill> | hide | show | reset [all]]',
       })
     } catch {
       // A refused name must not stop the band from starting.
@@ -1404,7 +1405,7 @@ export const register: Register = on => {
             key="set-defaults"
             plain
             dimColor={!armed}
-            label={armed ? 'Sure? Reset settings (pinned skills stay)' : 'Back to defaults'}
+            label={armed ? 'Sure? Reset settings (pins and hidden modes stay)' : 'Back to defaults'}
             onPress={() => {
               if (!armed) return void update($, resetArmed, () => true)
               void update($, resetArmed, () => false)

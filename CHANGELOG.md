@@ -5,8 +5,8 @@ All notable changes to cockpit. Format follows [Keep a Changelog](https://keepac
 ## 0.6.1
 
 ### Fixed
-- Popups with a key (budget 80% and 100%, break reminder, limit and context alerts, records, achievements, mode, pin, percent) were silently refused by Claude Code. They now show as one line on the bar by the prompt.
-- Back to defaults (Settings) now asks first, with a second click. The armed button resets when Settings reopens.
+- Popups with a key (budget alerts, break reminders, limit and context alerts, new records and achievements, and the confirmations after switching a model or mode, pinning a skill or setting a percent) were silently refused by Claude Code. They now show as one line on the bar by the prompt.
+- Back to defaults (Settings) now asks first, with a second click. The armed button resets when Settings reopens. It now also keeps your pinned skills and hidden modes (it used to clear the pins).
 - `/band reset` keeps your pinned skills and hidden modes. `/band reset all` clears everything.
 
 ### Changed
