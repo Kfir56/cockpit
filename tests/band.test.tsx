@@ -1,7 +1,7 @@
 // @ts-nocheck -- stubs answer only the fields the mod reads; the module itself is fully type-checked.
 import { expect, mock, test } from 'claude-code/testing'
 import { PRESETS, V060_DEFAULTS, applyPreset } from '../hooks/presets'
-import { DEFAULT_PREFS } from '../hooks/prefs'
+import { CHIPS, CHIP_HELP, DEFAULT_PREFS, SETTINGS_GROUPS } from '../hooks/prefs'
 
 const BAND = {
   plugin: 'cockpit',
@@ -247,9 +247,9 @@ test('the settings pane turns a chip off and the choice is saved', async ($, on)
   stubEngine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const p = await pane($, 'usage-settings')
+  await p.press({ key: 'grp-safety' })
   expect((await p.find({ type: 'Button', key: 'set-chip-git' }))?.props.label).toBe('● Git')
   await p.press({ key: 'set-chip-git' })
-  await p.press({ key: 'grp-alerts' })
   await p.select({ key: 'set-budget', value: '20' })
   await p.unmount()
 
@@ -342,6 +342,7 @@ test('a pinned skill reaches the system prompt of the next session', async ($, o
   const p = await pane($, 'usage-settings')
   await p.press({ key: 'grp-skills' })
   expect((await p.find({ type: 'Button', key: 'unpin-frontend-design' }))?.props.label).toBe('✕')
+  await p.press({ key: 'grp-look' })
   await p.press({ key: 'set-mode-ponytail' })
   await p.unmount()
   const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
@@ -358,6 +359,7 @@ test('settings from an older version and many skills still draw', async ($, on) 
   })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const p = await pane($, 'usage-settings')
+  await p.press({ key: 'grp-safety' })
   expect((await p.find({ type: 'Button', key: 'set-chip-git' }))?.props.label).toBe('○ Git')
   await p.press({ key: 'grp-skills' })
   expect((await p.find({ type: 'Input', key: 'pin-find' }))?.props.label).toBe('Find a skill to pin')
@@ -401,7 +403,6 @@ test('alert percents take any number from 1 to 100, and skills are pinned by sea
   stubEngine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const p = await pane($, 'usage-settings')
-  await p.press({ key: 'grp-alerts' })
   await p.input({ key: 'set-ctx', text: '73' })
   expect((await p.find({ type: 'Input', key: 'set-ctx' }))?.props.value).toBe('73')
   await p.input({ key: 'set-ctx', text: '150' })
@@ -520,6 +521,7 @@ test('Back to defaults needs a second click', async ($, on) => {
   stubEngine(on, { store: { prefs: { off: ['git'] } } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const p = await pane($, 'usage-settings')
+  await p.press({ key: 'grp-safety' })
   await p.press({ key: 'set-defaults' })
   expect((await p.find({ type: 'Button', key: 'set-defaults' }))?.props.label).toBe('Sure? Reset settings (pins and hidden modes stay)')
   expect((await p.find({ type: 'Button', key: 'set-chip-git' }))?.props.label).toBe('○ Git')
@@ -626,6 +628,7 @@ test('stored prefs keep their values and read as Custom', async ($, on) => {
   stubEngine(on, { store: { prefs: { off: ['git'] } } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const p = await pane($, 'usage-settings')
+  await p.press({ key: 'grp-safety' })
   expect((await p.find({ type: 'Button', key: 'set-chip-git' }))?.props.label).toBe('○ Git')
   expect((await p.find({ type: 'Button', key: 'preset-custom' }))?.props.label).toBe('● Custom')
 })
@@ -637,6 +640,7 @@ test('picking Minimal then flipping a chip shows Custom', async ($, on) => {
   expect((await p.find({ type: 'Button', key: 'preset-balanced' }))?.props.label).toBe('● Balanced')
   await p.press({ key: 'preset-minimal' })
   expect((await p.find({ type: 'Button', key: 'preset-minimal' }))?.props.label).toBe('● Minimal')
+  await p.press({ key: 'grp-safety' })
   await p.press({ key: 'set-chip-git' })
   expect((await p.find({ type: 'Button', key: 'preset-custom' }))?.props.label).toBe('● Custom')
 })
@@ -752,4 +756,21 @@ test('the welcome card drops its extra buttons on a narrow band and uses the lon
   expect(await mid.find({ type: 'Button', key: 'welcome-details' })).toBeDefined()
   const wide = await at(130)
   expect(await wide.find({ type: 'Text', text: 'tips while you type', match: 'contains' })).toBeDefined()
+})
+
+test('every chip has help and sits in one group', async ($, on) => {
+  for (const c of CHIPS) {
+    expect(CHIP_HELP[c].length).toBeGreaterThan(10)
+    expect(SETTINGS_GROUPS.filter(g => g.chips.includes(c)).length).toBe(1)
+  }
+  expect(SETTINGS_GROUPS.flatMap(g => g.chips).length).toBe(CHIPS.length)
+  stubEngine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const p = await pane($, 'usage-settings')
+  // Room left is open by default; the others open on click.
+  expect(await p.find({ type: 'Text', text: CHIP_HELP.cache })).toBeDefined()
+  expect(await p.find({ type: 'Text', text: CHIP_HELP.risk })).toBe(undefined)
+  await p.press({ key: 'grp-safety' })
+  expect(await p.find({ type: 'Text', text: CHIP_HELP.risk })).toBeDefined()
+  await p.unmount()
 })

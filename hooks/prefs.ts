@@ -21,6 +21,40 @@ export const CHIP_SHORT: Record<Chip, string> = {
   updates: 'Updates',
 }
 
+/** One plain sentence per chip, shown under its Settings group and in the README. */
+export const CHIP_HELP: Record<Chip, string> = {
+  limits: 'Limits: how much of your 5-hour and weekly usage is spent. Orange from 60%, red from 85%, with a warning if the 5-hour limit will run out at your pace.',
+  model: 'Model: the model and thinking level this session uses. Click it to switch.',
+  git: 'Git: the branch you are on and how many lines are uncommitted. Hidden outside a git folder.',
+  turn: 'Timer: how long Claude has worked on this prompt, or how long the last one took.',
+  time: 'Time: how long this session has been open.',
+  counts: 'Counts: prompts sent, tools Claude ran and files it touched in this session.',
+  cache: "Cache: replies are cheaper and faster while it's warm. Orange means it's about to cool.",
+  streak: 'Streak: how many days in a row you have used Claude.',
+  cost: 'Cost: what this session has cost so far, in dollars.',
+  modes: 'Modes: modes that plugins add (like caveman). A filled dot is on. Click one to switch it.',
+  changes: 'Changes: the files Claude edited in its last turn, and how many lines. Click it to see them.',
+  risk: 'Risk: a red warning when Claude does something hard to undo, like a force push or a recursive delete. It clears on your next prompt.',
+  updates: 'Updates: shows when a newer Claude Code or cockpit is out. Red means Claude Code is too old for the band.',
+}
+
+export type SettingsGroup = {
+  id: 'room' | 'safety' | 'type' | 'look' | 'card' | 'skills' | 'fun'
+  title: string
+  chips: Chip[]
+}
+
+/** Settings groups, in order. Every chip sits in exactly one. */
+export const SETTINGS_GROUPS: SettingsGroup[] = [
+  { id: 'room', title: 'Room left', chips: ['limits', 'cache', 'cost'] },
+  { id: 'safety', title: 'Safety', chips: ['risk', 'changes', 'git', 'turn', 'updates'] },
+  { id: 'type', title: 'While you type', chips: ['model'] },
+  { id: 'look', title: 'Look', chips: ['modes'] },
+  { id: 'card', title: 'Details card', chips: [] },
+  { id: 'skills', title: 'Skills in every session', chips: [] },
+  { id: 'fun', title: 'Fun', chips: ['streak', 'time', 'counts'] },
+]
+
 export const CARD_SECTIONS: CardSection[] = ['context', 'limits', 'cache', 'session', 'today', 'streak', 'connected']
 
 export const CARD_LABELS: Record<CardSection, string> = {

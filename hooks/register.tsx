@@ -2,7 +2,8 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderChildren, SessionMeasureInput, SessionUsage, Timer } from 'claude-code'
 
 import { applyPreset, startingPrefs, withPatch, type PresetName } from './presets'
-import { CARD_LABELS, CARD_SECTIONS, CHIPS, CHIP_SHORT, DEFAULT_PREFS, RISK_LABELS, normalizePrefs, resetPrefs } from './prefs'
+import { CARD_LABELS, CARD_SECTIONS, CHIPS, CHIP_HELP, CHIP_SHORT, DEFAULT_PREFS, RISK_LABELS, SETTINGS_GROUPS, normalizePrefs, resetPrefs } from './prefs'
+import type { SettingsGroup } from './prefs'
 import { CONNECTOR_INFO, isBigJob, pickModel, suggest, vagueTip } from './suggest'
 import { CHECK_EVERY_MS, CLAUDE_LATEST_URL, COCKPIT_LATEST_URL, MIN_CLAUDE, buildItems, cmpVersion, isNewer, versionOf } from './updates'
 import type { UpdatesSeen } from './updates'
@@ -39,7 +40,7 @@ const effortNow = atom({ plugin: 'cockpit', key: 'effortNow' } as const, null)
 const moreOpen = atom({ plugin: 'cockpit', key: 'moreOpen' } as const, false)
 const resetArmed = atom({ plugin: 'cockpit', key: 'resetArmed' } as const, false)
 const pinQuery = atom({ plugin: 'cockpit', key: 'pinQuery' } as const, '')
-const settingsOpen = atom({ plugin: 'cockpit', key: 'settingsOpen' } as const, ['row'])
+const settingsOpen = atom({ plugin: 'cockpit', key: 'settingsOpen' } as const, ['room'])
 const picker = atom({ plugin: 'cockpit', key: 'picker' } as const, false)
 // The welcome card. `welcomed` in $.store is what keeps it gone; this atom is only whether it shows now.
 const welcome = atom({ plugin: 'cockpit', key: 'welcome' } as const, false)
@@ -1323,7 +1324,15 @@ export const register: Register = on => {
       )
     }
 
-    const chipOn = CHIPS.filter(c => !p.off.includes(c)).length
+    const grp = (id: SettingsGroup['id']) => SETTINGS_GROUPS.find(g => g.id === id)!
+    const chipsOn = (id: SettingsGroup['id']) => grp(id).chips.filter(c => !p.off.includes(c)).length
+    // A group's chip pills, each followed by one plain sentence on what it shows.
+    const chipBlock = (id: SettingsGroup['id']) => (
+      <Box key={`chips-${id}`} flexDirection="column" gap="xs">
+        {pills(`chip-pills-${id}`, grp(id).chips.map(c => pill(`chip-${c}`, CHIP_SHORT[c], !p.off.includes(c), set({ off: flipIn(p.off, c) as Prefs['off'] }))))}
+        {grp(id).chips.map(c => note(`help-${c}`, CHIP_HELP[c]))}
+      </Box>
+    )
 
     return (
       <Box flexDirection="column" gap="xs">
@@ -1346,27 +1355,23 @@ export const register: Register = on => {
           <Button key="preset-custom" plain dimColor={p.preset !== 'custom'} label={`${p.preset === 'custom' ? '●' : '○'} Custom`} onPress={() => {}} />
         </Box>
 
-        {group('row', 'The row', `${chipOn} of ${CHIPS.length} chips on`, [
-          pills('chips', CHIPS.map(c => pill(`chip-${c}`, CHIP_SHORT[c], !p.off.includes(c), set({ off: flipIn(p.off, c) as Prefs['off'] })))),
-          !p.off.includes('modes') && md.length
-            ? note('modes-head', 'Modes in the band (a mode chip turns its mode on or off when clicked):')
-            : null,
-          !p.off.includes('modes') && md.length
-            ? pills('modes', md.map(m => pill(`mode-${m.name}`, m.name, !p.hiddenModes.includes(m.name), set({ hiddenModes: flipIn(p.hiddenModes, m.name) }))))
-            : null,
-          !p.off.includes('modes') && !md.length
-            ? note('modes-none', 'Modes show here once a plugin turns one on (like caveman or ponytail).')
-            : null,
-          note('look-head', 'Look:'),
-          pills('look', [
-            pill('rows', 'Second row', p.rows >= 2, set({ rows: p.rows >= 2 ? 1 : 2 })),
-            pill('compact', 'Short labels', p.compact, set({ compact: !p.compact })),
-            pill('meters', 'Meter bars', p.meters === 'bar', set({ meters: p.meters === 'bar' ? 'number' : 'bar' })),
-          ]),
-          note('look-help', 'No second row: chips that do not fit fold behind “+N more”. Click the model chip to change model and thinking level.'),
+        {group('room', 'Room left', `${chipsOn('room')} of ${grp('room').chips.length} chips on`, [
+          chipBlock('room'),
+          note('alerts-head', 'Alerts and budget:'),
+          pills('alert-pills', [pill('alerts', 'Context and limits popups', p.alerts, set({ alerts: !p.alerts }))]),
+          p.alerts ? percent('ctx', 'Context alert at (%)', p.ctxAlert, v => ({ ctxAlert: v })) : null,
+          p.alerts ? percent('limit', '5h and weekly alert at (%)', p.limitAlert, v => ({ limitAlert: v })) : null,
+          choose('budget', 'Daily budget', p.budget, [0, 5, 10, 20, 50, 100], v => (v ? `$${v}` : 'Off'), v => ({ budget: v })),
+        ])}
+
+        {group('safety', 'Safety', `${chipsOn('safety')} of ${grp('safety').chips.length} chips on`, [
+          chipBlock('safety'),
+          note('risk-help', p.off.includes('risk') ? 'The Risk chip is off, so none of these show. Turn it on above.' : 'Warn when Claude does any of these:'),
+          pills('risk-pills', RISK_LABELS.map(r => pill(`risk-${r}`, r, !p.riskOff.includes(r), set({ riskOff: flipIn(p.riskOff, r) })))),
         ])}
 
         {group('type', 'While you type', p.suggest ? `suggesting up to ${p.maxSkills} skills, ${p.maxConnectors} connectors` : 'suggestions off', [
+          chipBlock('type'),
           pills('type-pills', [
             pill('suggest', 'Skills and connectors', p.suggest, set({ suggest: !p.suggest })),
             pill('hints', 'Vague-prompt tips', p.promptHints, set({ promptHints: !p.promptHints })),
@@ -1376,21 +1381,23 @@ export const register: Register = on => {
           p.suggest ? choose('maxconn', 'Connectors shown', p.maxConnectors, [0, 1, 2, 3], v => String(v), v => ({ maxConnectors: v })) : null,
         ])}
 
-        {group('alerts', 'Alerts and budget', [p.alerts && 'popups on', p.budget > 0 && `budget $${p.budget}`, p.breakReminder && 'break reminder'].filter(Boolean).join(' · ') || 'all off', [
-          pills('alert-pills', [
-            pill('alerts', 'Context and limits', p.alerts, set({ alerts: !p.alerts })),
-            pill('break', 'Break reminder', p.breakReminder, set({ breakReminder: !p.breakReminder })),
-            pill('celebrate', 'Records and badges', p.celebrate, set({ celebrate: !p.celebrate })),
+        {group('look', 'Look', `${p.rows >= 2 ? 'two rows' : 'one row'}, ${p.compact ? 'short' : 'full'} labels`, [
+          chipBlock('look'),
+          !p.off.includes('modes') && md.length
+            ? note('modes-head', 'Modes in the band (a mode chip turns its mode on or off when clicked):')
+            : null,
+          !p.off.includes('modes') && md.length
+            ? pills('modes', md.map(m => pill(`mode-${m.name}`, m.name, !p.hiddenModes.includes(m.name), set({ hiddenModes: flipIn(p.hiddenModes, m.name) }))))
+            : null,
+          !p.off.includes('modes') && !md.length
+            ? note('modes-none', 'Modes show here once a plugin turns one on (like caveman or ponytail).')
+            : null,
+          pills('look', [
+            pill('rows', 'Second row', p.rows >= 2, set({ rows: p.rows >= 2 ? 1 : 2 })),
+            pill('compact', 'Short labels', p.compact, set({ compact: !p.compact })),
+            pill('meters', 'Meter bars', p.meters === 'bar', set({ meters: p.meters === 'bar' ? 'number' : 'bar' })),
           ]),
-          p.alerts ? percent('ctx', 'Context alert at (%)', p.ctxAlert, v => ({ ctxAlert: v })) : null,
-          p.alerts ? percent('limit', '5h and weekly alert at (%)', p.limitAlert, v => ({ limitAlert: v })) : null,
-          p.breakReminder ? choose('breakmin', 'Remind after', p.breakMinutes, [45, 60, 90, 120], v => `${v} min`, v => ({ breakMinutes: v })) : null,
-          choose('budget', 'Daily budget', p.budget, [0, 5, 10, 20, 50, 100], v => (v ? `$${v}` : 'Off'), v => ({ budget: v })),
-        ])}
-
-        {group('risk', 'Risk warnings', p.off.includes('risk') ? 'chip off' : `${RISK_LABELS.length - p.riskOff.length} of ${RISK_LABELS.length} watched`, [
-          note('risk-help', p.off.includes('risk') ? 'The Risk chip is off, so none of these show. Turn it on in “The row”.' : 'Warn when Claude does any of these:'),
-          pills('risk-pills', RISK_LABELS.map(r => pill(`risk-${r}`, r, !p.riskOff.includes(r), set({ riskOff: flipIn(p.riskOff, r) })))),
+          note('look-help', 'No second row: chips that do not fit fold behind “+N more”.'),
         ])}
 
         {group('card', 'Details card', `${CARD_SECTIONS.length - p.cardOff.length} of ${CARD_SECTIONS.length} sections`, [
@@ -1429,6 +1436,15 @@ export const register: Register = on => {
                   </Box>
                 ))
             : []),
+        ])}
+
+        {group('fun', 'Fun', [p.celebrate && 'badges on', p.breakReminder && 'break reminder'].filter(Boolean).join(' · ') || `${chipsOn('fun')} of ${grp('fun').chips.length} chips on`, [
+          chipBlock('fun'),
+          pills('fun-pills', [
+            pill('break', 'Break reminder', p.breakReminder, set({ breakReminder: !p.breakReminder })),
+            pill('celebrate', 'Records and badges', p.celebrate, set({ celebrate: !p.celebrate })),
+          ]),
+          p.breakReminder ? choose('breakmin', 'Remind after', p.breakMinutes, [45, 60, 90, 120], v => `${v} min`, v => ({ breakMinutes: v })) : null,
         ])}
 
         <Box key="defaults" paddingTop="sm" flexDirection="row" gap="sm" alignItems="center">

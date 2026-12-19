@@ -131,7 +131,7 @@ declare module 'claude-code' {
       resetArmed: boolean
       /** What the person typed in Settings to find a skill to pin. */
       pinQuery: string
-      /** Which Settings groups are unfolded. */
+      /** Which Settings groups are unfolded (ids: room, safety, type, look, card, skills, fun). */
       settingsOpen: string[]
       /** Whether the model and effort picker row is open. */
       picker: boolean
