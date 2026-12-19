@@ -1,12 +1,28 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderChildren, SessionMeasureInput, SessionUsage, Timer } from 'claude-code'
 
-import { CARD_LABELS, CARD_SECTIONS, CHIPS, CHIP_SHORT, DEFAULT_PREFS, RISK_LABELS, normalizePrefs } from './prefs'
+import { applyPreset, startingPrefs, withPatch, type PresetName } from './presets'
+import { CARD_LABELS, CARD_SECTIONS, CHIPS, CHIP_HELP, CHIP_SHORT, DEFAULT_PREFS, RISK_LABELS, SETTINGS_GROUPS, normalizePrefs, resetPrefs } from './prefs'
+import type { SettingsGroup } from './prefs'
+import { THEME_LABELS, THEME_NAMES, color, isBold, roleFor } from './theme'
+import type { Role, ThemeName } from './theme'
 import { CONNECTOR_INFO, isBigJob, pickModel, suggest, vagueTip } from './suggest'
 import { CHECK_EVERY_MS, CLAUDE_LATEST_URL, COCKPIT_LATEST_URL, MIN_CLAUDE, buildItems, cmpVersion, isNewer, versionOf } from './updates'
 import type { UpdatesSeen } from './updates'
 import type { AutoSkill, CardSection, FileChange, ModelPick, Todo } from '../types'
 import type { Chip, Day, Life, Lifetime, Limit, Pace, Prefs, Records, Stats, Usage } from '../types'
+
+// One meter bar, shared by the band and the theme preview in Settings.
+// A bar needs a fill even when the theme draws the role plain.
+const BAR_W = 5
+function themedBar(Box: any, th: ThemeName, surface: string, pct: number, w = BAR_W) {
+  const size = surface === 'terminal' ? 1 : 0.3
+  return (
+    <Box width={w} height={size} backgroundColor={color(th, 'track', surface)}>
+      {pct ? <Box width={`${pct}%`} height={size} backgroundColor={color(th, roleFor(pct), surface) ?? 'text'} /> : null}
+    </Box>
+  )
+}
 
 // A slim row above the prompt: usage meters, model, git, turn timer, what the
 // last turn changed, risk warnings, cache and cost. While typing it suggests
@@ -32,17 +48,25 @@ const turnFiles = atom({ plugin: 'cockpit', key: 'turnFiles' } as const, [])
 const lastTurn = atom({ plugin: 'cockpit', key: 'lastTurn' } as const, [])
 const saved = atom({ plugin: 'cockpit', key: 'saved' } as const, [])
 const risks = atom({ plugin: 'cockpit', key: 'risks' } as const, [])
+const BYPASS_LABEL = 'bypass permissions on'
+// What the risk ✕ hid: warning labels (cleared by the next prompt) and the permission mode it hid "bypass permissions on" for.
+const riskDismissed = atom({ plugin: 'cockpit', key: 'riskDismissed' } as const, { labels: [], mode: undefined })
 const promptLog = atom({ plugin: 'cockpit', key: 'promptLog' } as const, [])
 const todos = atom({ plugin: 'cockpit', key: 'todos' } as const, [])
 const effortNow = atom({ plugin: 'cockpit', key: 'effortNow' } as const, null)
 const moreOpen = atom({ plugin: 'cockpit', key: 'moreOpen' } as const, false)
+const resetArmed = atom({ plugin: 'cockpit', key: 'resetArmed' } as const, false)
 const pinQuery = atom({ plugin: 'cockpit', key: 'pinQuery' } as const, '')
-const settingsOpen = atom({ plugin: 'cockpit', key: 'settingsOpen' } as const, ['row'])
+const settingsOpen = atom({ plugin: 'cockpit', key: 'settingsOpen' } as const, ['room'])
 const picker = atom({ plugin: 'cockpit', key: 'picker' } as const, false)
+// The welcome card. `welcomed` in $.store is what keeps it gone; this atom is only whether it shows now.
+const welcome = atom({ plugin: 'cockpit', key: 'welcome' } as const, false)
 const autoSkills = atom({ plugin: 'cockpit', key: 'autoSkills' } as const, [])
 const hints = atom({ plugin: 'cockpit', key: 'hints' } as const, { draft: '', items: [] })
 // Shape tag: prefs from before the settings pane are read again from $.store.
-const prefs = atom({ plugin: 'cockpit', key: 'prefs' } as const, DEFAULT_PREFS, { shape: 'prefs-3' })
+const prefs = atom({ plugin: 'cockpit', key: 'prefs' } as const, DEFAULT_PREFS, { shape: 'prefs-6' })
+// False until prefs are read from $.store: a hot reload resets the atoms but does not run session.start again.
+const prefsLoaded = atom({ plugin: 'cockpit', key: 'prefsLoaded' } as const, false, { shape: 'prefs-6' })
 const life = atom({ plugin: 'cockpit', key: 'life' } as const, null)
 const banked = atom({ plugin: 'cockpit', key: 'banked' } as const, { usd: 0, mins: 0, tools: 0, turns: 0 })
 const isCounted = atom({ plugin: 'cockpit', key: 'isCounted' } as const, false)
@@ -84,6 +108,7 @@ const SETTINGS_PANE = 'usage-settings'
 const CHANGES_PANE = 'usage-changes'
 const RECAP_PANE = 'usage-recap'
 const UPDATES_PANE = 'usage-updates'
+const CHANGELOG_URL = 'https://github.com/Kfir56/cockpit/blob/main/CHANGELOG.md'
 /** Actions worth a second look: what a tool call does, and a short label. */
 const RISKS: [RegExp, string][] = [
   [/\bgit\s+push\b.*(--force|-f\b)/, 'force push'],
@@ -142,7 +167,6 @@ const clockFmt = (ms: number) => {
 const usd = (n: number) => `$${n.toFixed(2)}`
 const minsUntil = (at: number, from: number) => Math.max(0, (at - from) / 60000)
 const clamp = (v: number) => Math.min(100, Math.max(0, Math.round(v)))
-const tone = (p: number) => (p >= 85 ? 'error' : p >= 60 ? 'warning' : 'success')
 const sparkline = (xs: number[]) => xs.map(x => SPARK[Math.min(7, Math.floor((clamp(x) / 100) * 8))]).join('')
 const dayKey = (t: number) => {
   const d = new Date(t)
@@ -236,7 +260,7 @@ async function bank($: EngineInterface) {
   for (const key of ['mins', 'usd', 'tools'] as const) {
     if (session[key] <= rec[key]) continue
     if (rec[key] > 0 && !done.includes(key)) {
-      if (celebrate) $.ui.toast(`🏆 New record: ${names[key](session[key])}`, { key: `usage-record-${key}` })
+      if (celebrate) $.ui.toast(`🏆 New record: ${names[key](session[key])}`, { place: 'bar', key: `usage-record-${key}` })
       beaten.push(key)
     }
     rec[key] = session[key]
@@ -247,7 +271,7 @@ async function bank($: EngineInterface) {
   const unlocked = (await $.store.get('unlocked')) as string[] | undefined ?? []
   const facts: Facts = { life: lifetime, streak, todayUsd: days[today]!.usd, sessionMins: mins, files: s.files.length, hour: new Date(t).getHours() }
   const fresh = ACHIEVEMENTS.filter(a => !unlocked.includes(a.id) && a.test(facts))
-  if (celebrate) for (const a of fresh) $.ui.toast(`🏅 Achievement unlocked: ${a.name}`, { key: `usage-ach-${a.id}` })
+  if (celebrate) for (const a of fresh) $.ui.toast(`🏅 Achievement unlocked: ${a.name}`, { place: 'bar', key: `usage-ach-${a.id}` })
   const allUnlocked = [...unlocked, ...fresh.map(a => a.id)]
 
   await $.store.set('days', days)
@@ -279,7 +303,7 @@ async function bank($: EngineInterface) {
     if (level && !(await read($, alerted)).includes(key)) {
       $.ui.toast(
         level === 100 ? `💸 Daily budget reached: ${usd(spent)} of ${usd(budget)}` : `💸 80% of today's budget: ${usd(spent)} of ${usd(budget)}`,
-        { key: 'usage-budget' },
+        { place: 'bar', key: 'usage-budget' },
       )
       await update($, alerted, a => [...a, key].slice(-50))
     }
@@ -320,7 +344,7 @@ async function remember($: EngineInterface, u: Usage) {
     const key = `${r.kind}:${crossed}:${r.window}`
     if (crossed == null || shown.includes(key)) continue
     fresh.push(key)
-    $.ui.toast((ALERT_TEXT[r.kind] ?? r.kind).replace('{p}', String(clamp(r.percent))), { key: `usage-${r.kind}` })
+    $.ui.toast((ALERT_TEXT[r.kind] ?? r.kind).replace('{p}', String(clamp(r.percent))), { place: 'bar', key: `usage-${r.kind}` })
   }
   if (fresh.length) await update($, alerted, a => [...a, ...fresh].slice(-50))
 }
@@ -380,7 +404,7 @@ async function toggleMode($: EngineInterface, name: string) {
       : turnOn
       ? `${name} on. It applies from your next prompt.`
       : `${name} off. It applies from your next prompt.`,
-    { key: 'usage-mode' },
+    { place: 'bar', key: 'usage-mode' },
   )
 }
 
@@ -435,6 +459,15 @@ function guessName(id: string, tools: string[]) {
   return best && n! >= Math.max(2, tools.length * 0.6) ? titleCase(best) : `Connector ${id.slice(0, 4)}`
 }
 
+/** Every standing warning (stored risks plus bypass mode, minus the ones switched off), and which of them the ✕ has not hidden. */
+async function riskState($: EngineInterface, riskOff: string[]) {
+  const ev = await read($, env)
+  const dismissed = await read($, riskDismissed)
+  const all = [...(await read($, risks)), ...(ev?.mode === 'bypassPermissions' ? [BYPASS_LABEL] : [])].filter(r => !riskOff.includes(r))
+  const shown = all.filter(r => (r === BYPASS_LABEL ? dismissed.mode !== ev?.mode : !dismissed.labels.includes(r)))
+  return { all, shown, mode: ev?.mode }
+}
+
 async function refreshEnv($: EngineInterface) {
   const [tools, commands, enabled] = await Promise.all([
     $.tool.list().catch(() => []),
@@ -461,6 +494,7 @@ async function refreshEnv($: EngineInterface) {
     .map(([id]) => id.split('@')[0]!)
     .sort()
 
+  const modeNow = typeof permissions?.defaultMode === 'string' ? permissions.defaultMode : undefined
   await update($, env, () => ({
     connectors,
     plugins,
@@ -469,8 +503,10 @@ async function refreshEnv($: EngineInterface) {
       .map(c => ({ name: c.name, description: c.description, plugin: c.plugin }))
       .sort((a, b) => a.name.localeCompare(b.name)),
     commands: commands.length,
-    mode: typeof permissions?.defaultMode === 'string' ? permissions.defaultMode : undefined,
+    mode: modeNow,
   }))
+  // A hidden "bypass permissions on" comes back once the mode has changed.
+  await update($, riskDismissed, d => (d.mode && d.mode !== modeNow ? { ...d, mode: undefined } : d))
 }
 
 /** Branch and uncommitted line changes of the session's folder; null outside Git. */
@@ -499,17 +535,24 @@ async function checkBreak($: EngineInterface, t: number) {
   if (!a || a.isBreakShown) return
   if (t - a.last > IDLE_GAP_MIN * 60000) return
   if (t - a.since < p.breakMinutes * 60000) return
-  $.ui.toast(`🧘 ${span(p.breakMinutes)} straight. Good moment to stretch and drink some water.`, { key: 'usage-break' })
+  $.ui.toast(`🧘 ${span(p.breakMinutes)} straight. Good moment to stretch and drink some water.`, { place: 'bar', key: 'usage-break' })
   await update($, activity, x => x && { ...x, isBreakShown: true })
 }
 
 /** Prefs as the current version expects them, whatever an older version left in state. */
 async function getPrefs($: EngineInterface): Promise<Prefs> {
+  if (!(await read($, prefsLoaded))) {
+    const start = startingPrefs(await $.store.get('prefs'), true).prefs
+    await update($, prefs, () => start)
+    await update($, prefsLoaded, () => true)
+    return normalizePrefs(start)
+  }
   return normalizePrefs(await read($, prefs))
 }
 
 async function savePrefs($: EngineInterface, next: Prefs) {
   await update($, prefs, () => next)
+  await update($, prefsLoaded, () => true)
   await $.store.set('prefs', next)
 }
 
@@ -549,7 +592,7 @@ async function switchSession($: EngineInterface, pick: { model?: string; effort?
   if (id) await update($, model, () => modelName(id))
   await refreshEffort($)
   const now = [id ? modelName(id) : undefined, (await read($, effortNow)) ?? undefined].filter(Boolean).join(' · ')
-  $.ui.toast(`🧠 Now: ${now || 'unknown'}${said.length ? ` — ${said.join(' / ')}` : ''}`, { key: 'usage-switch' })
+  $.ui.toast(`🧠 Now: ${now || 'unknown'}${said.length ? ` — ${said.join(' / ')}` : ''}`, { place: 'bar', key: 'usage-switch' })
 }
 
 /** Skills that CLAUDE.md or a plugin hook asks Claude to use every session. */
@@ -595,7 +638,7 @@ async function togglePin($: EngineInterface, name: string) {
   await savePrefs($, { ...p, pinned })
   $.ui.toast(
     isPinned ? `/${name} unpinned.` : `📌 /${name} pinned. Claude loads it at the start of every new session.`,
-    { key: 'usage-pin' },
+    { place: 'bar', key: 'usage-pin' },
   )
 }
 
@@ -615,23 +658,27 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
   switch (verb) {
     case 'toggle':
       await save({ ...p, isHidden: !p.isHidden })
-      return p.isHidden ? 'Usage band shown.' : 'Usage band hidden. `/band` shows it again.'
+      return p.isHidden ? 'Band shown.' : 'Band hidden. `/band` shows it again.'
     case 'show':
       await save({ ...p, isHidden: false })
-      return 'Usage band shown.'
+      return 'Band shown.'
     case 'hide':
       await save({ ...p, isHidden: true })
-      return 'Usage band hidden. `/band` shows it again.'
+      return 'Band hidden. `/band` shows it again.'
     case 'on':
     case 'off': {
       if (!chip || !CHIPS.includes(chip as Chip)) return `Name a chip: ${CHIPS.join(', ')}.`
       const off = verb === 'off' ? [...new Set([...p.off, chip as Chip])] : p.off.filter(c => c !== chip)
-      await save({ ...p, off })
+      await save(withPatch(p, { off }))
       return `${chip} ${verb}.`
     }
     case 'reset':
-      await save(DEFAULT_PREFS)
-      return 'Settings reset to defaults.'
+      if (chip === 'all') {
+        await save(resetPrefs(p, true))
+        return 'Settings, pinned skills and hidden modes are back to Balanced.'
+      }
+      await save(resetPrefs(p, false))
+      return 'Settings are back to Balanced. Pinned skills and hidden modes kept; `/band reset all` clears them too.'
     case 'prompts':
       await $.ui.open({ id: PROMPTS_PANE, title: 'Saved prompts' })
       return 'Saved prompts pane opened.'
@@ -656,6 +703,9 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
     case 'settings':
       await $.ui.open({ id: SETTINGS_PANE, title: 'Band settings' })
       return 'Settings pane opened.'
+    case 'welcome':
+      await update($, welcome, () => true)
+      return p.isHidden ? 'The band is hidden, so the welcome card has nowhere to show. Run `/band show` first.' : 'Welcome card shown.'
     case 'skills':
       await $.ui.open({ id: SKILLS_PANE, title: 'Skills' })
       return 'Skills pane opened.'
@@ -679,6 +729,7 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
     default:
       return [
         '/band          show or hide the band',
+        '/band hide · /band show   hide or show the band',
         '/band stats    today, week, streak, records, achievements',
         '/band skills   browse every skill, click one to use it',
         '/band chips    which chips are on',
@@ -688,8 +739,10 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
         '/band updates  Claude Code and cockpit versions, and how to update',
         '/band recap    what this session did, and what is left',
         '/band settings every option, in a pane',
+        '/band welcome  show the welcome card again',
         '/band pin <skill> · /band unpin <skill>   load a skill in every session',
-        '/band reset    settings back to defaults',
+        '/band reset    settings back to Balanced (pinned skills and hidden modes stay)',
+        '/band reset all   settings, pinned skills and hidden modes back to Balanced',
       ].join('\n')
   }
 }
@@ -820,10 +873,17 @@ async function storeSaved($: EngineInterface, list: string[]) {
   await $.store.set('saved', list)
 }
 
+let typing: Timer | undefined
+
+/** Suggestions are computed once per pause in typing, whichever event reports the text. */
+function suggestAfterPause($: EngineInterface, text: string) {
+  typing?.cancel()
+  typing = $.clock.after(400, () => void rehint($, text))
+}
+
 export const register: Register = on => {
   let tick: Timer | undefined
   let fast: Timer | undefined
-  let typing: Timer | undefined
 
   on('session.start', async ($, e, next) => {
     const r = await next(e)
@@ -831,8 +891,20 @@ export const register: Register = on => {
     const u = await $.session.usage()
     await remember($, toUsage(u, u.startedAt))
     await update($, now, () => Date.now())
-    const savedPrefs = normalizePrefs(await $.store.get('prefs'))
-    await update($, prefs, () => savedPrefs)
+    const storedPrefs = await $.store.get('prefs')
+    let hasHistory = false
+    for (const k of ['days', 'lifetime', 'records', 'saved', 'unlocked', 'updatesSeen', 'knownModes', 'picks']) {
+      if ((await $.store.get(k)) != null) hasHistory = true
+    }
+    if (storedPrefs != null) hasHistory = true
+    const start = startingPrefs(storedPrefs, hasHistory)
+    await update($, prefs, () => start.prefs)
+    await update($, prefsLoaded, () => true)
+    // Saved once, for new and existing users alike: the first session writes cockpit data, so a later start would otherwise
+    // read a new user as an existing one and hand them the 0.6.0 look.
+    if (start.isNew) await $.store.set('prefs', start.prefs)
+    const welcomed = Boolean(await $.store.get('welcomed'))
+    await update($, welcome, () => !welcomed)
     await loadSaved($)
     await update($, model, () => null)
     try {
@@ -842,8 +914,8 @@ export const register: Register = on => {
     try {
       await $.command.register({
         name: 'band',
-        description: 'Usage band: show/hide, stats, or turn chips on and off',
-        argumentHint: '[stats | chips | updates | on <chip> | off <chip> | hide | show | reset]',
+        description: 'Band: show/hide, stats, or turn chips on and off',
+        argumentHint: '[settings | welcome | skills | prompts | recap | changes | updates | stats | chips | on <chip> | off <chip> | pin <skill> | unpin <skill> | hide | show | reset [all]]',
       })
     } catch {
       // A refused name must not stop the band from starting.
@@ -877,21 +949,26 @@ export const register: Register = on => {
 
   on('prompt.edit', async ($, e, next) => {
     const r = await next(e)
-    // Wait for a short pause in typing before suggesting.
-    typing?.cancel()
-    typing = $.clock.after(400, () => void rehint($, r.text))
+    suggestAfterPause($, r.text)
     return r
   }).catch(($, e, next) => next(e)) // suggestions never block typing
 
   on('prompt.change', async ($, e, next) => {
-    await rehint($, e.text)
+    suggestAfterPause($, e.text)
     return next(e)
-  })
+  }).catch(($, e, next) => next(e))
+
+  // A fresh settings pane asks again before "Back to defaults" resets.
+  on('ui.open', { id: SETTINGS_PANE }, async ($, e, next) => {
+    await update($, resetArmed, () => false)
+    return next(e)
+  }).catch(($, e, next) => next(e))
 
   on('prompt.submit', async ($, e, next) => {
     const t = Date.now()
     await update($, hints, () => ({ draft: '', items: [] }))
     await update($, risks, () => [])
+    await update($, riskDismissed, d => ({ ...d, labels: [] }))
     const sent = (e as unknown as { text?: unknown }).text
     if (typeof sent === 'string' && sent.trim()) await update($, promptLog, xs => [...xs, sent.trim()].slice(-40))
     await update($, stats, s => ({ ...s, turns: s.turns + 1 }))
@@ -977,7 +1054,11 @@ export const register: Register = on => {
     if (file) await update($, turnFiles, xs => (xs.includes(file) ? xs : [...xs, file]))
     const input = e as unknown as Record<string, unknown>
     const risk = riskOf(e.tool, input)
-    if (risk) await update($, risks, xs => (xs.includes(risk) ? xs : [...xs, risk]))
+    if (risk) {
+      await update($, risks, xs => (xs.includes(risk) ? xs : [...xs, risk]))
+      // A new risky action brings its warning back, even one that was hidden before.
+      await update($, riskDismissed, d => ({ ...d, labels: d.labels.filter(l => l !== risk) }))
+    }
     const prevTodos = await read($, todos)
     const list = nextTodos(prevTodos, e.tool, input)
     if (list) await update($, todos, () => list)
@@ -1044,6 +1125,7 @@ export const register: Register = on => {
     const skillList = (await read($, skillsUsed)).map(x => x.split(':').pop() ?? x)
     const u = await read($, usage)
     const open = list.filter(x => x.status !== 'completed')
+    const th = (await getPrefs($)).theme
     const head = (title: string) => (
       <Box key={`rh-${title}`} paddingTop="sm">
         <Text weight="semibold">{title}</Text>
@@ -1058,7 +1140,7 @@ export const register: Register = on => {
         {head(`Still open (${open.length})`)}
         {open.length ? (
           open.map((x, i) => (
-            <Text key={`todo-${i}`} size="caption" color={x.status === 'in_progress' ? 'claude' : undefined}>
+            <Text key={`todo-${i}`} size="caption" color={x.status === 'in_progress' ? color(th, 'accent', e.surface) : undefined}>
               {`${x.status === 'in_progress' ? '▶' : '○'} ${x.content}`}
             </Text>
           ))
@@ -1093,6 +1175,7 @@ export const register: Register = on => {
   on('ui.render', { component: 'Pane', requestId: UPDATES_PANE }, async ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e)
     const up = await read($, updates)
+    const th = (await getPrefs($)).theme
     const recheck = <Button key="upd-check" plain label="Check now" onPress={() => void checkUpdates($, true).catch(() => undefined)} />
     if (!up) return <Box flexDirection="column" gap="xs"><Text dimColor>Not checked yet.</Text>{recheck}</Box>
     const when = up.checkedAt ? `Checked ${new Date(up.checkedAt).toLocaleString()}.` : 'Could not reach the update sources yet.'
@@ -1107,10 +1190,16 @@ export const register: Register = on => {
             <Box key={`upd-${i}`} flexDirection="column" gap="xs" paddingTop="sm">
               <Box key={`upd-head-${i}`} flexDirection="row" gap="sm" alignItems="center">
                 <Text weight="medium">{x.name}</Text>
-                <Text size="caption" tabular color={isDue ? 'warning' : undefined} dimColor={!isDue}>
+                <Text size="caption" tabular color={isDue ? color(th, 'warn', e.surface) : undefined} dimColor={!isDue}>
                   {isDue ? `${x.current} → ${x.latest}` : x.latest ? `${x.current} · up to date` : `${x.current} · newest unknown`}
                 </Text>
               </Box>
+              {isDue && x.name.startsWith('cockpit') ? (
+                <Box key={`upd-news-${i}`} flexDirection="row" gap="sm" alignItems="center">
+                  <Text size="caption" dimColor>{`What's new: ${CHANGELOG_URL}`}</Text>
+                  <Button key="upd-notes" plain label="Copy" onPress={press => void $.ui.copy({ text: CHANGELOG_URL, surface: press.surface })} />
+                </Box>
+              ) : null}
               {isDue ? (
                 <Box key={`upd-cmd-${i}`} flexDirection="row" gap="sm" alignItems="center">
                   <Box mono><Text size="caption">{x.command}</Text></Box>
@@ -1207,9 +1296,10 @@ export const register: Register = on => {
     const ev = await read($, env)
     const auto = await read($, autoSkills)
     const openGroups = await read($, settingsOpen)
+    const armed = await read($, resetArmed)
     const query = (await read($, pinQuery)).trim().toLowerCase()
     const { Input } = $.ui.resolve(e)
-    const set = (patch: Partial<Prefs>) => () => void savePrefs($, { ...p, ...patch })
+    const set = (patch: Partial<Prefs>) => () => void savePrefs($, withPatch(p, patch))
     const flipIn = (list: string[], v: string) => (list.includes(v) ? list.filter(x => x !== v) : [...list, v])
 
     // A switch drawn as a pill: ● on, ○ off. Pills wrap, so a group stays short.
@@ -1234,7 +1324,7 @@ export const register: Register = on => {
         label={label}
         value={String(value)}
         options={values.map(v => ({ value: String(v), label: fmt(v) }))}
-        onSelect={v => void savePrefs($, { ...p, ...apply(Number(v)) })}
+        onSelect={v => void savePrefs($, withPatch(p, apply(Number(v))))}
       />
     )
     const note = (key: string, text: string) => <Text key={key} size="caption" dimColor>{text}</Text>
@@ -1248,11 +1338,11 @@ export const register: Register = on => {
         onSubmit={v => {
           const n = Math.round(Number(String(v).replace('%', '').trim()))
           if (!Number.isFinite(n) || n < 1 || n > 100) {
-            $.ui.toast('Type a number from 1 to 100.', { key: 'usage-pct' })
+            $.ui.toast('Type a number from 1 to 100.', { place: 'bar', key: 'usage-pct' })
             return
           }
-          void savePrefs($, { ...p, ...apply(n) })
-          $.ui.toast(`${label}: ${n}%`, { key: 'usage-pct' })
+          void savePrefs($, withPatch(p, apply(n)))
+          $.ui.toast(`${label}: ${n}%`, { place: 'bar', key: 'usage-pct' })
         }}
       />
     )
@@ -1280,7 +1370,15 @@ export const register: Register = on => {
       )
     }
 
-    const chipOn = CHIPS.filter(c => !p.off.includes(c)).length
+    const grp = (id: SettingsGroup['id']) => SETTINGS_GROUPS.find(g => g.id === id)!
+    const chipsOn = (id: SettingsGroup['id']) => grp(id).chips.filter(c => !p.off.includes(c)).length
+    // A group's chip pills, each followed by one plain sentence on what it shows.
+    const chipBlock = (id: SettingsGroup['id']) => (
+      <Box key={`chips-${id}`} flexDirection="column" gap="xs">
+        {pills(`chip-pills-${id}`, grp(id).chips.map(c => pill(`chip-${c}`, CHIP_SHORT[c], !p.off.includes(c), set({ off: flipIn(p.off, c) as Prefs['off'] }))))}
+        {grp(id).chips.map(c => note(`help-${c}`, CHIP_HELP[c]))}
+      </Box>
+    )
 
     return (
       <Box flexDirection="column" gap="xs">
@@ -1289,27 +1387,37 @@ export const register: Register = on => {
           <Text size="caption" dimColor>Changes save as you click.</Text>
         </Box>
 
-        {group('row', 'The row', `${chipOn} of ${CHIPS.length} chips on`, [
-          pills('chips', CHIPS.map(c => pill(`chip-${c}`, CHIP_SHORT[c], !p.off.includes(c), set({ off: flipIn(p.off, c) as Prefs['off'] })))),
-          !p.off.includes('modes') && md.length
-            ? note('modes-head', 'Modes in the band (a mode chip turns its mode on or off when clicked):')
-            : null,
-          !p.off.includes('modes') && md.length
-            ? pills('modes', md.map(m => pill(`mode-${m.name}`, m.name, !p.hiddenModes.includes(m.name), set({ hiddenModes: flipIn(p.hiddenModes, m.name) }))))
-            : null,
-          !p.off.includes('modes') && !md.length
-            ? note('modes-none', 'Modes show here once a plugin turns one on (like caveman or ponytail).')
-            : null,
-          note('look-head', 'Look:'),
-          pills('look', [
-            pill('rows', 'Second row', p.rows >= 2, set({ rows: p.rows >= 2 ? 1 : 2 })),
-            pill('compact', 'Short labels', p.compact, set({ compact: !p.compact })),
-            pill('meters', 'Meter bars', p.meters === 'bar', set({ meters: p.meters === 'bar' ? 'number' : 'bar' })),
-          ]),
-          note('look-help', 'No second row: chips that do not fit fold behind “+N more”. Click the model chip to change model and thinking level.'),
+        <Box key="presets" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap="md" rowGap="xs">
+          <Text size="caption" dimColor>Start from:</Text>
+          {(['minimal', 'balanced', 'everything'] as PresetName[]).map(n => (
+            <Button
+              key={`preset-${n}`}
+              plain
+              dimColor={p.preset !== n}
+              label={`${p.preset === n ? '●' : '○'} ${n[0]!.toUpperCase()}${n.slice(1)}`}
+              onPress={() => void savePrefs($, applyPreset(p, n))}
+            />
+          ))}
+          <Button key="preset-custom" plain dimColor={p.preset !== 'custom'} label={`${p.preset === 'custom' ? '●' : '○'} Custom`} onPress={() => {}} />
+        </Box>
+
+        {group('room', 'Room left', `${chipsOn('room')} of ${grp('room').chips.length} chips on`, [
+          chipBlock('room'),
+          note('alerts-head', 'Alerts and budget:'),
+          pills('alert-pills', [pill('alerts', 'Context and limits popups', p.alerts, set({ alerts: !p.alerts }))]),
+          p.alerts ? percent('ctx', 'Context alert at (%)', p.ctxAlert, v => ({ ctxAlert: v })) : null,
+          p.alerts ? percent('limit', '5h and weekly alert at (%)', p.limitAlert, v => ({ limitAlert: v })) : null,
+          choose('budget', 'Daily budget', p.budget, [0, 5, 10, 20, 50, 100], v => (v ? `$${v}` : 'Off'), v => ({ budget: v })),
+        ])}
+
+        {group('safety', 'Safety', `${chipsOn('safety')} of ${grp('safety').chips.length} chips on`, [
+          chipBlock('safety'),
+          note('risk-help', p.off.includes('risk') ? 'The Risk chip is off, so none of these show. Turn it on above.' : 'Warn when Claude does any of these:'),
+          pills('risk-pills', RISK_LABELS.map(r => pill(`risk-${r}`, r, !p.riskOff.includes(r), set({ riskOff: flipIn(p.riskOff, r) })))),
         ])}
 
         {group('type', 'While you type', p.suggest ? `suggesting up to ${p.maxSkills} skills, ${p.maxConnectors} connectors` : 'suggestions off', [
+          chipBlock('type'),
           pills('type-pills', [
             pill('suggest', 'Skills and connectors', p.suggest, set({ suggest: !p.suggest })),
             pill('hints', 'Vague-prompt tips', p.promptHints, set({ promptHints: !p.promptHints })),
@@ -1319,21 +1427,44 @@ export const register: Register = on => {
           p.suggest ? choose('maxconn', 'Connectors shown', p.maxConnectors, [0, 1, 2, 3], v => String(v), v => ({ maxConnectors: v })) : null,
         ])}
 
-        {group('alerts', 'Alerts and budget', [p.alerts && 'popups on', p.budget > 0 && `budget $${p.budget}`, p.breakReminder && 'break reminder'].filter(Boolean).join(' · ') || 'all off', [
-          pills('alert-pills', [
-            pill('alerts', 'Context and limits', p.alerts, set({ alerts: !p.alerts })),
-            pill('break', 'Break reminder', p.breakReminder, set({ breakReminder: !p.breakReminder })),
-            pill('celebrate', 'Records and badges', p.celebrate, set({ celebrate: !p.celebrate })),
+        {group('look', 'Look', `${p.rows >= 2 ? 'two rows' : 'one row'}, ${p.compact ? 'short' : 'full'} labels`, [
+          chipBlock('look'),
+          !p.off.includes('modes') && md.length
+            ? note('modes-head', 'Modes in the band (a mode chip turns its mode on or off when clicked):')
+            : null,
+          !p.off.includes('modes') && md.length
+            ? pills('modes', md.map(m => pill(`mode-${m.name}`, m.name, !p.hiddenModes.includes(m.name), set({ hiddenModes: flipIn(p.hiddenModes, m.name) }))))
+            : null,
+          !p.off.includes('modes') && !md.length
+            ? note('modes-none', 'Modes show here once a plugin turns one on (like caveman or ponytail).')
+            : null,
+          pills('look', [
+            pill('rows', 'Second row', p.rows >= 2, set({ rows: p.rows >= 2 ? 1 : 2 })),
+            pill('compact', 'Short labels', p.compact, set({ compact: !p.compact })),
+            pill('meters', 'Meter bars', p.meters === 'bar', set({ meters: p.meters === 'bar' ? 'number' : 'bar' })),
           ]),
-          p.alerts ? percent('ctx', 'Context alert at (%)', p.ctxAlert, v => ({ ctxAlert: v })) : null,
-          p.alerts ? percent('limit', '5h and weekly alert at (%)', p.limitAlert, v => ({ limitAlert: v })) : null,
-          p.breakReminder ? choose('breakmin', 'Remind after', p.breakMinutes, [45, 60, 90, 120], v => `${v} min`, v => ({ breakMinutes: v })) : null,
-          choose('budget', 'Daily budget', p.budget, [0, 5, 10, 20, 50, 100], v => (v ? `$${v}` : 'Off'), v => ({ budget: v })),
-        ])}
-
-        {group('risk', 'Risk warnings', p.off.includes('risk') ? 'chip off' : `${RISK_LABELS.length - p.riskOff.length} of ${RISK_LABELS.length} watched`, [
-          note('risk-help', p.off.includes('risk') ? 'The Risk chip is off, so none of these show. Turn it on in “The row”.' : 'Warn when Claude does any of these:'),
-          pills('risk-pills', RISK_LABELS.map(r => pill(`risk-${r}`, r, !p.riskOff.includes(r), set({ riskOff: flipIn(p.riskOff, r) })))),
+          note('look-help', 'No second row: chips that do not fit fold behind “+N more”.'),
+          <Box key="theme-row" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap="md" rowGap="xs">
+            <Text size="caption" dimColor>Colours:</Text>
+            {THEME_NAMES.map(n => (
+              <Button
+                key={`theme-${n}`}
+                plain
+                dimColor={p.theme !== n}
+                label={`${p.theme === n ? '●' : '○'} ${THEME_LABELS[n]}`}
+                onPress={() => void savePrefs($, withPatch(p, { theme: n }))}
+              />
+            ))}
+          </Box>,
+          <Box key="theme-preview" flexDirection="row" columnGap="md" alignItems="center">
+            {[30, 70, 90].map(v => (
+              <Box key={`pv-${v}`} flexDirection="row" gap="xs" alignItems="center">
+                {themedBar(Box, p.theme, e.surface, v)}
+                <Text size="caption" weight={isBold(p.theme) ? 'bold' : 'medium'} tabular color={v < 60 ? undefined : color(p.theme, roleFor(v), e.surface)}>{`${v}%`}</Text>
+              </Box>
+            ))}
+          </Box>,
+          note('theme-help', 'Red always means danger. Mono has no green or orange, only danger is red; line counts keep their diff colours; Contrast is bold; Calm is quieter.'),
         ])}
 
         {group('card', 'Details card', `${CARD_SECTIONS.length - p.cardOff.length} of ${CARD_SECTIONS.length} sections`, [
@@ -1374,8 +1505,27 @@ export const register: Register = on => {
             : []),
         ])}
 
+        {group('fun', 'Fun', [p.celebrate && 'badges on', p.breakReminder && 'break reminder'].filter(Boolean).join(' · ') || `${chipsOn('fun')} of ${grp('fun').chips.length} chips on`, [
+          chipBlock('fun'),
+          pills('fun-pills', [
+            pill('break', 'Break reminder', p.breakReminder, set({ breakReminder: !p.breakReminder })),
+            pill('celebrate', 'Records and badges', p.celebrate, set({ celebrate: !p.celebrate })),
+          ]),
+          p.breakReminder ? choose('breakmin', 'Remind after', p.breakMinutes, [45, 60, 90, 120], v => `${v} min`, v => ({ breakMinutes: v })) : null,
+        ])}
+
         <Box key="defaults" paddingTop="sm" flexDirection="row" gap="sm" alignItems="center">
-          <Button key="set-defaults" plain dimColor label="Back to defaults" onPress={() => void savePrefs($, DEFAULT_PREFS)} />
+          <Button
+            key="set-defaults"
+            plain
+            dimColor={!armed}
+            label={armed ? 'Sure? Back to Balanced (pins and hidden modes stay)' : 'Back to defaults'}
+            onPress={() => {
+              if (!armed) return void update($, resetArmed, () => true)
+              void update($, resetArmed, () => false)
+              void savePrefs($, resetPrefs(p, false))
+            }}
+          />
           <Text size="caption" dimColor>Saved on this computer, kept between sessions.</Text>
         </Box>
       </Box>
@@ -1401,15 +1551,10 @@ export const register: Register = on => {
     const shows = (c: Chip) => !pr.off.includes(c)
 
     // Sizes are text cells on every surface.
-    const BAR_W = 5
-    const BAR_H = isTerminal ? 1 : 0.3
-    const TRACK = isTerminal ? 'userMessageBackground' : 'promptBorder'
-
-    const bar = (pct: number, w = BAR_W) => (
-      <Box width={w} height={BAR_H} backgroundColor={TRACK}>
-        {pct ? <Box width={`${pct}%`} height={BAR_H} backgroundColor={tone(pct)} /> : null}
-      </Box>
-    )
+    const th: ThemeName = pr.theme
+    const hue = (r: Role) => color(th, r, e.surface)
+    const strong = isBold(th) ? ('bold' as const) : ('medium' as const)
+    const bar = (pct: number, w?: number) => themedBar(Box, th, e.surface, pct, w)
 
     const meter = (key: string, label: string, raw?: number, extra?: string) => {
       const pct = raw == null ? undefined : clamp(raw)
@@ -1418,18 +1563,18 @@ export const register: Register = on => {
         <Box key={key} flexDirection="row" gap="xs" alignItems="center" flexShrink={0}>
           <Text size="caption" dimColor>{label}</Text>
           {pct == null || !showBar ? null : bar(pct)}
-          <Text size="caption" weight="medium" tabular color={pct == null || pct < 60 ? undefined : tone(pct)}>
+          <Text size="caption" weight={strong} tabular color={pct == null || pct < 60 ? undefined : hue(roleFor(pct))}>
             {pct == null ? '–' : `${pct}%`}
           </Text>
-          {extra ? <Text size="caption" color="warning" tabular>{extra}</Text> : null}
+          {extra ? <Text size="caption" color={hue('warn')} tabular>{extra}</Text> : null}
         </Box>
       )
     }
 
-    const chip = (key: string, icon: string, value: string, color?: string) => (
+    const chip = (key: string, icon: string, value: string, tint?: string) => (
       <Box key={key} flexDirection="row" gap="xs" alignItems="center" flexShrink={0}>
         <Text size="caption" dimColor>{icon}</Text>
-        <Text size="caption" weight="medium" tabular color={color}>{value}</Text>
+        <Text size="caption" weight={strong} tabular color={tint}>{value}</Text>
       </Box>
     )
 
@@ -1443,36 +1588,43 @@ export const register: Register = on => {
 
     // One row, never wrapped: each item has a priority and an estimated width in
     // cells; the lowest-priority items drop out first when the row runs short.
-    type Item = { key: string; side: 'left' | 'right'; prio: number; cells: number; node: RenderChildren }
+    // Items also carry a group, by the question they answer: 0 room left, 1 safety, 2 the rest.
+    // They render in group order, then the order they were added. Room sits on the left, the rest on the right.
+    type Item = { key: string; group: 0 | 1 | 2; prio: number; cells: number; node: RenderChildren }
     const items: Item[] = []
-    const add = (side: Item['side'], prio: number, text: string, node: RenderChildren, key: string) =>
-      items.push({ key, side, prio, cells: Math.ceil(text.length * 0.8) + 2, node })
+    const add = (group: Item['group'], prio: number, text: string, node: RenderChildren, key: string) =>
+      items.push({ key, group, prio, cells: Math.ceil(text.length * 0.8) + 2, node })
 
     const short = (full: string) => (pr.compact ? (SHORT[full] ?? full) : full)
-    add('left', 0, `${short('Context')} ▬▬▬▬▬ 100%`, meter('ctx', short('Context'), u.context.percent), 'ctx')
-    if (ctxPct != null && ctxPct >= 80) {
-      add('left', 1, 'Compact', <Button key="compact" plain label="Compact" onPress={() => void $.session.compact()} />, 'compact')
+    if (shows('context')) add(0, 0, `${short('Context')} ▬▬▬▬▬ 100%`, meter('ctx', short('Context'), u.context.percent), 'ctx')
+    if (shows('context') && ctxPct != null && ctxPct >= 80) {
+      add(0, 1, 'Compact', <Button key="compact" plain label="Compact" onPress={() => void $.session.compact()} />, 'compact')
     }
     if (shows('limits')) {
       for (const x of u.limits) {
         const eta = x === five && fiveEta != null ? `⚠ ~${span(fiveEta)}` : undefined
         const label = short(LABELS[x.kind] ?? x.kind)
-        add('left', x === five ? 1 : 4, `${label} ▬▬▬▬▬ 100% ${eta ?? ''}`, meter(x.kind, label, x.percent, eta), x.kind)
+        add(0, x === five ? 1 : 4, `${label} ▬▬▬▬▬ 100% ${eta ?? ''}`, meter(x.kind, label, x.percent, eta), x.kind)
       }
     }
-    if (shows('turn') && (isRunning || tc.lastMs != null)) {
-      // Running: how long this turn has taken. Idle: how long the last one took.
-      const v = isRunning ? clockFmt(t - tc.startedAt!) : `last ${clockFmt(tc.lastMs!)}`
-      add('right', 2, `⏳ ${v}`, chip('turn', '⏳', v, isRunning ? 'claude' : undefined), 'turn')
-    }
-    const riskList = await read($, risks)
-    const evNow = await read($, env)
-    const riskLabels = [...riskList, ...(evNow?.mode === 'bypassPermissions' ? ['bypass permissions on'] : [])].filter(
-      r => !pr.riskOff.includes(r),
-    )
+    const { shown: riskLabels, mode: evMode } = await riskState($, pr.riskOff)
     if (shows('risk') && riskLabels.length) {
       const label = `⚠ ${riskLabels.join(' · ')}`
-      add('left', 1, label, <Text key="risk" size="caption" weight="semibold" color="error">{label}</Text>, 'risk')
+      const hide = () =>
+        void update($, riskDismissed, d => ({
+          labels: [...new Set([...d.labels, ...riskLabels])].filter(l => l !== BYPASS_LABEL),
+          mode: riskLabels.includes(BYPASS_LABEL) ? evMode : d.mode,
+        }))
+      add(
+        1,
+        1,
+        label + ' ✕',
+        <Box key="risk" flexDirection="row" alignItems="center" gap="xs" flexShrink={0}>
+          <Text size="caption" weight="semibold" color="error">{label}</Text>
+          <Button key="risk-dismiss" plain dimColor label="✕" onPress={hide} />
+        </Box>,
+        'risk',
+      )
     }
     const up = await read($, updates)
     const pending = up ? up.items.filter(x => isNewer(x.latest, x.current)) : []
@@ -1480,11 +1632,11 @@ export const register: Register = on => {
       const n = Math.max(1, pending.length)
       const label = `⬆ ${n} update${n === 1 ? '' : 's'}`
       add(
-        'right',
+        2,
         up?.isBelowMinimum ? 0 : 6,
         label,
         <Button key="updates" plain onPress={() => void $.ui.open({ id: UPDATES_PANE, title: 'Updates' })}>
-          <Text size="caption" weight="medium" color={up?.isBelowMinimum ? 'error' : 'suggestion'}>{label}</Text>
+          <Text size="caption" weight={strong} color={up?.isBelowMinimum ? hue('bad') : hue('link')}>{label}</Text>
         </Button>,
         'updates',
       )
@@ -1495,7 +1647,7 @@ export const register: Register = on => {
       const minus = changed.reduce((a, c) => a + (c.removed ?? 0), 0)
       const label = `✎ ${changed.length} file${changed.length === 1 ? '' : 's'}${plus || minus ? ` +${plus} −${minus}` : ''}`
       add(
-        'right',
+        1,
         3,
         label,
         <Button key="changes" plain label={label} onPress={() => void $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' })} />,
@@ -1505,14 +1657,14 @@ export const register: Register = on => {
     if (shows('model') && mdl) {
       const eff = await read($, effortNow)
       const label = eff ? `${mdl} · ${eff}` : mdl
-      add('right', 5, label, <Button key="model" plain label={label} onPress={() => void update($, picker, v => !v)} />, 'model')
+      add(2, 5, label, <Button key="model" plain label={label} onPress={() => void update($, picker, v => !v)} />, 'model')
     }
     if (shows('modes')) {
       for (const m of md.filter(x => !pr.hiddenModes.includes(x.name))) {
         const isOn = m.level !== 'off'
         const label = `${isOn ? '●' : '○'} ${m.name}${isOn && m.level !== 'full' ? `:${m.level}` : ''}`
         add(
-          'right',
+          2,
           4,
           label,
           <Button key={`mode-${m.name}`} plain dimColor={!isOn} label={label} onPress={() => void toggleMode($, m.name)} />,
@@ -1523,7 +1675,7 @@ export const register: Register = on => {
     if (shows('git') && g) {
       const diff = `${g.added ? ` +${g.added}` : ''}${g.removed ? ` −${g.removed}` : ''}`
       add(
-        'right',
+        1,
         8,
         `⎇ ${g.branch}${diff}`,
         <Box key="git" flexDirection="row" gap="xs" alignItems="center" flexShrink={0}>
@@ -1535,31 +1687,36 @@ export const register: Register = on => {
         'git',
       )
     }
-    if (shows('time')) add('right', 6, `⏱ ${span(hereMins)}`, chip('time', '⏱', span(hereMins)), 'time')
+    if (shows('turn') && (isRunning || tc.lastMs != null)) {
+      // Running: how long this turn has taken. Idle: how long the last one took.
+      const v = isRunning ? clockFmt(t - tc.startedAt!) : `last ${clockFmt(tc.lastMs!)}`
+      add(1, 2, `⏳ ${v}`, chip('turn', '⏳', v, isRunning ? hue('accent') : undefined), 'turn')
+    }
+    if (shows('time')) add(2, 6, `⏱ ${span(hereMins)}`, chip('time', '⏱', span(hereMins)), 'time')
     if (shows('counts')) {
-      add('right', 7, `💬 ${s.turns}`, chip('turns', '💬', String(s.turns)), 'turns')
-      add('right', 7, `🔧 ${s.tools}`, chip('tools', '🔧', String(s.tools)), 'tools')
-      add('right', 9, `📝 ${s.files.length}`, chip('files', '📝', String(s.files.length)), 'files')
+      add(2, 7, `💬 ${s.turns}`, chip('turns', '💬', String(s.turns)), 'turns')
+      add(2, 7, `🔧 ${s.tools}`, chip('tools', '🔧', String(s.tools)), 'tools')
+      add(2, 9, `📝 ${s.files.length}`, chip('files', '📝', String(s.files.length)), 'files')
     }
     if (shows('cache') && u.cache) {
       // Warm: replies are cheaper and faster for the minutes shown; orange when it is about to cool.
       const soon = cacheWarm && cacheLeft != null && cacheLeft < 5
       const text = cacheWarm ? `cache ${cacheLeft != null ? span(cacheLeft) : 'warm'}` : 'cache cold'
       add(
-        'right',
+        0,
         soon ? 3 : 10,
         `⚡ ${text}`,
-        <Text key="cache" size="caption" tabular color={soon ? 'warning' : cacheWarm ? 'success' : 'inactive'}>{`⚡ ${text}`}</Text>,
+        <Text key="cache" size="caption" tabular color={soon ? hue('warn') : cacheWarm ? hue('good') : 'inactive'}>{`⚡ ${text}`}</Text>,
         'cache',
       )
     }
     if (shows('streak') && l && l.streak >= 1) {
-      add('right', 7, `🔥 ${l.streak}d`, chip('streak', '🔥', `${l.streak}d`), 'streak')
+      add(2, 7, `🔥 ${l.streak}d`, chip('streak', '🔥', `${l.streak}d`), 'streak')
     }
     if (shows('cost')) {
-      add('right', 0, usd(u.usd ?? 0), <Text key="cost" size="caption" weight="semibold" tabular>{usd(u.usd ?? 0)}</Text>, 'cost')
+      add(2, 0, usd(u.usd ?? 0), <Text key="cost" size="caption" weight="semibold" tabular>{usd(u.usd ?? 0)}</Text>, 'cost')
     }
-    add('right', 0, '▸', <Button key="toggle" plain dimColor label={open ? '▾' : '▸'} onPress={() => update($, isOpen, v => !v)} />, 'toggle')
+    add(2, 0, '▸', <Button key="toggle" plain dimColor label={open ? '▾' : '▸'} onPress={() => update($, isOpen, v => !v)} />, 'toggle')
 
     const budget = Math.max(30, (e.props.bodyColumns ?? 120) - 6)
     const kept = new Set<string>()
@@ -1569,7 +1726,9 @@ export const register: Register = on => {
       used += it.cells
       kept.add(it.key)
     }
-    const pick = (side: Item['side']) => items.filter(it => it.side === side && kept.has(it.key)).map(it => it.node)
+    const ordered = [...items].sort((a, b) => a.group - b.group)
+    const pick = (side: 'left' | 'right') =>
+      ordered.filter(it => (it.group === 0) === (side === 'left') && kept.has(it.key)).map(it => it.node)
     // What did not fit: a second row, or behind a +N button that unfolds them here.
     const moreShown = await read($, moreOpen)
     const dropped = items.filter(it => !kept.has(it.key)).sort((a, b) => a.prio - b.prio)
@@ -1662,7 +1821,7 @@ export const register: Register = on => {
           {pickerRow}
           {modelRow}
           {limitWarn ? (
-            <Text key="hint-limit" size="caption" color="warning">{`⚠ ${limitWarn}`}</Text>
+            <Text key="hint-limit" size="caption" color={hue('warn')}>{`⚠ ${limitWarn}`}</Text>
           ) : null}
           {tip ? <Text key="hint-tip" size="caption" dimColor>{`✎ ${tip}`}</Text> : null}
           {hint.items.length ? (
@@ -1681,9 +1840,59 @@ export const register: Register = on => {
         </Box>
       ) : null
 
+    const showWelcome = await read($, welcome)
+    // The long caption is ~110 cells; the extra buttons need ~70. Below either, drop them so the card keeps to one line.
+    const cols = e.props.bodyColumns ?? 120
+    const narrow = cols < 120
+    const tight = cols < 70
+    const closeWelcome = async (chosen?: Prefs) => {
+      if (chosen) await savePrefs($, chosen)
+      await $.store.set('welcomed', true)
+      await update($, welcome, () => false)
+    }
+    const welcomeRow = showWelcome ? (
+      <Box key="welcome" flexDirection="column" gap="xs">
+        <Text size="caption" dimColor>
+          {narrow ? '👋 Cockpit is on. Pick a look:' : '👋 Cockpit is on. It shows how much room you have left, what Claude changed, and tips while you type. Pick a look:'}
+        </Text>
+        <Box key="welcome-buttons" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap="md" rowGap="xs">
+          {(['minimal', 'balanced', 'everything'] as PresetName[]).map(n => (
+            <Button
+              key={`welcome-${n}`}
+              plain
+              dimColor={pr.preset !== n}
+              label={`${pr.preset === n ? '●' : '○'} ${n[0]!.toUpperCase()}${n.slice(1)}`}
+              onPress={() => void closeWelcome(applyPreset(pr, n))}
+            />
+          ))}
+          {pr.preset === 'custom' && !tight ? <Button key="welcome-custom" plain label="● Custom" onPress={() => {}} /> : null}
+          {tight ? null : (
+            <Button
+              key="welcome-details"
+              plain
+              dimColor
+              label="▸ details"
+              onPress={() => void (async () => { await update($, isOpen, () => true); await closeWelcome() })()}
+            />
+          )}
+          {tight ? null : (
+            <Button
+              key="welcome-settings"
+              plain
+              dimColor
+              label="⚙ settings"
+              onPress={() => void (async () => { await $.ui.open({ id: SETTINGS_PANE, title: 'Band settings' }); await closeWelcome() })()}
+            />
+          )}
+          <Button key="welcome-ok" plain dimColor label="Got it ✕" onPress={() => void closeWelcome()} />
+        </Box>
+      </Box>
+    ) : null
+
     if (!open) {
       return (
         <Box flexDirection="column" gap="xs" paddingX="xs">
+          {welcomeRow}
           {hintRow}
           {row}
         </Box>
@@ -1715,12 +1924,38 @@ export const register: Register = on => {
     const topTools = [...tally].sort((a, b) => b[1] - a[1]).slice(0, 5)
 
     const has = (c: CardSection) => !pr.cardOff.includes(c)
+    const head = (key: string, text: string) => (
+      <Box key={key} paddingTop="xs">
+        <Text size="caption" weight="semibold" dimColor>{text}</Text>
+      </Box>
+    )
+    const group = (key: string, text: string, rows: RenderChildren[]) => {
+      const shown = rows.flat().filter(Boolean)
+      return shown.length ? [head(`h-${key}`, text), ...shown] : []
+    }
+    const riskCard = await riskState($, pr.riskOff)
+    const changedNow = await read($, lastTurn)
+    const changedPlus = changedNow.reduce((n, c) => n + (c.added ?? 0), 0)
+    const changedMinus = changedNow.reduce((n, c) => n + (c.removed ?? 0), 0)
+    const changesLine = !has('session') ? null : (
+      <Box key="d-changes" flexDirection="row" gap="sm" alignItems="center">
+        <Box width={10} flexShrink={0}><Text size="caption" dimColor>Changes</Text></Box>
+        <Text size="caption" tabular>
+          {changedNow.length ? `✎ ${changedNow.length} file${changedNow.length === 1 ? '' : 's'}${changedPlus || changedMinus ? ` +${changedPlus} −${changedMinus}` : ''}` : 'none yet'}
+        </Text>
+        <Button key="card-see" plain dimColor label="[see]" onPress={() => void $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' })} />
+        <Text size="caption" color={riskCard.shown.length ? 'error' : undefined} dimColor={!riskCard.shown.length}>
+          {riskCard.shown.length ? `⚠ ${riskCard.shown.join(' · ')}` : riskCard.all.length ? `⚠ ${riskCard.all.join(' · ')} (hidden)` : '⚠ none'}
+        </Text>
+      </Box>
+    )
     const details = [
+      ...group('room', 'Room left', [
       !has('context') ? null : <Box key="d-ctx" flexDirection="row" gap="sm" alignItems="center">
         <Box width={10} flexShrink={0}><Text size="caption" dimColor>Context</Text></Box>
         <Text size="caption" tabular>{`${k(u.context.tokens)} of ${k(u.context.window)} tokens`}</Text>
         {ctxHistory.length > 1 ? (
-          <Box mono><Text size="caption" color={tone(clamp(ctxHistory[ctxHistory.length - 1] ?? 0))}>{sparkline(ctxHistory)}</Text></Box>
+          <Box mono><Text size="caption" color={hue(roleFor(clamp(ctxHistory[ctxHistory.length - 1] ?? 0)))}>{sparkline(ctxHistory)}</Text></Box>
         ) : null}
         <Text size="caption" dimColor>{`${u.context.tokens != null ? `${k(Math.max(0, u.context.window - u.context.tokens))} left · ` : ''}conversation memory, compacts near full`}</Text>
       </Box>,
@@ -1732,7 +1967,7 @@ export const register: Register = on => {
           LABELS[x.kind] ?? x.kind,
           `${clamp(x.percent)}% used${resets ? ` · resets in ${resets}` : ''}`,
           eta != null ? `at this pace full in ~${span(eta)}` : undefined,
-          eta != null ? 'warning' : undefined,
+          eta != null ? hue('warn') : undefined,
         )
       }),
       u.cache && has('cache')
@@ -1743,12 +1978,41 @@ export const register: Register = on => {
             cacheWarm ? 'reply before it cools and the reply is cheaper and faster' : 'the next reply rereads the whole conversation',
           )
         : null,
+      ]),
+      ...group('session', 'This session', [
       !has('session') ? null : line(
         'd-session',
         'Session',
         `${span(hereMins)} · ${s.turns} prompts · ${s.tools} tool calls${topTools.length ? ` (mostly ${topTools.slice(0, 3).map(([n]) => n).join(', ')})` : ''}`,
         [perHour != null && `${usd(perHour)}/h`, perPrompt != null && `${usd(perPrompt)}/prompt`].filter(Boolean).join(' · ') || undefined,
       ),
+        changesLine,
+      ]),
+      ...group('prompts', 'Your prompts', [
+        ev && has('connected') ? (
+          <Box key="d-skills" flexDirection="row" gap="sm" alignItems="flex-start">
+            <Box width={10} flexShrink={0}><Text size="caption" dimColor>Skills</Text></Box>
+            <Box flexDirection="row" flexWrap="wrap" columnGap="sm" flexShrink={1} alignItems="center">
+              {skillNames.map(n => (
+                <Button key={`used-${n}`} plain label={`/${n}`} onPress={() => void $.prompt.fill({ text: `/${n} ` })} />
+              ))}
+              <Button
+                key="browse"
+                plain
+                dimColor
+                label={`Browse all ${ev.skills.length} ▸`}
+                onPress={() => void $.ui.open({ id: SKILLS_PANE, title: 'Skills' })}
+              />
+            </Box>
+          </Box>
+        ) : null,
+        ev && has('connected') ? (
+          <Box key="d-env-hint">
+            <Text size="caption" dimColor>Click a skill to start a prompt with it.</Text>
+          </Box>
+        ) : null,
+      ]),
+      ...group('today', 'Today', [
       l && has('today') ? line('d-today', 'Today', `${usd(l.todayUsd)} · ${span(l.todayMins)}`, `last 7 days ${usd(l.weekUsd)} · ${span(l.weekMins)}`) : null,
       l && has('streak')
         ? line(
@@ -1758,60 +2022,44 @@ export const register: Register = on => {
             `records: ${span(l.records.mins)} · ${usd(l.records.usd)} · ${l.records.tools} tools`,
           )
         : null,
-      ...(ev && has('connected')
-        ? [
-            <Box key="d-env-head" paddingTop="xs">
-              <Text size="caption" weight="semibold" dimColor>Your setup · click one to use it</Text>
-            </Box>,
-            <Box key="d-conn" flexDirection="row" gap="sm" alignItems="flex-start">
-              <Box width={10} flexShrink={0}><Text size="caption" dimColor>Connectors</Text></Box>
-              <Box flexDirection="row" flexWrap="wrap" columnGap="md" rowGap="xs" flexShrink={1}>
-                {ev.connectors.length
-                  ? ev.connectors.map(c => (
-                      <Box key={`conn-box-${c.name}`} flexDirection="column" width={20}>
-                        <Button
-                          key={`conn-${c.name}`}
-                          plain
-                          label={c.name}
-                          onPress={() => void $.prompt.fill({ text: `Use ${c.name} to ` })}
-                        />
-                        <Text size="caption" dimColor wrap="truncate">
-                          {`${CONNECTOR_INFO[c.name]?.desc ?? 'connector'} · ${c.tools} tools`}
-                        </Text>
-                      </Box>
-                    ))
-                  : <Text size="caption" dimColor>none</Text>}
-              </Box>
-            </Box>,
-            line(
-              'd-plugins',
-              'Plugins',
-              ev.plugins.length ? ev.plugins.join(' · ') : 'none',
-              ev.plugins.length ? `${ev.plugins.length} on` : undefined,
-            ),
-            <Box key="d-skills" flexDirection="row" gap="sm" alignItems="flex-start">
-              <Box width={10} flexShrink={0}><Text size="caption" dimColor>Skills</Text></Box>
-              <Box flexDirection="row" flexWrap="wrap" columnGap="sm" flexShrink={1} alignItems="center">
-                {skillNames.map(n => (
-                  <Button key={`used-${n}`} plain label={`/${n}`} onPress={() => void $.prompt.fill({ text: `/${n} ` })} />
-                ))}
-                <Button
-                  key="browse"
-                  plain
-                  dimColor
-                  label={`Browse all ${ev.skills.length} ▸`}
-                  onPress={() => void $.ui.open({ id: SKILLS_PANE, title: 'Skills' })}
-                />
-              </Box>
-            </Box>,
-            <Box key="d-env-hint">
-              <Text size="caption" dimColor>Click a connector or skill to start a prompt with it.</Text>
-            </Box>,
-          ]
-        : []),
+      ]),
+      ...group('setup', 'Your setup · click one to use it', [
+        ev && has('connected') ? (
+          <Box key="d-conn" flexDirection="row" gap="sm" alignItems="flex-start">
+            <Box width={10} flexShrink={0}><Text size="caption" dimColor>Connectors</Text></Box>
+            <Box flexDirection="row" flexWrap="wrap" columnGap="md" rowGap="xs" flexShrink={1}>
+              {ev.connectors.length
+                ? ev.connectors.map(c => (
+                    <Box key={`conn-box-${c.name}`} flexDirection="column" width={20}>
+                      <Button
+                        key={`conn-${c.name}`}
+                        plain
+                        label={c.name}
+                        onPress={() => void $.prompt.fill({ text: `Use ${c.name} to ` })}
+                      />
+                      <Text size="caption" dimColor wrap="truncate">
+                        {`${CONNECTOR_INFO[c.name]?.desc ?? 'connector'} · ${c.tools} tools`}
+                      </Text>
+                    </Box>
+                  ))
+                : <Text size="caption" dimColor>none</Text>}
+            </Box>
+          </Box>
+        ) : null,
+        ev && has('connected') ? (
+          line(
+            'd-plugins',
+            'Plugins',
+            ev.plugins.length ? ev.plugins.join(' · ') : 'none',
+            ev.plugins.length ? `${ev.plugins.length} on` : undefined,
+          )
+        ) : null,
+      ]),
       <Box key="d-foot" flexDirection="row" justifyContent="space-between" alignItems="center" paddingTop="xs">
         <Text size="caption" dimColor>/band stats · /band skills · /band settings</Text>
         <Box flexDirection="row" gap="md" alignItems="center">
+          <Button key="card-changes" plain dimColor label="Changes" onPress={() => void $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' })} />
+          <Button key="card-updates" plain dimColor label="Updates" onPress={() => void $.ui.open({ id: UPDATES_PANE, title: 'Updates' })} />
           <Button key="recap" plain dimColor label="Recap" onPress={() => void $.ui.open({ id: RECAP_PANE, title: 'This session' })} />
           <Button key="prompts" plain dimColor label="Prompts" onPress={() => void $.ui.open({ id: PROMPTS_PANE, title: 'Saved prompts' })} />
           <Button
@@ -1828,6 +2076,7 @@ export const register: Register = on => {
 
     return (
       <Box flexDirection="column" gap="xs" paddingX="xs">
+        {welcomeRow}
         {hintRow}
         {row}
         <Box flexDirection="column" gap="xs" paddingX="sm" paddingY="xs" borderStyle="round" borderColor="promptBorder">

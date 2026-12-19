@@ -16,8 +16,8 @@ export type Git = { branch: string; added: number; removed: number }
 export type Banked = { usd: number; mins: number; tools: number; turns: number }
 export type Activity = { since: number; last: number; isBreakShown: boolean }
 
-/** Chips the row can show; `/usage off <chip>` hides one. */
-export type Chip = 'limits' | 'model' | 'git' | 'turn' | 'time' | 'counts' | 'cache' | 'streak' | 'cost' | 'modes' | 'changes' | 'risk' | 'updates'
+/** Chips the row can show; `/band off <chip>` hides one. */
+export type Chip = 'context' | 'limits' | 'model' | 'git' | 'turn' | 'time' | 'counts' | 'cache' | 'streak' | 'cost' | 'modes' | 'changes' | 'risk' | 'updates'
 /** Something that can be updated: what runs now, the newest seen, and the command that updates it. */
 export type UpdateItem = { name: string; current: string; latest?: string; command: string }
 /** The last update check: each item, and whether Claude Code is older than the band needs. */
@@ -64,10 +64,12 @@ export type Prefs = {
   pinned: string[]
   /** Rows the band may use: 1 puts chips that don't fit behind a +N button. */
   rows: number
-  /** More chips: 'effort', or 'plugin:<name>' for any enabled plugin. */
-  extraChips: string[]
   /** Suggest a model and effort level while typing. */
   modelHint: boolean
+  /** The preset the chips and typing helpers match; 'custom' once changed by hand. */
+  preset: 'minimal' | 'balanced' | 'everything' | 'custom'
+  /** Colour theme for the band; red always means danger. */
+  theme: 'default' | 'calm' | 'mono' | 'contrast'
 }
 
 export type ModelPick = { model: 'haiku' | 'sonnet' | 'opus'; effort: 'low' | 'medium' | 'high' | 'xhigh'; why: string }
@@ -119,6 +121,8 @@ declare module 'claude-code' {
       saved: string[]
       /** Risky actions seen since the last prompt. */
       risks: string[]
+      /** Warnings the risk ✕ hid, and the permission mode it hid "bypass permissions on" for. */
+      riskDismissed: { labels: string[]; mode?: string }
       /** Prompts sent this session, newest last, at most 40. */
       promptLog: string[]
       /** The latest task list Claude kept (TodoWrite or the app's plan). */
@@ -127,16 +131,22 @@ declare module 'claude-code' {
       effortNow: string | null
       /** Whether the chips that did not fit are shown (one-row mode). */
       moreOpen: boolean
+      /** Whether Back to defaults was clicked once and waits for a second click. */
+      resetArmed: boolean
       /** What the person typed in Settings to find a skill to pin. */
       pinQuery: string
-      /** Which Settings groups are unfolded. */
+      /** Which Settings groups are unfolded (ids: room, safety, type, look, card, skills, fun). */
       settingsOpen: string[]
       /** Whether the model and effort picker row is open. */
       picker: boolean
+      /** Whether the one-time welcome card shows now. */
+      welcome: boolean
       /** Skills something else loads every session (CLAUDE.md, a plugin hook). */
       autoSkills: AutoSkill[]
       hints: { draft: string; items: { kind: 'skill' | 'connector'; name: string; score: number }[] }
       prefs: Shaped<Prefs>
+      /** Whether prefs were read from the store this load; false after a hot reload. */
+      prefsLoaded: Shaped<boolean>
       life: Life | null
       banked: Banked
       isCounted: boolean

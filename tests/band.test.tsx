@@ -1,5 +1,8 @@
 // @ts-nocheck -- stubs answer only the fields the mod reads; the module itself is fully type-checked.
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
+import { PRESETS, V060_DEFAULTS, applyPreset } from '../hooks/presets'
+import { CHIPS, CHIP_HELP, DEFAULT_PREFS, SETTINGS_GROUPS, normalizePrefs } from '../hooks/prefs'
+import { THEMES, THEME_NAMES, color } from '../hooks/theme'
 
 const BAND = {
   plugin: 'cockpit',
@@ -26,8 +29,9 @@ const USAGE = {
 }
 
 // Every engine call the mod makes, answered as the engine would.
-function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown; claude?: string; cockpit?: string; latest?: { claude?: string; cockpit?: string }; fetched?: string[] } = {}) {
-  const store: Record<string, unknown> = { ...seed.store }
+function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown; claude?: string; cockpit?: string; latest?: { claude?: string; cockpit?: string }; fetched?: string[]; toasts?: string[]; gets?: string[]; sets?: unknown[]; ownClock?: boolean; permMode?: () => string } = {}) {
+  // The welcome card is off by default so unrelated tests stay unchanged; a test turns it on with `welcomed: undefined`.
+  const store: Record<string, unknown> = { welcomed: true, ...seed.store }
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.usage', () => ({ value: USAGE }))
   on('session.model', () => ({ value: seed.model ?? 'claude-opus-5-5' }))
@@ -53,6 +57,7 @@ function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store
   on('fs.read', (_, e) =>
     /[\\/]cfg[\\/]\.ponytail-active$/.test(e.path) ? { value: 'full\n' } : { deny: 'missing' },
   )
+  on('session.measure', () => ({ changed: [] }))
   on('ui.status', () => ({ value: undefined }))
   on('tool.list', () => ({
     value: [
@@ -68,18 +73,21 @@ function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store
       { name: 'frontend-design', description: '', source: 'plugin', plugin: 'frontend-design' },
     ],
   }))
-  on('settings.read', () => ({ value: { 'ponytail@ponytail': true, 'hyperframes@hyperframes': false } }))
-  on('store.get', (_, e) => ({ value: store[e.key] }))
-  on('store.set', (_, e) => ((store[e.key] = e.value), { value: undefined }))
+  on('settings.read', () => ({ value: seed.permMode ? { permissions: { defaultMode: seed.permMode() }, 'ponytail@ponytail': true } : { 'ponytail@ponytail': true, 'hyperframes@hyperframes': false } }))
+  on('store.get', (_, e) => (seed.gets?.push(e.key), { value: store[e.key] }))
+  on('store.set', (_, e) => (e.key === 'prefs' && seed.sets?.push(e.value), (store[e.key] = e.value), { value: undefined }))
   on('command.register', () => ({ value: { command: 'band' } }))
-  on('clock.every', () => ({ value: undefined }))
-  on('clock.after', () => ({ value: undefined }))
+  on('ui.toast', (_, e) => (seed.toasts?.push(e.text), { value: undefined }))
+  if (!seed.ownClock) {
+    on('clock.every', () => ({ value: undefined }))
+    on('clock.after', () => ({ value: undefined }))
+  }
   on('tool.call', () => ({ result: {} }))
   on('command.run', (_, e) => (seed.ran?.push(`/${e.command} ${e.args}`), { text: seed.ran ? `${e.command} set` : '' }))
 }
 
 test('the band shows meters, model, git and counts on every surface', async ($, on) => {
-  stubEngine(on)
+  stubEngine(on, { store: { days: {} } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.tool.call({ tool: 'Edit', file_path: '/a/b.ts', old_string: 'x', new_string: 'y' })
 
@@ -125,7 +133,7 @@ test('/band off git hides only that chip', async ($, on) => {
 })
 
 test('a narrow band puts what does not fit on a second row', async ($, on) => {
-  stubEngine(on)
+  stubEngine(on, { store: { days: {} } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop', props: { ...BAND.props, bodyColumns: 50 } })
@@ -240,9 +248,9 @@ test('the settings pane turns a chip off and the choice is saved', async ($, on)
   stubEngine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const p = await pane($, 'usage-settings')
+  await p.press({ key: 'grp-safety' })
   expect((await p.find({ type: 'Button', key: 'set-chip-git' }))?.props.label).toBe('● Git')
   await p.press({ key: 'set-chip-git' })
-  await p.press({ key: 'grp-alerts' })
   await p.select({ key: 'set-budget', value: '20' })
   await p.unmount()
 
@@ -266,6 +274,55 @@ test('a risky command shows a warning chip until the next prompt', async ($, on)
   expect((await ui.find({ type: 'Text', text: /force push/ }))?.text).toBe('⚠ force push')
   await $.prompt.submit({ text: 'next thing' })
   expect(await ui.find({ type: 'Text', text: /force push/ })).toBe(undefined)
+  await ui.unmount()
+})
+
+test('the risk ✕ hides the warning until a new risky action', async ($, on) => {
+  stubEngine(on)
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.tool.call({ tool: 'Bash', command: 'git reset --hard' })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /⚠/ }))?.text).toBe('⚠ git reset --hard')
+  await ui.press({ key: 'risk-dismiss' })
+  expect(await ui.find({ type: 'Button', key: 'risk-dismiss' })).toBe(undefined)
+  expect(await ui.find({ type: 'Text', text: /⚠/ })).toBe(undefined)
+  await $.tool.call({ tool: 'Bash', command: 'rm -rf x' })
+  expect((await ui.find({ type: 'Text', text: /⚠/ }))?.text).toBe('⚠ recursive delete')
+  await ui.unmount()
+})
+
+test('the risk chip comes back for a repeated command', async ($, on) => {
+  stubEngine(on)
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.tool.call({ tool: 'Bash', command: 'git reset --hard' })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'risk-dismiss' })
+  expect(await ui.find({ type: 'Text', text: /⚠/ })).toBe(undefined)
+  await $.tool.call({ tool: 'Bash', command: 'git reset --hard' })
+  expect((await ui.find({ type: 'Text', text: /⚠/ }))?.text).toBe('⚠ git reset --hard')
+  await ui.unmount()
+})
+
+test('bypass permissions stays hidden until the mode changes', async ($, on) => {
+  let mode = 'bypassPermissions'
+  stubEngine(on, { permMode: () => mode })
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  const start = () => $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await start()
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /bypass permissions on/ }))?.text).toBe('⚠ bypass permissions on')
+  await ui.press({ key: 'risk-dismiss' })
+  expect(await ui.find({ type: 'Text', text: /bypass/ })).toBe(undefined)
+  await $.prompt.submit({ text: 'next thing' })
+  expect(await ui.find({ type: 'Text', text: /bypass/ })).toBe(undefined)
+  mode = 'default'
+  await start()
+  expect(await ui.find({ type: 'Text', text: /bypass/ })).toBe(undefined)
+  mode = 'bypassPermissions'
+  await start()
+  expect((await ui.find({ type: 'Text', text: /bypass permissions on/ }))?.text).toBe('⚠ bypass permissions on')
   await ui.unmount()
 })
 
@@ -328,13 +385,14 @@ test('a vague draft gets a tip', async ($, on) => {
 })
 
 test('a pinned skill reaches the system prompt of the next session', async ($, on) => {
-  stubEngine(on)
+  stubEngine(on, { store: { days: {} } })
   on('prompt.compose', () => ({ sections: [{ id: 'intro', text: 'hi', scope: 'shared' }] }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   expect((await $.command.run({ command: 'band', args: 'pin frontend-design' })).text).toMatch(/pinned/)
   const p = await pane($, 'usage-settings')
   await p.press({ key: 'grp-skills' })
   expect((await p.find({ type: 'Button', key: 'unpin-frontend-design' }))?.props.label).toBe('✕')
+  await p.press({ key: 'grp-look' })
   await p.press({ key: 'set-mode-ponytail' })
   await p.unmount()
   const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
@@ -351,6 +409,7 @@ test('settings from an older version and many skills still draw', async ($, on) 
   })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const p = await pane($, 'usage-settings')
+  await p.press({ key: 'grp-safety' })
   expect((await p.find({ type: 'Button', key: 'set-chip-git' }))?.props.label).toBe('○ Git')
   await p.press({ key: 'grp-skills' })
   expect((await p.find({ type: 'Input', key: 'pin-find' }))?.props.label).toBe('Find a skill to pin')
@@ -371,7 +430,7 @@ test('the streak chip shows from the first day when turned on', async ($, on) =>
 test('a mode chip turns its mode off and back on', async ($, on) => {
   const writes: string[] = []
   let flag = 'ponytail=full\n'
-  stubEngine(on, { run: e => {
+  stubEngine(on, { store: { days: {} }, run: e => {
     if (e.argv[0] === 'node' && e.argv[2]?.includes('rmSync')) {
       writes.push(`${e.argv[3]}=${e.argv[4]}`)
       flag = e.argv[4] ? `${e.argv[3]}=${e.argv[4]}\n` : ''
@@ -394,7 +453,6 @@ test('alert percents take any number from 1 to 100, and skills are pinned by sea
   stubEngine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const p = await pane($, 'usage-settings')
-  await p.press({ key: 'grp-alerts' })
   await p.input({ key: 'set-ctx', text: '73' })
   expect((await p.find({ type: 'Input', key: 'set-ctx' }))?.props.value).toBe('73')
   await p.input({ key: 'set-ctx', text: '150' })
@@ -420,6 +478,7 @@ test('the updates chip stays hidden when everything is up to date', async ($, on
   const p = await pane($, 'usage-updates')
   expect((await p.find({ type: 'Text', text: '2.1.353 · up to date' }))?.text).toBe('2.1.353 · up to date')
   expect(await p.find({ type: 'Button', key: 'upd-copy-0' })).toBe(undefined)
+  expect(await p.find({ type: 'Button', key: 'upd-notes' })).toBe(undefined)
   await p.unmount()
 })
 
@@ -443,6 +502,10 @@ test('newer Claude Code and cockpit show as updates, with the command to copy', 
   expect((await p.find({ type: 'Text', text: 'claude update' }))?.text).toBe('claude update')
   await p.press({ key: 'upd-copy-0' })
   expect(copied[0]).toBe('claude update')
+  const notes = 'https://github.com/Kfir56/cockpit/blob/main/CHANGELOG.md'
+  expect((await p.find({ type: 'Text', text: `What's new: ${notes}` }))?.text).toBe(`What's new: ${notes}`)
+  await p.press({ key: 'upd-notes' })
+  expect(copied[1]).toBe(notes)
   await p.unmount()
 })
 
@@ -483,4 +546,524 @@ test('a recent check is reused: the web is not asked again within a few hours', 
   await p.press({ key: 'upd-check' })
   expect(fetched).toContain(NPM)
   await p.unmount()
+})
+
+test('old settings with extraChips still load, and help lists every verb', async ($, on) => {
+  stubEngine(on, { store: { prefs: { off: ['git', 'nope'], extraChips: ['effort'] } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const help = await $.command.run({ command: 'band', args: 'help' })
+  for (const v of ['chips', 'stats', 'settings', 'skills', 'prompts', 'recap', 'changes', 'updates', 'pin', 'reset', 'hide', 'show']) expect(help.text).toContain(`/band ${v}`)
+  expect(help.text).toContain('/band reset all')
+  expect((await $.command.run({ command: 'band', args: 'hide' })).text).toBe('Band hidden. `/band` shows it again.')
+})
+
+test('reset keeps pinned skills unless asked for all', async ($, on) => {
+  stubEngine(on, { store: { prefs: { pinned: ['tdd'], hiddenModes: ['caveman'], off: ['git'] } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'band', args: 'reset' })
+  expect((await $.command.run({ command: 'band', args: 'pin' })).text).toContain('/tdd')
+  expect((await $.command.run({ command: 'band', args: 'chips' })).text).toContain('● git')
+  await $.command.run({ command: 'band', args: 'reset all' })
+  expect((await $.command.run({ command: 'band', args: 'pin' })).text).toContain('No pinned skills')
+})
+
+test('Back to defaults needs a second click', async ($, on) => {
+  stubEngine(on, { store: { prefs: { off: ['git'] } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const p = await pane($, 'usage-settings')
+  await p.press({ key: 'grp-safety' })
+  await p.press({ key: 'set-defaults' })
+  expect((await p.find({ type: 'Button', key: 'set-defaults' }))?.props.label).toBe('Sure? Back to Balanced (pins and hidden modes stay)')
+  expect((await p.find({ type: 'Button', key: 'set-chip-git' }))?.props.label).toBe('○ Git')
+  await p.press({ key: 'set-defaults' })
+  expect((await p.find({ type: 'Button', key: 'set-chip-git' }))?.props.label).toBe('● Git')
+})
+
+test('typing events are computed once per pause, whichever event fires', async ($, on) => {
+  const gets: string[] = []
+  stubEngine(on, { ownClock: true, gets })
+  const clock = mock.clock(on, { now: Date.now() })
+  const text = 'deploy the frontend design to vercel production'
+  on('prompt.edit', () => ({ text, cursor: 0 }))
+  on('prompt.change', (_, e) => ({ text: e.text }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const before = gets.filter(k => k === 'picks').length
+  const edit = () => $.prompt.edit({ origin: { kind: 'person' }, text: '', cursor: 0, start: 0, end: 0, inputText: 'x' })
+  await edit()
+  await $.prompt.change({ text, cursor: 0, origin: { kind: 'history' } })
+  await edit()
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Button', key: 'hint-frontend-design' })).toBe(undefined)
+  expect(gets.filter(k => k === 'picks').length).toBe(before)
+  await clock.advance(400)
+  expect(gets.filter(k => k === 'picks').length).toBe(before + 1)
+  expect((await ui.find({ type: 'Button', key: 'hint-frontend-design' }))?.key).toBe('hint-frontend-design')
+  await ui.unmount()
+})
+
+test('Back to defaults asks again after the pane is closed and reopened', async ($, on) => {
+  stubEngine(on, { store: { prefs: { off: ['git'] } } })
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  let p = await pane($, 'usage-settings')
+  await p.press({ key: 'set-defaults' })
+  expect((await p.find({ type: 'Button', key: 'set-defaults' }))?.props.label).toBe('Sure? Back to Balanced (pins and hidden modes stay)')
+  await p.unmount()
+  await $.command.run({ command: 'band', args: 'settings' })
+  p = await pane($, 'usage-settings')
+  expect((await p.find({ type: 'Button', key: 'set-defaults' }))?.props.label).toBe('Back to defaults')
+  await p.unmount()
+})
+
+test('budget popups fire once at 80% and once at 100% per day', async ($, on) => {
+  const toasts: string[] = []
+  stubEngine(on, { store: { prefs: { budget: 2 } }, toasts })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const measure = (usd: number) => $.session.measure({ ...USAGE, cost: { usd } })
+  await measure(1.7)
+  await measure(2.1)
+  await measure(2.1)
+  expect(toasts.filter(t => t.includes("80% of today's budget"))).toHaveLength(1)
+  expect(toasts.filter(t => t.includes('Daily budget reached'))).toHaveLength(1)
+})
+
+// The test cannot move Date.now or write the activity start back, so a stretch of 46 minutes
+// is not possible here: a 0 minute limit stands in for "the limit has passed", a 45 minute one for "not yet".
+async function breakToasts($, on, breakMinutes: number) {
+  const toasts: string[] = []
+  stubEngine(on, { store: { prefs: { breakReminder: true, breakMinutes } }, toasts, ownClock: true })
+  const clock = mock.clock(on, { now: Date.now() })
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.submit({ text: 'keep going' })
+  await clock.advance(30_000)
+  await clock.advance(30_000)
+  return toasts.filter(x => x.includes('straight'))
+}
+
+// breakMinutes: 0 relies on normalizePrefs not clamping it up.
+test('break reminder shows once after the limit, not before', async ($, on) => {
+  expect(await breakToasts($, on, 0)).toHaveLength(1)
+})
+
+test('break reminder stays quiet while the limit has not passed', async ($, on) => {
+  expect(await breakToasts($, on, 45)).toHaveLength(0)
+})
+
+test('/band stats lists today, week, streak and achievements', async ($, on) => {
+  stubEngine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const text = (await $.command.run({ command: 'band', args: 'stats' })).text
+  for (const part of ['Today:', 'Last 7 days:', 'Streak:', 'Achievements']) expect(text).toContain(part)
+})
+
+test('a brand-new install starts on Balanced', async ($, on) => {
+  stubEngine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: '$1.50' })).toBe(undefined)
+  expect((await ui.find({ type: 'Text', text: 'main' }))?.text).toBe('main')
+})
+
+test('an existing user who never opened Settings keeps the 0.6.0 band', async ($, on) => {
+  stubEngine(on, { store: { days: { '2026-12-18': { usd: 1, mins: 30 } } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: '$1.50' }))?.text).toBe('$1.50')
+  const p = await pane($, 'usage-settings')
+  expect((await p.find({ type: 'Button', key: 'preset-custom' }))?.props.label).toBe('● Custom')
+})
+
+test('stored prefs keep their values and read as Custom', async ($, on) => {
+  stubEngine(on, { store: { prefs: { off: ['git'] } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const p = await pane($, 'usage-settings')
+  await p.press({ key: 'grp-safety' })
+  expect((await p.find({ type: 'Button', key: 'set-chip-git' }))?.props.label).toBe('○ Git')
+  expect((await p.find({ type: 'Button', key: 'preset-custom' }))?.props.label).toBe('● Custom')
+})
+
+test('picking Minimal then flipping a chip shows Custom', async ($, on) => {
+  stubEngine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const p = await pane($, 'usage-settings')
+  expect((await p.find({ type: 'Button', key: 'preset-balanced' }))?.props.label).toBe('● Balanced')
+  await p.press({ key: 'preset-minimal' })
+  expect((await p.find({ type: 'Button', key: 'preset-minimal' }))?.props.label).toBe('● Minimal')
+  await p.press({ key: 'grp-safety' })
+  await p.press({ key: 'set-chip-git' })
+  expect((await p.find({ type: 'Button', key: 'preset-custom' }))?.props.label).toBe('● Custom')
+})
+
+test('changing the band switch keeps the preset, /band off flips it to Custom', async ($, on) => {
+  stubEngine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const p = await pane($, 'usage-settings')
+  await p.press({ key: 'preset-everything' })
+  await p.press({ key: 'set-shown' })
+  expect((await p.find({ type: 'Button', key: 'preset-everything' }))?.props.label).toBe('● Everything')
+  await $.command.run({ command: 'band', args: 'off cost' })
+  expect((await p.find({ type: 'Button', key: 'preset-custom' }))?.props.label).toBe('● Custom')
+})
+
+test('the default is Balanced and the 0.6.0 defaults stay frozen', async () => {
+  expect(DEFAULT_PREFS).toEqual(applyPreset(DEFAULT_PREFS, 'balanced'))
+  expect(PRESETS.balanced.off).toEqual(['time', 'counts', 'streak', 'cost', 'modes'])
+  expect(V060_DEFAULTS.off).toEqual(['streak', 'counts'])
+  expect(V060_DEFAULTS.preset).toBe('custom')
+})
+
+test('a new user stays on Balanced in the next session; an existing one stays on 0.6.0', async ($, on) => {
+  const sets: unknown[] = []
+  stubEngine(on, { sets })
+  for (let i = 0; i < 2; i++) {
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  }
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: '$1.50' })).toBe(undefined)
+  expect(sets.length).toBe(1)
+  expect((sets[0] as { preset: string }).preset).toBe('balanced')
+})
+
+test('an existing user without prefs is saved once as 0.6.0 and keeps that band', async ($, on) => {
+  const sets: unknown[] = []
+  stubEngine(on, { sets, store: { days: {} } })
+  for (let i = 0; i < 2; i++) await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: '$1.50' }))?.text).toBe('$1.50')
+  expect(sets.length).toBe(1)
+  expect((sets[0] as { preset: string }).preset).toBe('custom')
+})
+
+const NOWELCOME = { welcomed: undefined }
+
+test('the welcome card shows once, and a preset click stores it', async ($, on) => {
+  const sets: unknown[] = []
+  stubEngine(on, { sets, store: NOWELCOME })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  let ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: '👋 Cockpit is on.', match: 'prefix' })).toBeDefined()
+  expect((await ui.find({ type: 'Button', key: 'welcome-balanced' }))?.props.label).toBe('● Balanced')
+  expect(await ui.find({ type: 'Button', key: 'welcome-custom' })).toBe(undefined)
+  expect((await ui.find({ type: 'Text', text: '$1.50' }))).toBe(undefined)
+  await ui.press({ key: 'welcome-everything' })
+  expect(await ui.find({ type: 'Button', key: 'welcome-ok' })).toBe(undefined)
+  expect((await ui.find({ type: 'Text', text: '$1.50' }))?.text).toBe('$1.50')
+  expect((sets.at(-1) as { preset: string }).preset).toBe('everything')
+  await ui.unmount()
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Button', key: 'welcome-ok' })).toBe(undefined)
+  expect((await ui.find({ type: 'Text', text: '$1.50' }))?.text).toBe('$1.50')
+})
+
+test('Got it hides the welcome card for good, and /band welcome brings it back', async ($, on) => {
+  stubEngine(on, { store: NOWELCOME })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  let ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Button', key: 'welcome-ok' }))?.props.label).toBe('Got it ✕')
+  await ui.press({ key: 'welcome-ok' })
+  expect(await ui.find({ type: 'Button', key: 'welcome-ok' })).toBe(undefined)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(await ui.find({ type: 'Button', key: 'welcome-ok' })).toBe(undefined)
+  await $.command.run({ command: 'band', args: 'welcome' })
+  expect((await ui.find({ type: 'Button', key: 'welcome-ok' }))?.props.label).toBe('Got it ✕')
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(await ui.find({ type: 'Button', key: 'welcome-ok' })).toBe(undefined)
+})
+
+test('an existing user sees Custom marked on the welcome card', async ($, on) => {
+  stubEngine(on, { store: { ...NOWELCOME, days: { '2026-12-18': { usd: 1, mins: 30 } } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Button', key: 'welcome-custom' }))?.props.label).toBe('● Custom')
+  await ui.press({ key: 'welcome-custom' })
+  expect((await ui.find({ type: 'Button', key: 'welcome-custom' }))?.props.label).toBe('● Custom')
+  expect((await ui.find({ type: 'Button', key: 'welcome-minimal' }))?.props.label).toBe('○ Minimal')
+  expect((await ui.find({ type: 'Text', text: '$1.50' }))?.text).toBe('$1.50')
+})
+
+test('the welcome card fits a 50-column band', async ($, on) => {
+  stubEngine(on, { store: NOWELCOME })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop', props: { ...BAND.props, bodyColumns: 50 } })
+  expect((await ui.find({ type: 'Text', text: 'Context' }))?.text).toBe('Context')
+  expect(await ui.find({ type: 'Button', key: 'welcome-ok' })).toBeDefined()
+})
+
+test('the welcome card drops its extra buttons on a narrow band and uses the long caption only when it fits', async ($, on) => {
+  stubEngine(on, { store: NOWELCOME })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const at = async (cols: number) => $.ui.mount({ ...BAND, surface: 'desktop', props: { ...BAND.props, bodyColumns: cols } })
+  const narrow = await at(50)
+  expect(await narrow.find({ type: 'Button', key: 'welcome-ok' })).toBeDefined()
+  expect(await narrow.find({ type: 'Button', key: 'welcome-balanced' })).toBeDefined()
+  expect(await narrow.find({ type: 'Button', key: 'welcome-details' })).toBe(undefined)
+  expect(await narrow.find({ type: 'Button', key: 'welcome-settings' })).toBe(undefined)
+  expect((await narrow.find({ type: 'Text', text: 'Context' }))?.text).toBe('Context')
+  const mid = await at(100)
+  expect(await mid.find({ type: 'Text', text: 'tips while you type', match: 'contains' })).toBe(undefined)
+  expect(await mid.find({ type: 'Button', key: 'welcome-details' })).toBeDefined()
+  const wide = await at(130)
+  expect(await wide.find({ type: 'Text', text: 'tips while you type', match: 'contains' })).toBeDefined()
+})
+
+test('every chip has help and sits in one group', async ($, on) => {
+  for (const c of CHIPS) {
+    expect(CHIP_HELP[c].length).toBeGreaterThan(10)
+    expect(SETTINGS_GROUPS.filter(g => g.chips.includes(c)).length).toBe(1)
+  }
+  expect(SETTINGS_GROUPS.flatMap(g => g.chips).length).toBe(CHIPS.length)
+  stubEngine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const p = await pane($, 'usage-settings')
+  // Room left is open by default; the others open on click.
+  expect(await p.find({ type: 'Text', text: CHIP_HELP.cache })).toBeDefined()
+  expect(await p.find({ type: 'Text', text: CHIP_HELP.risk })).toBe(undefined)
+  await p.press({ key: 'grp-safety' })
+  expect(await p.find({ type: 'Text', text: CHIP_HELP.risk })).toBeDefined()
+  await p.unmount()
+})
+
+test('an existing user at 50 columns gets a one-line welcome row', async ($, on) => {
+  stubEngine(on, { store: { ...NOWELCOME, days: { '2026-12-18': { usd: 1, mins: 30 } } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop', props: { ...BAND.props, bodyColumns: 50 } })
+  expect(await ui.find({ type: 'Button', key: 'welcome-ok' })).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: 'welcome-balanced' })).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: 'welcome-custom' })).toBe(undefined)
+  expect(await ui.find({ type: 'Button', key: 'welcome-details' })).toBe(undefined)
+  expect((await ui.find({ type: 'Text', text: 'Context' }))?.text).toBe('Context')
+})
+
+test('/band welcome tells you to show the band when it is hidden; reset replies say Balanced', async ($, on) => {
+  stubEngine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect((await $.command.run({ command: 'band', args: 'welcome' })).text).toBe('Welcome card shown.')
+  await $.command.run({ command: 'band', args: 'hide' })
+  expect((await $.command.run({ command: 'band', args: 'welcome' })).text).toMatch(/\/band show/)
+  expect((await $.command.run({ command: 'band', args: 'reset' })).text).toMatch(/Balanced/)
+  expect((await $.command.run({ command: 'band', args: 'reset all' })).text).toMatch(/Balanced/)
+  expect((await $.command.run({ command: 'band', args: 'help' })).text).toMatch(/\/band reset +settings back to Balanced/)
+})
+
+test('the risk help does not promise every warning clears on the next prompt', async () => {
+  expect(CHIP_HELP.risk).toMatch(/bypass permissions/)
+})
+
+test('/band off context hides the context meter and Compact but keeps 5h', async ($, on) => {
+  stubEngine(on)
+  USAGE.context.percent = 90
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  let ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Button', key: 'compact' }))?.props.label).toBe('Compact')
+  await ui.unmount()
+
+  await $.command.run({ command: 'band', args: 'off context' })
+  ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: 'Context' })).toBe(undefined)
+  expect(await ui.find({ type: 'Button', key: 'compact' })).toBe(undefined)
+  expect((await ui.find({ type: 'Text', text: '5h' }))?.text).toBe('5h')
+  USAGE.context.percent = 31
+  await ui.unmount()
+})
+
+test('an existing user whose stored chips predate Context still sees it', async ($, on) => {
+  stubEngine(on, { store: { prefs: { off: ['streak', 'counts'] } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: 'Context' }))?.text).toBe('Context')
+  await ui.unmount()
+})
+
+test('every preset and the 0.6.0 defaults show Context', () => {
+  for (const p of Object.values(PRESETS)) expect(p.off).not.toContain('context')
+  expect(V060_DEFAULTS.off).not.toContain('context')
+  expect(DEFAULT_PREFS.off).not.toContain('context')
+  expect(CHIPS[0]).toBe('context')
+  expect(SETTINGS_GROUPS[0].chips[0]).toBe('context')
+})
+
+test('the safety chips sit before model and cost', async ($, on) => {
+  stubEngine(on, { store: { prefs: { off: [] } } })
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', () => ({ text: '' }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.turn.start({ text: 'go', turnId: 't1' })
+  await $.tool.call({ tool: 'Edit', file_path: '/repo/src/app.ts', old_string: 'a', new_string: 'b' })
+  await $.tool.call({ tool: 'Bash', command: 'git push --force origin main' })
+  await $.turn.complete({ turnId: 't1', durationMs: 5000, reason: 'answer', answer: 'done', isAborted: false })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const right = await ui.find({ type: 'Box', key: 'right' })
+  // A Text drops its key when drawn, so the risk chip is told apart by its words.
+  const keys = right.children.map(c => c.props?.key ?? (c.children?.[0] === '⚠ force push' ? 'risk' : c.children?.[0] === '$1.50' ? 'cost' : undefined))
+  expect(keys.slice(0, 2)).toEqual(['risk', 'changes'])
+  expect(keys.indexOf('model')).toBeGreaterThan(keys.indexOf('changes'))
+  expect(keys.indexOf('cost')).toBeGreaterThan(keys.indexOf('model'))
+  const left = await ui.find({ type: 'Box', key: 'left' })
+  expect(left.children.map(c => c.props?.key ?? c.key).slice(0, 2)).toEqual(['ctx', 'five_hour'])
+  await ui.unmount()
+})
+
+test('every limit meter, spend included, sits on the room side', async ($, on) => {
+  stubEngine(on)
+  USAGE.rateLimits.push({ kind: 'spend_limit', percentUsed: 20 })
+  try {
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    const left = await ui.find({ type: 'Box', key: 'left' })
+    expect(left.children.map(c => c.props?.key ?? c.key)).toContain('spend_limit')
+    await ui.unmount()
+  } finally {
+    USAGE.rateLimits.pop()
+  }
+})
+
+test('the card shows headed groups and the footer opens Changes and Updates', async ($, on) => {
+  stubEngine(on)
+  const opened: string[] = []
+  on('ui.open', (_, e) => (opened.push(e.id), { value: { isPlaced: true } }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'toggle' })
+  for (const h of ['Room left', 'This session', 'Your prompts'])
+    expect((await ui.find({ type: 'Text', text: h }))?.text).toBe(h)
+  await ui.press({ key: 'card-changes' })
+  expect(opened.at(-1)).toBe('usage-changes')
+  await ui.press({ key: 'card-updates' })
+  expect(opened.at(-1)).toBe('usage-updates')
+  await ui.unmount()
+})
+
+test('the card never says none while bypass permissions is on', async ($, on) => {
+  stubEngine(on, { permMode: () => 'bypassPermissions' })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'toggle' })
+  expect((await ui.find({ type: 'Text', text: /⚠ none/ }))).toBe(undefined)
+  expect(await ui.find({ type: 'Text', text: /bypass permissions on/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a hidden bypass warning comes back when the mode changes and returns within one session', async ($, on) => {
+  let mode = 'bypassPermissions'
+  stubEngine(on, { permMode: () => mode })
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', () => ({ text: '' }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'risk-dismiss' })
+  expect(await ui.find({ type: 'Text', text: /⚠/ })).toBe(undefined)
+  const turn = async (id: string) => {
+    await $.turn.start({ text: 'go', turnId: id })
+    await $.turn.complete({ turnId: id, durationMs: 5000, reason: 'answer', answer: 'done', isAborted: false })
+  }
+  mode = 'default'
+  await turn('t1')
+  mode = 'bypassPermissions'
+  await turn('t2')
+  expect((await ui.find({ type: 'Text', text: /bypass permissions on/ }))?.text).toBe('⚠ bypass permissions on')
+  await ui.unmount()
+})
+
+test('every theme keeps red for danger', async () => {
+  for (const t of THEME_NAMES) for (const s of ['desktop', 'terminal']) expect(color(t, 'bad', s)).toBe('error')
+  expect(THEME_NAMES).toEqual(['default', 'calm', 'mono', 'contrast'])
+  // Named keys only, no hex.
+  for (const t of THEME_NAMES) for (const v of Object.values(THEMES[t])) expect(v === undefined || /^[A-Za-z]+$/.test(v)).toBe(true)
+})
+
+test('the Mono theme draws a 90% limit in red and a 40% one plain', async ($, on) => {
+  stubEngine(on, { store: { prefs: { theme: 'mono' } } })
+  USAGE.rateLimits[0].percentUsed = 90
+  try {
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect((await ui.find({ type: 'Text', text: '90%' }))?.props.color).toBe('error')
+    expect((await ui.find({ type: 'Text', text: '31%' }))?.props.color).toBe(undefined)
+    await ui.unmount()
+  } finally {
+    USAGE.rateLimits[0].percentUsed = 40
+  }
+})
+
+test('picking a theme in Settings saves it', async ($, on) => {
+  const sets: unknown[] = []
+  stubEngine(on, { store: { days: {} }, sets })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  let p = await pane($, 'usage-settings')
+  await p.press({ key: 'grp-look' })
+  expect((await p.find({ type: 'Button', key: 'theme-calm' }))?.props.label).toBe('○ Calm')
+  expect((await p.find({ type: 'Button', key: 'theme-default' }))?.props.label).toBe('● Default')
+  await p.press({ key: 'theme-calm' })
+  expect(sets.at(-1)?.theme).toBe('calm')
+  await p.unmount()
+  p = await pane($, 'usage-settings')
+  expect((await p.find({ type: 'Button', key: 'theme-calm' }))?.props.label).toBe('● Calm')
+  // preview strip: three meters in the chosen theme
+  expect((await p.find({ type: 'Text', text: '30%' }))?.text).toBe('30%')
+  expect((await p.find({ type: 'Text', text: '70%' }))?.props.color).toBe(THEMES.calm.warn)
+  expect((await p.find({ type: 'Text', text: '90%' }))?.props.color).toBe('error')
+  await p.unmount()
+})
+
+test('presets and a bad stored theme never change the theme', async ($, on) => {
+  stubEngine(on, { store: { prefs: { theme: 'nonsense', preset: 'custom' } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const p = await pane($, 'usage-settings')
+  await p.press({ key: 'grp-look' })
+  expect((await p.find({ type: 'Button', key: 'theme-default' }))?.props.label).toBe('● Default')
+  expect(applyPreset({ ...DEFAULT_PREFS, theme: 'mono' }, 'everything').theme).toBe('mono')
+  expect(V060_DEFAULTS.theme).toBe('default')
+  expect(DEFAULT_PREFS.theme).toBe('default')
+  expect(normalizePrefs({ theme: 'nonsense' } as never).theme).toBe('default')
+  const { theme: _t, ...old } = DEFAULT_PREFS
+  expect(normalizePrefs(old as never).theme).toBe('default')
+  await p.unmount()
+})
+
+test('a reload without a new session keeps saved settings when a pin is saved', async ($, on) => {
+  const sets: unknown[] = []
+  stubEngine(on, { sets, store: { prefs: { ...DEFAULT_PREFS, preset: 'custom', isHidden: true, off: ['git'] } } })
+  // No session.start: the prefs atom is absent, as after a hot reload with a new shape tag.
+  expect((await $.command.run({ command: 'band', args: 'pin frontend-design' })).text).toMatch(/pinned/)
+  const saved = sets.at(-1) as { isHidden: boolean; off: string[]; pinned: string[] }
+  expect(saved.isHidden).toBe(true)
+  expect(saved.off).toEqual(['git'])
+  expect(saved.pinned).toContain('frontend-design')
+})
+
+test('the default theme draws exactly the colours 0.8.0 drew', async ($, on) => {
+  stubEngine(on, { latest: { claude: '2.1.360' } })
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  const saved = USAGE.rateLimits
+  USAGE.rateLimits = [
+    { kind: 'five_hour', percentUsed: 30 },
+    { kind: 'seven_day', percentUsed: 70 },
+    { kind: 'spend_limit', percentUsed: 90 },
+  ]
+  try {
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    for (const surface of ['desktop', 'terminal'] as const) {
+      const track = surface === 'terminal' ? 'userMessageBackground' : 'promptBorder'
+      const ui = await $.ui.mount({ ...BAND, surface })
+      expect((await ui.find({ type: 'Text', text: '30%' }))?.props.color).toBe(undefined)
+      expect((await ui.find({ type: 'Text', text: '70%' }))?.props.color).toBe('warning')
+      expect((await ui.find({ type: 'Text', text: '90%' }))?.props.color).toBe('error')
+      const fills = (await ui.findAll({ type: 'Box' })).map(b => b.props?.backgroundColor).filter(Boolean)
+      expect(fills.filter(c => c === track)).toHaveLength(4)
+      expect(fills.filter(c => c !== track).sort()).toEqual(['error', 'success', 'success', 'warning'])
+      await ui.unmount()
+    }
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await $.turn.start({ text: 'go', turnId: 't1' })
+    expect((await ui.find({ type: 'Text', text: '⬆ 1 update' }))?.props.color).toBe('suggestion')
+    expect((await ui.find({ type: 'Text', text: /^0:0\d$/ }))?.props.color).toBe('claude')
+    await ui.unmount()
+  } finally {
+    USAGE.rateLimits = saved
+  }
 })

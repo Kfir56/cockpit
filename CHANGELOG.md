@@ -1,0 +1,60 @@
+# Changelog
+
+All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## 0.9.0
+
+### Added
+- Four colour themes: Default, Calm, Mono and Contrast. Pick one in Settings under Look, with a small preview of each. Red always means danger, in every theme.
+
+### Changed
+- Back to defaults and `/band reset` also reset the theme to Default.
+
+## 0.8.0
+
+### Added
+- A ✕ next to the risk warning hides it until Claude does something new and risky (for "bypass permissions on", until the mode changes).
+- The Context chip can be turned off in Settings.
+- The details card is grouped under Room left, This session, Your prompts, Today and Your setup, with Changes and Updates buttons in its footer.
+
+### Changed
+- The band is ordered room, then safety, then the rest. If you used cockpit before, you will see Cache move to the left next to the meters, and Risk move to the right side next to Changes.
+
+## 0.7.0
+
+### Added
+- Presets: Minimal, Balanced and Everything set the chips, the second row, the details card and the typing helpers in one click. Pick one at the top of Settings.
+- A welcome card the first time you run cockpit, with the three presets. "Got it" closes it for good. `/band welcome` shows it again.
+- Every chip now has a one-sentence explanation in Settings, and in the README.
+
+### Changed
+- Settings are grouped by the question they answer: Room left, Safety, While you type, Look, Details card, Skills in every session and Fun.
+- New installs start on Balanced, a calmer band. If you used cockpit before, your band stays as it was and shows Custom.
+- Back to defaults and `/band reset` now return to Balanced (pinned skills and hidden modes still stay).
+- On a narrow band the welcome card keeps its buttons to one line.
+
+## 0.6.1
+
+### Fixed
+- Popups with a key (budget alerts, break reminders, limit and context alerts, new records and achievements, and the confirmations after switching a model or mode, pinning a skill or setting a percent) were silently refused by Claude Code. They now show as one line on the bar by the prompt.
+- Back to defaults (Settings) now asks first, with a second click. The armed button resets when Settings reopens. It now also keeps your pinned skills and hidden modes (it used to clear the pins).
+- `/band reset` keeps your pinned skills and hidden modes. `/band reset all` clears everything.
+
+### Changed
+- Removed the unused `extraChips` setting. Old saved settings still load.
+- `/band hide` and the other messages now say "Band".
+- Typing suggestions are worked out once per pause.
+
+### Added
+- Tests for budget popups, the break reminder and `/band stats`.
+- The Updates pane links to this changelog when a cockpit update is waiting.
+- CI checks and README sections for uninstalling and for a band that does not show.
+
+## 0.6.0
+- Updates chip and pane: newer Claude Code and cockpit versions, with the command to update.
+
+## 0.5.0
+- `/cockpit:recap`: the session recap as plain text, also in cloud sessions and claude.ai project threads.
+
+## 0.1.0 – 0.4.0
+- First releases: the band above the prompt with usage meters, skill suggestions while you type, what changed, risk warnings, saved prompts and the session recap. These versions were not published one by one, so they are listed together.

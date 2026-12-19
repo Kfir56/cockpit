@@ -3,7 +3,19 @@
 A slim band above the Claude Code prompt that keeps the things you would otherwise
 go looking for in one row, and helps you write a better prompt before you send it.
 
+<!-- screenshots of the band and the details card go here -->
+
 Works in the Claude desktop app, the terminal and VS Code. Needs Claude Code 2.1.352 or later.
+
+## What it solves
+
+The band answers three questions without you going to look:
+
+- **Will I run out?** Context, your 5-hour and weekly limits, the cache and the cost.
+- **What did Claude just do, and is it safe?** Files changed, risky commands, git and the timer.
+- **Is my prompt good?** Skill suggestions, tips for vague prompts, the right model, and a warning before a big job.
+
+The details card (click ▸) groups the same things under the same questions.
 
 ## What it shows
 
@@ -11,12 +23,12 @@ Works in the Claude desktop app, the terminal and VS Code. Needs Claude Code 2.1
 with nothing to say stays hidden.
 
 - **Context**: how full the conversation memory is, with a Compact button from 80%.
-- **5h and Week**: your usage limits, with a warning when the 5h limit will run out at your current pace.
+- **Limits (5h and week)**: your usage limits, with a warning when the 5h limit will run out at your current pace.
 - **Model · thinking level**: click it to switch model (Haiku, Sonnet, Opus) and thinking level (low to max) for the session.
 - **Modes**: plugins with an on/off mode, like caveman or ponytail. `● caveman` is on, `○ ponytail` is off. Click a mode to turn it on or off.
 - **⏳ Timer**: how long Claude has been working on this prompt, or `last 1:12` for the previous one.
 - **✎ Changes**: after Claude edits files, `✎ 3 files +120 −30`. Click to see them and ask for a review or tests.
-- **⚠ Risk**: a red warning when Claude force-pushes, runs `git reset --hard`, deletes recursively, deploys, publishes to npm, drops data or edits `.env`. It clears on your next prompt.
+- **⚠ Risk**: a red warning when Claude force-pushes, runs `git reset --hard`, deletes recursively, deploys, publishes to npm, drops data or edits `.env`. Most warnings clear on your next prompt; `bypass permissions on` stays while that mode is on. The ✕ hides a warning until Claude does something new and risky (for bypass, until the mode changes).
 - **⬆ Updates**: `⬆ 2 updates` when a newer Claude Code or cockpit is out. Hidden when everything is up to date, red when Claude Code is older than the band needs. Click it to see each version and the command that updates it. It checks when a session starts and then at most every 4 hours.
 - **⎇ Git**: branch and uncommitted lines, when the session's folder is a git repository.
 - **⚡ Cache**: `cache 4m` means replies for the next 4 minutes are cheaper and faster. Orange when it is about to cool.
@@ -42,32 +54,86 @@ with nothing to say stays hidden.
 | Last turn changed | `/band changes` | The files the last turn edited, with line counts. |
 | Updates | `/band updates` | Your Claude Code and cockpit versions, the newest of each, and the command to update (with a Copy button). |
 
+## Presets
+
+Pick a starting look with one click, in Settings or on the welcome card the first time you run cockpit. You can change anything afterwards; the preset then reads Custom.
+
+| Preset | Chips shown | While you type |
+| --- | --- | --- |
+| Minimal | Context, Limits (5h and week), Risk, Updates | Off |
+| Balanced (new installs) | Minimal plus Model, Changes, Timer, Cache and Git | Suggestions, tips and model fit on |
+| Everything | Every chip, with a second row | Everything on |
+
+New installs start on Balanced. If you used cockpit before, your band stays exactly as it was and shows Custom. Presets only touch the chips, the second row, the details card sections and the typing helpers. Alerts, budget, risk list, short labels, meters, theme and pins stay as you set them.
+
+## Themes
+
+Settings, Look, Colours. Four choices; red always means danger in all of them.
+
+| Theme | For |
+| --- | --- |
+| Default | Green, orange and red, as before. |
+| Calm | Quieter cool colours for the fine states, if the bright ones tire you. |
+| Mono | No green or orange: only danger is red. Line counts keep their diff colours. |
+| Contrast | The strong colours in bold, easier to read at a glance. |
+
+A small preview in Settings shows each theme's meter at 30%, 70% and 90%. Themes use your Claude Code colours, so they follow light and dark mode. Presets never change your theme.
+
+In Mono a 70% value looks the same as 30% (no orange warning); the red at danger still shows.
+
+## Every chip, in one sentence
+
+| Chip | What it tells you |
+| --- | --- |
+| Context | How full the conversation is. Green is fine, orange from 60%, red from 85%. From 80% a Compact button appears: it shrinks the conversation to make room. |
+| Limits (5h and week) | How much of your 5-hour and weekly usage is spent. Orange from 60%, red from 85%, with a warning if the 5-hour limit will run out at your pace. |
+| Cache | Replies are cheaper and faster while it's warm. Orange means it's about to cool. |
+| Cost | What this session has cost so far, in dollars. |
+| Risk | A red warning when Claude does something hard to undo, like a force push or a recursive delete. Most warnings clear on your next prompt; "bypass permissions on" stays while that mode is on. The ✕ hides a warning until a new risky action (for bypass, until the mode changes). |
+| Changes | The files Claude edited in its last turn, and how many lines. Click it to see them. |
+| Git | The branch you are on and how many lines are uncommitted. Hidden outside a git folder. |
+| Timer | How long Claude has worked on this prompt, or how long the last one took. |
+| Updates | Shows when a newer Claude Code or cockpit is out. Red means Claude Code is too old for the band. |
+| Model | The model and thinking level this session uses. Click it to switch. |
+| Modes | Modes that plugins add (like caveman). A filled dot is on. Click one to switch it. |
+| Time | How long this session has been open. |
+| Counts | Prompts sent, tools Claude ran and files it touched in this session. |
+| Streak | How many days in a row you have used Claude. |
+
+On the band, room-left chips (Context, limits, cache) sit on the left, then safety chips (risk, changes, git, timer), then the rest. Every chip, Context included, can be turned off with `/band off <chip>`. The details card (the ▸ button) shows the rest in full.
+
 ## Settings
 
-`/band settings`, or ⚙ Settings in the details card. Changes save as you click and
-stay between sessions.
+`/band settings`, or ⚙ Settings in the details card. Changes save as you click and stay between sessions. At the top: the preset row and the Show the band switch. Each group names the question it answers, shows its chips and says in one line what each chip means.
 
-- **The row**: each chip on or off, which modes to show, a second row or `+N more`, short labels, meter bars.
-- **While you type**: suggestions, vague-prompt tips, model and thinking suggestions, and how many to show.
-- **Alerts and budget**: context and limit popups at any percent you type (1 to 100), a daily budget, a break reminder, record popups.
-- **Risk warnings**: which risky actions to watch.
+- **Room left**: Context, limits, cache and cost chips (on the band, Cost sits with the other chips on the right), popups at any percent you type (1 to 100), and a daily budget.
+- **Safety**: risk, changes, git, timer and updates chips, and which risky actions to watch.
+- **While you type**: the model chip, suggestions, vague-prompt tips, model and thinking suggestions, and how many to show.
+- **Look**: the modes chip and which modes to show, a second row or `+N more`, short labels, meter bars, and the colour theme.
 - **Details card**: which sections to show.
 - **Skills in every session**: the skills your CLAUDE.md or a plugin hook already loads, plus skills you pin. Type to find a skill and pin it; Claude loads pinned skills at the start of each new session.
+- **Fun**: streak, time and counts chips, a break reminder and record popups.
+
+Back to defaults and `/band reset` return to Balanced and reset the theme to Default too. Pinned skills and hidden modes stay.
 
 ## Commands
 
 ```
-/band            show or hide the band
-/band settings   every option
-/band skills     browse and pin skills
-/band prompts    saved prompts
-/band recap      what this session did, and what is left
-/band changes    what the last turn changed
-/band updates    versions, and how to update
-/band stats      today, week, streak, records, achievements
-/band off <chip> · /band on <chip>
-/band pin <skill> · /band unpin <skill>
-/band reset      settings back to defaults
+/band          show or hide the band
+/band hide · /band show   hide or show the band
+/band stats    today, week, streak, records, achievements
+/band skills   browse every skill, click one to use it
+/band chips    which chips are on
+/band off <chip> · /band on <chip>   (chip names are listed by /band help)
+/band prompts  saved prompts: use, add, delete
+/band changes  what the last turn changed
+/band updates  Claude Code and cockpit versions, and how to update
+/band recap    what this session did, and what is left
+/band settings every option, in a pane
+/band welcome  show the welcome card again
+/band pin <skill> · /band unpin <skill>   load a skill in every session
+/band reset    settings back to Balanced (pinned skills and hidden modes stay)
+/band reset all   settings, pinned skills and hidden modes back to Balanced
 ```
 
 ### Outside the band
@@ -101,6 +167,23 @@ folder only.
 
 In the desktop app, where `/plugin` does not run: click + next to the prompt box, then
 Plugins, Add marketplace with `Kfir56/cockpit`, then Add plugin.
+
+## Band not showing?
+
+- Check Claude Code is 2.1.352 or later. Run `claude update`, then restart.
+- Run `/band show`: the band may be hidden.
+- Check cockpit is installed with user scope (`claude plugin install cockpit --marketplace Kfir56/cockpit --scope user`). A project or local install only works in one folder.
+- Restart Claude Code after installing.
+
+## Uninstall
+
+```
+claude plugin uninstall cockpit
+```
+
+In the desktop app: Plugins, then Remove next to cockpit.
+
+Add `--keep-data` to keep the plugin's saved data (your totals and settings), and `--scope project` or `--scope local` if you installed it for one folder only.
 
 ## Privacy
 

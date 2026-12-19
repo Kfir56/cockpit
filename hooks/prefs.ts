@@ -3,9 +3,10 @@
 
 import type { CardSection, Chip, Prefs } from '../types'
 
-export const CHIPS: Chip[] = ['limits', 'model', 'git', 'turn', 'time', 'counts', 'cache', 'streak', 'cost', 'modes', 'changes', 'risk', 'updates']
+export const CHIPS: Chip[] = ['context', 'limits', 'model', 'git', 'turn', 'time', 'counts', 'cache', 'streak', 'cost', 'modes', 'changes', 'risk', 'updates']
 
 export const CHIP_SHORT: Record<Chip, string> = {
+  context: 'Context',
   limits: 'Limits',
   model: 'Model',
   git: 'Git',
@@ -20,6 +21,41 @@ export const CHIP_SHORT: Record<Chip, string> = {
   risk: 'Risk',
   updates: 'Updates',
 }
+
+/** One plain sentence per chip, shown under its Settings group and in the README. */
+export const CHIP_HELP: Record<Chip, string> = {
+  context: 'Context: how full the conversation is. Green is fine, orange from 60%, red from 85%. From 80% a Compact button appears: it shrinks the conversation to make room.',
+  limits: 'Limits: how much of your 5-hour and weekly usage is spent. Orange from 60%, red from 85%, with a warning if the 5-hour limit will run out at your pace.',
+  model: 'Model: the model and thinking level this session uses. Click it to switch.',
+  git: 'Git: the branch you are on and how many lines are uncommitted. Hidden outside a git folder.',
+  turn: 'Timer: how long Claude has worked on this prompt, or how long the last one took.',
+  time: 'Time: how long this session has been open.',
+  counts: 'Counts: prompts sent, tools Claude ran and files it touched in this session.',
+  cache: "Cache: replies are cheaper and faster while it's warm. Orange means it's about to cool.",
+  streak: 'Streak: how many days in a row you have used Claude.',
+  cost: 'Cost: what this session has cost so far, in dollars.',
+  modes: 'Modes: modes that plugins add (like caveman). A filled dot is on. Click one to switch it.',
+  changes: 'Changes: the files Claude edited in its last turn, and how many lines. Click it to see them.',
+  risk: 'Risk: a red warning when Claude does something hard to undo, like a force push or a recursive delete. Most warnings clear on your next prompt; "bypass permissions on" stays while that mode is on. The ✕ hides a warning until a new risky action (for bypass, until the mode changes).',
+  updates: 'Updates: shows when a newer Claude Code or cockpit is out. Red means Claude Code is too old for the band.',
+}
+
+export type SettingsGroup = {
+  id: 'room' | 'safety' | 'type' | 'look' | 'card' | 'skills' | 'fun'
+  title: string
+  chips: Chip[]
+}
+
+/** Settings groups, in order. Every chip sits in exactly one. */
+export const SETTINGS_GROUPS: SettingsGroup[] = [
+  { id: 'room', title: 'Room left', chips: ['context', 'limits', 'cache', 'cost'] },
+  { id: 'safety', title: 'Safety', chips: ['risk', 'changes', 'git', 'turn', 'updates'] },
+  { id: 'type', title: 'While you type', chips: ['model'] },
+  { id: 'look', title: 'Look', chips: ['modes'] },
+  { id: 'card', title: 'Details card', chips: [] },
+  { id: 'skills', title: 'Skills in every session', chips: [] },
+  { id: 'fun', title: 'Fun', chips: ['streak', 'time', 'counts'] },
+]
 
 export const CARD_SECTIONS: CardSection[] = ['context', 'limits', 'cache', 'session', 'today', 'streak', 'connected']
 
@@ -48,7 +84,8 @@ export const RISK_LABELS = [
 
 export const DEFAULT_PREFS: Prefs = {
   isHidden: false,
-  off: ['streak', 'counts'],
+  // Balanced preset (see presets.ts, a test keeps the two in step).
+  off: ['time', 'counts', 'streak', 'cost', 'modes'],
   alerts: true,
   ctxAlert: 85,
   limitAlert: 90,
@@ -67,8 +104,14 @@ export const DEFAULT_PREFS: Prefs = {
   hiddenModes: [],
   pinned: [],
   rows: 2,
-  extraChips: [],
   modelHint: true,
+  preset: 'balanced',
+  theme: 'default',
+}
+
+/** Settings back to defaults. Pinned skills and hidden modes stay unless `all`. */
+export function resetPrefs(p: Prefs, all: boolean): Prefs {
+  return all ? DEFAULT_PREFS : { ...DEFAULT_PREFS, pinned: p.pinned, hiddenModes: p.hiddenModes }
 }
 
 const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback)
@@ -76,9 +119,8 @@ const bool = (v: unknown, fallback: boolean) => (typeof v === 'boolean' ? v : fa
 const strings = (v: unknown, fallback: string[]) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : fallback)
 
 /** Reads any stored prefs, from any earlier version, into the current shape. */
-export function normalizePrefs(raw: unknown): Prefs {
+export function normalizePrefs(raw: unknown, d: Prefs = DEFAULT_PREFS): Prefs {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
-  const d = DEFAULT_PREFS
   return {
     isHidden: bool(r.isHidden, d.isHidden),
     off: Array.isArray(r.off) ? (r.off.filter(c => CHIPS.includes(c as Chip)) as Chip[]) : d.off,
@@ -100,7 +142,8 @@ export function normalizePrefs(raw: unknown): Prefs {
     hiddenModes: strings(r.hiddenModes, d.hiddenModes),
     pinned: strings(r.pinned, d.pinned),
     rows: r.rows === 1 ? 1 : 2,
-    extraChips: strings(r.extraChips, d.extraChips),
     modelHint: bool(r.modelHint, d.modelHint),
+    preset: r.preset === 'minimal' || r.preset === 'balanced' || r.preset === 'everything' ? r.preset : 'custom',
+    theme: r.theme === 'calm' || r.theme === 'mono' || r.theme === 'contrast' ? r.theme : 'default',
   }
 }
