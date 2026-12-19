@@ -34,6 +34,9 @@ const turnFiles = atom({ plugin: 'cockpit', key: 'turnFiles' } as const, [])
 const lastTurn = atom({ plugin: 'cockpit', key: 'lastTurn' } as const, [])
 const saved = atom({ plugin: 'cockpit', key: 'saved' } as const, [])
 const risks = atom({ plugin: 'cockpit', key: 'risks' } as const, [])
+const BYPASS_LABEL = 'bypass permissions on'
+// What the risk ✕ hid: warning labels (cleared by the next prompt) and the permission mode it hid "bypass permissions on" for.
+const riskDismissed = atom({ plugin: 'cockpit', key: 'riskDismissed' } as const, { labels: [], mode: undefined })
 const promptLog = atom({ plugin: 'cockpit', key: 'promptLog' } as const, [])
 const todos = atom({ plugin: 'cockpit', key: 'todos' } as const, [])
 const effortNow = atom({ plugin: 'cockpit', key: 'effortNow' } as const, null)
@@ -441,6 +444,15 @@ function guessName(id: string, tools: string[]) {
   return best && n! >= Math.max(2, tools.length * 0.6) ? titleCase(best) : `Connector ${id.slice(0, 4)}`
 }
 
+/** Every standing warning (stored risks plus bypass mode, minus the ones switched off), and which of them the ✕ has not hidden. */
+async function riskState($: EngineInterface, riskOff: string[]) {
+  const ev = await read($, env)
+  const dismissed = await read($, riskDismissed)
+  const all = [...(await read($, risks)), ...(ev?.mode === 'bypassPermissions' ? [BYPASS_LABEL] : [])].filter(r => !riskOff.includes(r))
+  const shown = all.filter(r => (r === BYPASS_LABEL ? dismissed.mode !== ev?.mode : !dismissed.labels.includes(r)))
+  return { all, shown, mode: ev?.mode }
+}
+
 async function refreshEnv($: EngineInterface) {
   const [tools, commands, enabled] = await Promise.all([
     $.tool.list().catch(() => []),
@@ -467,6 +479,7 @@ async function refreshEnv($: EngineInterface) {
     .map(([id]) => id.split('@')[0]!)
     .sort()
 
+  const modeNow = typeof permissions?.defaultMode === 'string' ? permissions.defaultMode : undefined
   await update($, env, () => ({
     connectors,
     plugins,
@@ -475,8 +488,10 @@ async function refreshEnv($: EngineInterface) {
       .map(c => ({ name: c.name, description: c.description, plugin: c.plugin }))
       .sort((a, b) => a.name.localeCompare(b.name)),
     commands: commands.length,
-    mode: typeof permissions?.defaultMode === 'string' ? permissions.defaultMode : undefined,
+    mode: modeNow,
   }))
+  // A hidden "bypass permissions on" comes back once the mode has changed.
+  await update($, riskDismissed, d => (d.mode && d.mode !== modeNow ? { ...d, mode: undefined } : d))
 }
 
 /** Branch and uncommitted line changes of the session's folder; null outside Git. */
@@ -930,6 +945,7 @@ export const register: Register = on => {
     const t = Date.now()
     await update($, hints, () => ({ draft: '', items: [] }))
     await update($, risks, () => [])
+    await update($, riskDismissed, d => ({ ...d, labels: [] }))
     const sent = (e as unknown as { text?: unknown }).text
     if (typeof sent === 'string' && sent.trim()) await update($, promptLog, xs => [...xs, sent.trim()].slice(-40))
     await update($, stats, s => ({ ...s, turns: s.turns + 1 }))
@@ -1015,7 +1031,11 @@ export const register: Register = on => {
     if (file) await update($, turnFiles, xs => (xs.includes(file) ? xs : [...xs, file]))
     const input = e as unknown as Record<string, unknown>
     const risk = riskOf(e.tool, input)
-    if (risk) await update($, risks, xs => (xs.includes(risk) ? xs : [...xs, risk]))
+    if (risk) {
+      await update($, risks, xs => (xs.includes(risk) ? xs : [...xs, risk]))
+      // A new risky action brings its warning back, even one that was hidden before.
+      await update($, riskDismissed, d => ({ ...d, labels: d.labels.filter(l => l !== risk) }))
+    }
     const prevTodos = await read($, todos)
     const list = nextTodos(prevTodos, e.tool, input)
     if (list) await update($, todos, () => list)
@@ -1527,36 +1547,43 @@ export const register: Register = on => {
 
     // One row, never wrapped: each item has a priority and an estimated width in
     // cells; the lowest-priority items drop out first when the row runs short.
-    type Item = { key: string; side: 'left' | 'right'; prio: number; cells: number; node: RenderChildren }
+    // Items also carry a group, by the question they answer: 0 room left, 1 safety, 2 the rest.
+    // They render in group order, then the order they were added. Room sits on the left, the rest on the right.
+    type Item = { key: string; group: 0 | 1 | 2; prio: number; cells: number; node: RenderChildren }
     const items: Item[] = []
-    const add = (side: Item['side'], prio: number, text: string, node: RenderChildren, key: string) =>
-      items.push({ key, side, prio, cells: Math.ceil(text.length * 0.8) + 2, node })
+    const add = (group: Item['group'], prio: number, text: string, node: RenderChildren, key: string) =>
+      items.push({ key, group, prio, cells: Math.ceil(text.length * 0.8) + 2, node })
 
     const short = (full: string) => (pr.compact ? (SHORT[full] ?? full) : full)
-    add('left', 0, `${short('Context')} ▬▬▬▬▬ 100%`, meter('ctx', short('Context'), u.context.percent), 'ctx')
-    if (ctxPct != null && ctxPct >= 80) {
-      add('left', 1, 'Compact', <Button key="compact" plain label="Compact" onPress={() => void $.session.compact()} />, 'compact')
+    if (shows('context')) add(0, 0, `${short('Context')} ▬▬▬▬▬ 100%`, meter('ctx', short('Context'), u.context.percent), 'ctx')
+    if (shows('context') && ctxPct != null && ctxPct >= 80) {
+      add(0, 1, 'Compact', <Button key="compact" plain label="Compact" onPress={() => void $.session.compact()} />, 'compact')
     }
     if (shows('limits')) {
       for (const x of u.limits) {
         const eta = x === five && fiveEta != null ? `⚠ ~${span(fiveEta)}` : undefined
         const label = short(LABELS[x.kind] ?? x.kind)
-        add('left', x === five ? 1 : 4, `${label} ▬▬▬▬▬ 100% ${eta ?? ''}`, meter(x.kind, label, x.percent, eta), x.kind)
+        add(0, x === five ? 1 : 4, `${label} ▬▬▬▬▬ 100% ${eta ?? ''}`, meter(x.kind, label, x.percent, eta), x.kind)
       }
     }
-    if (shows('turn') && (isRunning || tc.lastMs != null)) {
-      // Running: how long this turn has taken. Idle: how long the last one took.
-      const v = isRunning ? clockFmt(t - tc.startedAt!) : `last ${clockFmt(tc.lastMs!)}`
-      add('right', 2, `⏳ ${v}`, chip('turn', '⏳', v, isRunning ? 'claude' : undefined), 'turn')
-    }
-    const riskList = await read($, risks)
-    const evNow = await read($, env)
-    const riskLabels = [...riskList, ...(evNow?.mode === 'bypassPermissions' ? ['bypass permissions on'] : [])].filter(
-      r => !pr.riskOff.includes(r),
-    )
+    const { shown: riskLabels, mode: evMode } = await riskState($, pr.riskOff)
     if (shows('risk') && riskLabels.length) {
       const label = `⚠ ${riskLabels.join(' · ')}`
-      add('left', 1, label, <Text key="risk" size="caption" weight="semibold" color="error">{label}</Text>, 'risk')
+      const hide = () =>
+        void update($, riskDismissed, d => ({
+          labels: [...new Set([...d.labels, ...riskLabels])].filter(l => l !== BYPASS_LABEL),
+          mode: riskLabels.includes(BYPASS_LABEL) ? evMode : d.mode,
+        }))
+      add(
+        1,
+        1,
+        label + ' ✕',
+        <Box key="risk" flexDirection="row" alignItems="center" gap="xs" flexShrink={0}>
+          <Text size="caption" weight="semibold" color="error">{label}</Text>
+          <Button key="risk-dismiss" plain dimColor label="✕" onPress={hide} />
+        </Box>,
+        'risk',
+      )
     }
     const up = await read($, updates)
     const pending = up ? up.items.filter(x => isNewer(x.latest, x.current)) : []
@@ -1564,7 +1591,7 @@ export const register: Register = on => {
       const n = Math.max(1, pending.length)
       const label = `⬆ ${n} update${n === 1 ? '' : 's'}`
       add(
-        'right',
+        2,
         up?.isBelowMinimum ? 0 : 6,
         label,
         <Button key="updates" plain onPress={() => void $.ui.open({ id: UPDATES_PANE, title: 'Updates' })}>
@@ -1579,7 +1606,7 @@ export const register: Register = on => {
       const minus = changed.reduce((a, c) => a + (c.removed ?? 0), 0)
       const label = `✎ ${changed.length} file${changed.length === 1 ? '' : 's'}${plus || minus ? ` +${plus} −${minus}` : ''}`
       add(
-        'right',
+        1,
         3,
         label,
         <Button key="changes" plain label={label} onPress={() => void $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' })} />,
@@ -1589,14 +1616,14 @@ export const register: Register = on => {
     if (shows('model') && mdl) {
       const eff = await read($, effortNow)
       const label = eff ? `${mdl} · ${eff}` : mdl
-      add('right', 5, label, <Button key="model" plain label={label} onPress={() => void update($, picker, v => !v)} />, 'model')
+      add(2, 5, label, <Button key="model" plain label={label} onPress={() => void update($, picker, v => !v)} />, 'model')
     }
     if (shows('modes')) {
       for (const m of md.filter(x => !pr.hiddenModes.includes(x.name))) {
         const isOn = m.level !== 'off'
         const label = `${isOn ? '●' : '○'} ${m.name}${isOn && m.level !== 'full' ? `:${m.level}` : ''}`
         add(
-          'right',
+          2,
           4,
           label,
           <Button key={`mode-${m.name}`} plain dimColor={!isOn} label={label} onPress={() => void toggleMode($, m.name)} />,
@@ -1607,7 +1634,7 @@ export const register: Register = on => {
     if (shows('git') && g) {
       const diff = `${g.added ? ` +${g.added}` : ''}${g.removed ? ` −${g.removed}` : ''}`
       add(
-        'right',
+        1,
         8,
         `⎇ ${g.branch}${diff}`,
         <Box key="git" flexDirection="row" gap="xs" alignItems="center" flexShrink={0}>
@@ -1619,18 +1646,23 @@ export const register: Register = on => {
         'git',
       )
     }
-    if (shows('time')) add('right', 6, `⏱ ${span(hereMins)}`, chip('time', '⏱', span(hereMins)), 'time')
+    if (shows('turn') && (isRunning || tc.lastMs != null)) {
+      // Running: how long this turn has taken. Idle: how long the last one took.
+      const v = isRunning ? clockFmt(t - tc.startedAt!) : `last ${clockFmt(tc.lastMs!)}`
+      add(1, 2, `⏳ ${v}`, chip('turn', '⏳', v, isRunning ? 'claude' : undefined), 'turn')
+    }
+    if (shows('time')) add(2, 6, `⏱ ${span(hereMins)}`, chip('time', '⏱', span(hereMins)), 'time')
     if (shows('counts')) {
-      add('right', 7, `💬 ${s.turns}`, chip('turns', '💬', String(s.turns)), 'turns')
-      add('right', 7, `🔧 ${s.tools}`, chip('tools', '🔧', String(s.tools)), 'tools')
-      add('right', 9, `📝 ${s.files.length}`, chip('files', '📝', String(s.files.length)), 'files')
+      add(2, 7, `💬 ${s.turns}`, chip('turns', '💬', String(s.turns)), 'turns')
+      add(2, 7, `🔧 ${s.tools}`, chip('tools', '🔧', String(s.tools)), 'tools')
+      add(2, 9, `📝 ${s.files.length}`, chip('files', '📝', String(s.files.length)), 'files')
     }
     if (shows('cache') && u.cache) {
       // Warm: replies are cheaper and faster for the minutes shown; orange when it is about to cool.
       const soon = cacheWarm && cacheLeft != null && cacheLeft < 5
       const text = cacheWarm ? `cache ${cacheLeft != null ? span(cacheLeft) : 'warm'}` : 'cache cold'
       add(
-        'right',
+        0,
         soon ? 3 : 10,
         `⚡ ${text}`,
         <Text key="cache" size="caption" tabular color={soon ? 'warning' : cacheWarm ? 'success' : 'inactive'}>{`⚡ ${text}`}</Text>,
@@ -1638,12 +1670,12 @@ export const register: Register = on => {
       )
     }
     if (shows('streak') && l && l.streak >= 1) {
-      add('right', 7, `🔥 ${l.streak}d`, chip('streak', '🔥', `${l.streak}d`), 'streak')
+      add(2, 7, `🔥 ${l.streak}d`, chip('streak', '🔥', `${l.streak}d`), 'streak')
     }
     if (shows('cost')) {
-      add('right', 0, usd(u.usd ?? 0), <Text key="cost" size="caption" weight="semibold" tabular>{usd(u.usd ?? 0)}</Text>, 'cost')
+      add(2, 0, usd(u.usd ?? 0), <Text key="cost" size="caption" weight="semibold" tabular>{usd(u.usd ?? 0)}</Text>, 'cost')
     }
-    add('right', 0, '▸', <Button key="toggle" plain dimColor label={open ? '▾' : '▸'} onPress={() => update($, isOpen, v => !v)} />, 'toggle')
+    add(2, 0, '▸', <Button key="toggle" plain dimColor label={open ? '▾' : '▸'} onPress={() => update($, isOpen, v => !v)} />, 'toggle')
 
     const budget = Math.max(30, (e.props.bodyColumns ?? 120) - 6)
     const kept = new Set<string>()
@@ -1653,7 +1685,9 @@ export const register: Register = on => {
       used += it.cells
       kept.add(it.key)
     }
-    const pick = (side: Item['side']) => items.filter(it => it.side === side && kept.has(it.key)).map(it => it.node)
+    const ordered = [...items].sort((a, b) => a.group - b.group)
+    const pick = (side: 'left' | 'right') =>
+      ordered.filter(it => (it.group === 0) === (side === 'left') && kept.has(it.key)).map(it => it.node)
     // What did not fit: a second row, or behind a +N button that unfolds them here.
     const moreShown = await read($, moreOpen)
     const dropped = items.filter(it => !kept.has(it.key)).sort((a, b) => a.prio - b.prio)
@@ -1849,7 +1883,33 @@ export const register: Register = on => {
     const topTools = [...tally].sort((a, b) => b[1] - a[1]).slice(0, 5)
 
     const has = (c: CardSection) => !pr.cardOff.includes(c)
+    const head = (key: string, text: string) => (
+      <Box key={key} paddingTop="xs">
+        <Text size="caption" weight="semibold" dimColor>{text}</Text>
+      </Box>
+    )
+    const group = (key: string, text: string, rows: RenderChildren[]) => {
+      const shown = rows.flat().filter(Boolean)
+      return shown.length ? [head(`h-${key}`, text), ...shown] : []
+    }
+    const riskCard = await riskState($, pr.riskOff)
+    const changedNow = await read($, lastTurn)
+    const changedPlus = changedNow.reduce((n, c) => n + (c.added ?? 0), 0)
+    const changedMinus = changedNow.reduce((n, c) => n + (c.removed ?? 0), 0)
+    const changesLine = !has('session') ? null : (
+      <Box key="d-changes" flexDirection="row" gap="sm" alignItems="center">
+        <Box width={10} flexShrink={0}><Text size="caption" dimColor>Changes</Text></Box>
+        <Text size="caption" tabular>
+          {changedNow.length ? `✎ ${changedNow.length} file${changedNow.length === 1 ? '' : 's'}${changedPlus || changedMinus ? ` +${changedPlus} −${changedMinus}` : ''}` : 'none yet'}
+        </Text>
+        <Button key="card-see" plain dimColor label="[see]" onPress={() => void $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' })} />
+        <Text size="caption" color={riskCard.shown.length ? 'error' : undefined} dimColor={!riskCard.shown.length}>
+          {riskCard.shown.length ? `⚠ ${riskCard.shown.join(' · ')}` : riskCard.all.length ? `⚠ ${riskCard.all.join(' · ')} (hidden)` : '⚠ none'}
+        </Text>
+      </Box>
+    )
     const details = [
+      ...group('room', 'Room left', [
       !has('context') ? null : <Box key="d-ctx" flexDirection="row" gap="sm" alignItems="center">
         <Box width={10} flexShrink={0}><Text size="caption" dimColor>Context</Text></Box>
         <Text size="caption" tabular>{`${k(u.context.tokens)} of ${k(u.context.window)} tokens`}</Text>
@@ -1877,12 +1937,41 @@ export const register: Register = on => {
             cacheWarm ? 'reply before it cools and the reply is cheaper and faster' : 'the next reply rereads the whole conversation',
           )
         : null,
+      ]),
+      ...group('session', 'This session', [
       !has('session') ? null : line(
         'd-session',
         'Session',
         `${span(hereMins)} · ${s.turns} prompts · ${s.tools} tool calls${topTools.length ? ` (mostly ${topTools.slice(0, 3).map(([n]) => n).join(', ')})` : ''}`,
         [perHour != null && `${usd(perHour)}/h`, perPrompt != null && `${usd(perPrompt)}/prompt`].filter(Boolean).join(' · ') || undefined,
       ),
+        changesLine,
+      ]),
+      ...group('prompts', 'Your prompts', [
+        ev && has('connected') ? (
+          <Box key="d-skills" flexDirection="row" gap="sm" alignItems="flex-start">
+            <Box width={10} flexShrink={0}><Text size="caption" dimColor>Skills</Text></Box>
+            <Box flexDirection="row" flexWrap="wrap" columnGap="sm" flexShrink={1} alignItems="center">
+              {skillNames.map(n => (
+                <Button key={`used-${n}`} plain label={`/${n}`} onPress={() => void $.prompt.fill({ text: `/${n} ` })} />
+              ))}
+              <Button
+                key="browse"
+                plain
+                dimColor
+                label={`Browse all ${ev.skills.length} ▸`}
+                onPress={() => void $.ui.open({ id: SKILLS_PANE, title: 'Skills' })}
+              />
+            </Box>
+          </Box>
+        ) : null,
+        ev && has('connected') ? (
+          <Box key="d-env-hint">
+            <Text size="caption" dimColor>Click a skill to start a prompt with it.</Text>
+          </Box>
+        ) : null,
+      ]),
+      ...group('today', 'Today', [
       l && has('today') ? line('d-today', 'Today', `${usd(l.todayUsd)} · ${span(l.todayMins)}`, `last 7 days ${usd(l.weekUsd)} · ${span(l.weekMins)}`) : null,
       l && has('streak')
         ? line(
@@ -1892,60 +1981,44 @@ export const register: Register = on => {
             `records: ${span(l.records.mins)} · ${usd(l.records.usd)} · ${l.records.tools} tools`,
           )
         : null,
-      ...(ev && has('connected')
-        ? [
-            <Box key="d-env-head" paddingTop="xs">
-              <Text size="caption" weight="semibold" dimColor>Your setup · click one to use it</Text>
-            </Box>,
-            <Box key="d-conn" flexDirection="row" gap="sm" alignItems="flex-start">
-              <Box width={10} flexShrink={0}><Text size="caption" dimColor>Connectors</Text></Box>
-              <Box flexDirection="row" flexWrap="wrap" columnGap="md" rowGap="xs" flexShrink={1}>
-                {ev.connectors.length
-                  ? ev.connectors.map(c => (
-                      <Box key={`conn-box-${c.name}`} flexDirection="column" width={20}>
-                        <Button
-                          key={`conn-${c.name}`}
-                          plain
-                          label={c.name}
-                          onPress={() => void $.prompt.fill({ text: `Use ${c.name} to ` })}
-                        />
-                        <Text size="caption" dimColor wrap="truncate">
-                          {`${CONNECTOR_INFO[c.name]?.desc ?? 'connector'} · ${c.tools} tools`}
-                        </Text>
-                      </Box>
-                    ))
-                  : <Text size="caption" dimColor>none</Text>}
-              </Box>
-            </Box>,
-            line(
-              'd-plugins',
-              'Plugins',
-              ev.plugins.length ? ev.plugins.join(' · ') : 'none',
-              ev.plugins.length ? `${ev.plugins.length} on` : undefined,
-            ),
-            <Box key="d-skills" flexDirection="row" gap="sm" alignItems="flex-start">
-              <Box width={10} flexShrink={0}><Text size="caption" dimColor>Skills</Text></Box>
-              <Box flexDirection="row" flexWrap="wrap" columnGap="sm" flexShrink={1} alignItems="center">
-                {skillNames.map(n => (
-                  <Button key={`used-${n}`} plain label={`/${n}`} onPress={() => void $.prompt.fill({ text: `/${n} ` })} />
-                ))}
-                <Button
-                  key="browse"
-                  plain
-                  dimColor
-                  label={`Browse all ${ev.skills.length} ▸`}
-                  onPress={() => void $.ui.open({ id: SKILLS_PANE, title: 'Skills' })}
-                />
-              </Box>
-            </Box>,
-            <Box key="d-env-hint">
-              <Text size="caption" dimColor>Click a connector or skill to start a prompt with it.</Text>
-            </Box>,
-          ]
-        : []),
+      ]),
+      ...group('setup', 'Your setup · click one to use it', [
+        ev && has('connected') ? (
+          <Box key="d-conn" flexDirection="row" gap="sm" alignItems="flex-start">
+            <Box width={10} flexShrink={0}><Text size="caption" dimColor>Connectors</Text></Box>
+            <Box flexDirection="row" flexWrap="wrap" columnGap="md" rowGap="xs" flexShrink={1}>
+              {ev.connectors.length
+                ? ev.connectors.map(c => (
+                    <Box key={`conn-box-${c.name}`} flexDirection="column" width={20}>
+                      <Button
+                        key={`conn-${c.name}`}
+                        plain
+                        label={c.name}
+                        onPress={() => void $.prompt.fill({ text: `Use ${c.name} to ` })}
+                      />
+                      <Text size="caption" dimColor wrap="truncate">
+                        {`${CONNECTOR_INFO[c.name]?.desc ?? 'connector'} · ${c.tools} tools`}
+                      </Text>
+                    </Box>
+                  ))
+                : <Text size="caption" dimColor>none</Text>}
+            </Box>
+          </Box>
+        ) : null,
+        ev && has('connected') ? (
+          line(
+            'd-plugins',
+            'Plugins',
+            ev.plugins.length ? ev.plugins.join(' · ') : 'none',
+            ev.plugins.length ? `${ev.plugins.length} on` : undefined,
+          )
+        ) : null,
+      ]),
       <Box key="d-foot" flexDirection="row" justifyContent="space-between" alignItems="center" paddingTop="xs">
         <Text size="caption" dimColor>/band stats · /band skills · /band settings</Text>
         <Box flexDirection="row" gap="md" alignItems="center">
+          <Button key="card-changes" plain dimColor label="Changes" onPress={() => void $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' })} />
+          <Button key="card-updates" plain dimColor label="Updates" onPress={() => void $.ui.open({ id: UPDATES_PANE, title: 'Updates' })} />
           <Button key="recap" plain dimColor label="Recap" onPress={() => void $.ui.open({ id: RECAP_PANE, title: 'This session' })} />
           <Button key="prompts" plain dimColor label="Prompts" onPress={() => void $.ui.open({ id: PROMPTS_PANE, title: 'Saved prompts' })} />
           <Button

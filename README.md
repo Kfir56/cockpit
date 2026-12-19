@@ -5,18 +5,28 @@ go looking for in one row, and helps you write a better prompt before you send i
 
 Works in the Claude desktop app, the terminal and VS Code. Needs Claude Code 2.1.352 or later.
 
+## What it solves
+
+The band answers three questions without you going to look:
+
+- **Will I run out?** Context, your 5-hour and weekly limits, the cache and the cost.
+- **What did Claude just do, and is it safe?** Files changed, risky commands, git and the timer.
+- **Is my prompt good?** Skill suggestions, tips for vague prompts, the right model, and a warning before a big job.
+
+The details card (click ▸) groups the same things under the same questions.
+
 ## What it shows
 
 **The row.** Chips that do not fit go to a second row, or behind `+N more`. A chip
 with nothing to say stays hidden.
 
 - **Context**: how full the conversation memory is, with a Compact button from 80%.
-- **5h and Week**: your usage limits, with a warning when the 5h limit will run out at your current pace.
+- **Limits (5h and week)**: your usage limits, with a warning when the 5h limit will run out at your current pace.
 - **Model · thinking level**: click it to switch model (Haiku, Sonnet, Opus) and thinking level (low to max) for the session.
 - **Modes**: plugins with an on/off mode, like caveman or ponytail. `● caveman` is on, `○ ponytail` is off. Click a mode to turn it on or off.
 - **⏳ Timer**: how long Claude has been working on this prompt, or `last 1:12` for the previous one.
 - **✎ Changes**: after Claude edits files, `✎ 3 files +120 −30`. Click to see them and ask for a review or tests.
-- **⚠ Risk**: a red warning when Claude force-pushes, runs `git reset --hard`, deletes recursively, deploys, publishes to npm, drops data or edits `.env`. It clears on your next prompt.
+- **⚠ Risk**: a red warning when Claude force-pushes, runs `git reset --hard`, deletes recursively, deploys, publishes to npm, drops data or edits `.env`. Most warnings clear on your next prompt; `bypass permissions on` stays while that mode is on. The ✕ hides a warning until Claude does something new and risky (for bypass, until the mode changes).
 - **⬆ Updates**: `⬆ 2 updates` when a newer Claude Code or cockpit is out. Hidden when everything is up to date, red when Claude Code is older than the band needs. Click it to see each version and the command that updates it. It checks when a session starts and then at most every 4 hours.
 - **⎇ Git**: branch and uncommitted lines, when the session's folder is a git repository.
 - **⚡ Cache**: `cache 4m` means replies for the next 4 minutes are cheaper and faster. Orange when it is about to cool.
@@ -48,7 +58,7 @@ Pick a starting look with one click, in Settings or on the welcome card the firs
 
 | Preset | Chips shown | While you type |
 | --- | --- | --- |
-| Minimal | Context, 5h and Week, Risk, Updates | Off |
+| Minimal | Context, Limits (5h and week), Risk, Updates | Off |
 | Balanced (new installs) | Minimal plus Model, Changes, Timer, Cache and Git | Suggestions, tips and model fit on |
 | Everything | Every chip, with a second row | Everything on |
 
@@ -58,10 +68,11 @@ New installs start on Balanced. If you used cockpit before, your band stays exac
 
 | Chip | What it tells you |
 | --- | --- |
+| Context | How full the conversation is. Green is fine, orange from 60%, red from 85%. From 80% a Compact button appears: it shrinks the conversation to make room. |
 | Limits (5h and week) | How much of your 5-hour and weekly usage is spent. Orange from 60%, red from 85%, with a warning if the 5-hour limit will run out at your pace. |
 | Cache | Replies are cheaper and faster while it's warm. Orange means it's about to cool. |
 | Cost | What this session has cost so far, in dollars. |
-| Risk | A red warning when Claude does something hard to undo, like a force push or a recursive delete. Most warnings clear on your next prompt; "bypass permissions on" stays while that mode is on. |
+| Risk | A red warning when Claude does something hard to undo, like a force push or a recursive delete. Most warnings clear on your next prompt; "bypass permissions on" stays while that mode is on. The ✕ hides a warning until a new risky action (for bypass, until the mode changes). |
 | Changes | The files Claude edited in its last turn, and how many lines. Click it to see them. |
 | Git | The branch you are on and how many lines are uncommitted. Hidden outside a git folder. |
 | Timer | How long Claude has worked on this prompt, or how long the last one took. |
@@ -72,13 +83,13 @@ New installs start on Balanced. If you used cockpit before, your band stays exac
 | Counts | Prompts sent, tools Claude ran and files it touched in this session. |
 | Streak | How many days in a row you have used Claude. |
 
-Context is always on the band. The details card (the ▸ button) shows the rest in full.
+On the band, room-left chips (Context, limits, cache) sit on the left, then safety chips (risk, changes, git, timer), then the rest. Every chip, Context included, can be turned off with `/band off <chip>`. The details card (the ▸ button) shows the rest in full.
 
 ## Settings
 
 `/band settings`, or ⚙ Settings in the details card. Changes save as you click and stay between sessions. At the top: the preset row and the Show the band switch. Each group names the question it answers, shows its chips and says in one line what each chip means.
 
-- **Room left**: limits, cache and cost chips, popups at any percent you type (1 to 100), and a daily budget.
+- **Room left**: Context, limits, cache and cost chips (on the band, Cost sits with the other chips on the right), popups at any percent you type (1 to 100), and a daily budget.
 - **Safety**: risk, changes, git, timer and updates chips, and which risky actions to watch.
 - **While you type**: the model chip, suggestions, vague-prompt tips, model and thinking suggestions, and how many to show.
 - **Look**: the modes chip and which modes to show, a second row or `+N more`, short labels, meter bars.

@@ -28,7 +28,7 @@ const USAGE = {
 }
 
 // Every engine call the mod makes, answered as the engine would.
-function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown; claude?: string; cockpit?: string; latest?: { claude?: string; cockpit?: string }; fetched?: string[]; toasts?: string[]; gets?: string[]; sets?: unknown[]; ownClock?: boolean } = {}) {
+function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown; claude?: string; cockpit?: string; latest?: { claude?: string; cockpit?: string }; fetched?: string[]; toasts?: string[]; gets?: string[]; sets?: unknown[]; ownClock?: boolean; permMode?: () => string } = {}) {
   // The welcome card is off by default so unrelated tests stay unchanged; a test turns it on with `welcomed: undefined`.
   const store: Record<string, unknown> = { welcomed: true, ...seed.store }
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -72,7 +72,7 @@ function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store
       { name: 'frontend-design', description: '', source: 'plugin', plugin: 'frontend-design' },
     ],
   }))
-  on('settings.read', () => ({ value: { 'ponytail@ponytail': true, 'hyperframes@hyperframes': false } }))
+  on('settings.read', () => ({ value: seed.permMode ? { permissions: { defaultMode: seed.permMode() }, 'ponytail@ponytail': true } : { 'ponytail@ponytail': true, 'hyperframes@hyperframes': false } }))
   on('store.get', (_, e) => (seed.gets?.push(e.key), { value: store[e.key] }))
   on('store.set', (_, e) => (e.key === 'prefs' && seed.sets?.push(e.value), (store[e.key] = e.value), { value: undefined }))
   on('command.register', () => ({ value: { command: 'band' } }))
@@ -273,6 +273,55 @@ test('a risky command shows a warning chip until the next prompt', async ($, on)
   expect((await ui.find({ type: 'Text', text: /force push/ }))?.text).toBe('⚠ force push')
   await $.prompt.submit({ text: 'next thing' })
   expect(await ui.find({ type: 'Text', text: /force push/ })).toBe(undefined)
+  await ui.unmount()
+})
+
+test('the risk ✕ hides the warning until a new risky action', async ($, on) => {
+  stubEngine(on)
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.tool.call({ tool: 'Bash', command: 'git reset --hard' })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /⚠/ }))?.text).toBe('⚠ git reset --hard')
+  await ui.press({ key: 'risk-dismiss' })
+  expect(await ui.find({ type: 'Button', key: 'risk-dismiss' })).toBe(undefined)
+  expect(await ui.find({ type: 'Text', text: /⚠/ })).toBe(undefined)
+  await $.tool.call({ tool: 'Bash', command: 'rm -rf x' })
+  expect((await ui.find({ type: 'Text', text: /⚠/ }))?.text).toBe('⚠ recursive delete')
+  await ui.unmount()
+})
+
+test('the risk chip comes back for a repeated command', async ($, on) => {
+  stubEngine(on)
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.tool.call({ tool: 'Bash', command: 'git reset --hard' })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'risk-dismiss' })
+  expect(await ui.find({ type: 'Text', text: /⚠/ })).toBe(undefined)
+  await $.tool.call({ tool: 'Bash', command: 'git reset --hard' })
+  expect((await ui.find({ type: 'Text', text: /⚠/ }))?.text).toBe('⚠ git reset --hard')
+  await ui.unmount()
+})
+
+test('bypass permissions stays hidden until the mode changes', async ($, on) => {
+  let mode = 'bypassPermissions'
+  stubEngine(on, { permMode: () => mode })
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  const start = () => $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await start()
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /bypass permissions on/ }))?.text).toBe('⚠ bypass permissions on')
+  await ui.press({ key: 'risk-dismiss' })
+  expect(await ui.find({ type: 'Text', text: /bypass/ })).toBe(undefined)
+  await $.prompt.submit({ text: 'next thing' })
+  expect(await ui.find({ type: 'Text', text: /bypass/ })).toBe(undefined)
+  mode = 'default'
+  await start()
+  expect(await ui.find({ type: 'Text', text: /bypass/ })).toBe(undefined)
+  mode = 'bypassPermissions'
+  await start()
+  expect((await ui.find({ type: 'Text', text: /bypass permissions on/ }))?.text).toBe('⚠ bypass permissions on')
   await ui.unmount()
 })
 
@@ -799,4 +848,121 @@ test('/band welcome tells you to show the band when it is hidden; reset replies 
 
 test('the risk help does not promise every warning clears on the next prompt', async () => {
   expect(CHIP_HELP.risk).toMatch(/bypass permissions/)
+})
+
+test('/band off context hides the context meter and Compact but keeps 5h', async ($, on) => {
+  stubEngine(on)
+  USAGE.context.percent = 90
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  let ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Button', key: 'compact' }))?.props.label).toBe('Compact')
+  await ui.unmount()
+
+  await $.command.run({ command: 'band', args: 'off context' })
+  ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: 'Context' })).toBe(undefined)
+  expect(await ui.find({ type: 'Button', key: 'compact' })).toBe(undefined)
+  expect((await ui.find({ type: 'Text', text: '5h' }))?.text).toBe('5h')
+  USAGE.context.percent = 31
+  await ui.unmount()
+})
+
+test('an existing user whose stored chips predate Context still sees it', async ($, on) => {
+  stubEngine(on, { store: { prefs: { off: ['streak', 'counts'] } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: 'Context' }))?.text).toBe('Context')
+  await ui.unmount()
+})
+
+test('every preset and the 0.6.0 defaults show Context', () => {
+  for (const p of Object.values(PRESETS)) expect(p.off).not.toContain('context')
+  expect(V060_DEFAULTS.off).not.toContain('context')
+  expect(DEFAULT_PREFS.off).not.toContain('context')
+  expect(CHIPS[0]).toBe('context')
+  expect(SETTINGS_GROUPS[0].chips[0]).toBe('context')
+})
+
+test('the safety chips sit before model and cost', async ($, on) => {
+  stubEngine(on, { store: { prefs: { off: [] } } })
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', () => ({ text: '' }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.turn.start({ text: 'go', turnId: 't1' })
+  await $.tool.call({ tool: 'Edit', file_path: '/repo/src/app.ts', old_string: 'a', new_string: 'b' })
+  await $.tool.call({ tool: 'Bash', command: 'git push --force origin main' })
+  await $.turn.complete({ turnId: 't1', durationMs: 5000, reason: 'answer', answer: 'done', isAborted: false })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const right = await ui.find({ type: 'Box', key: 'right' })
+  // A Text drops its key when drawn, so the risk chip is told apart by its words.
+  const keys = right.children.map(c => c.props?.key ?? (c.children?.[0] === '⚠ force push' ? 'risk' : c.children?.[0] === '$1.50' ? 'cost' : undefined))
+  expect(keys.slice(0, 2)).toEqual(['risk', 'changes'])
+  expect(keys.indexOf('model')).toBeGreaterThan(keys.indexOf('changes'))
+  expect(keys.indexOf('cost')).toBeGreaterThan(keys.indexOf('model'))
+  const left = await ui.find({ type: 'Box', key: 'left' })
+  expect(left.children.map(c => c.props?.key ?? c.key).slice(0, 2)).toEqual(['ctx', 'five_hour'])
+  await ui.unmount()
+})
+
+test('every limit meter, spend included, sits on the room side', async ($, on) => {
+  stubEngine(on)
+  USAGE.rateLimits.push({ kind: 'spend_limit', percentUsed: 20 })
+  try {
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    const left = await ui.find({ type: 'Box', key: 'left' })
+    expect(left.children.map(c => c.props?.key ?? c.key)).toContain('spend_limit')
+    await ui.unmount()
+  } finally {
+    USAGE.rateLimits.pop()
+  }
+})
+
+test('the card shows headed groups and the footer opens Changes and Updates', async ($, on) => {
+  stubEngine(on)
+  const opened: string[] = []
+  on('ui.open', (_, e) => (opened.push(e.id), { value: { isPlaced: true } }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'toggle' })
+  for (const h of ['Room left', 'This session', 'Your prompts'])
+    expect((await ui.find({ type: 'Text', text: h }))?.text).toBe(h)
+  await ui.press({ key: 'card-changes' })
+  expect(opened.at(-1)).toBe('usage-changes')
+  await ui.press({ key: 'card-updates' })
+  expect(opened.at(-1)).toBe('usage-updates')
+  await ui.unmount()
+})
+
+test('the card never says none while bypass permissions is on', async ($, on) => {
+  stubEngine(on, { permMode: () => 'bypassPermissions' })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'toggle' })
+  expect((await ui.find({ type: 'Text', text: /⚠ none/ }))).toBe(undefined)
+  expect(await ui.find({ type: 'Text', text: /bypass permissions on/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a hidden bypass warning comes back when the mode changes and returns within one session', async ($, on) => {
+  let mode = 'bypassPermissions'
+  stubEngine(on, { permMode: () => mode })
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', () => ({ text: '' }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'risk-dismiss' })
+  expect(await ui.find({ type: 'Text', text: /⚠/ })).toBe(undefined)
+  const turn = async (id: string) => {
+    await $.turn.start({ text: 'go', turnId: id })
+    await $.turn.complete({ turnId: id, durationMs: 5000, reason: 'answer', answer: 'done', isAborted: false })
+  }
+  mode = 'default'
+  await turn('t1')
+  mode = 'bypassPermissions'
+  await turn('t2')
+  expect((await ui.find({ type: 'Text', text: /bypass permissions on/ }))?.text).toBe('⚠ bypass permissions on')
+  await ui.unmount()
 })
