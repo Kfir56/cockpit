@@ -492,3 +492,24 @@ test('old settings with extraChips still load, and help lists every verb', async
   for (const v of ['chips', 'stats', 'settings', 'skills', 'prompts', 'recap', 'changes', 'updates', 'pin', 'reset']) expect(help.text).toContain(`/band ${v}`)
   expect((await $.command.run({ command: 'band', args: 'hide' })).text).toBe('Band hidden. `/band` shows it again.')
 })
+
+test('reset keeps pinned skills unless asked for all', async ($, on) => {
+  stubEngine(on, { store: { prefs: { pinned: ['tdd'], hiddenModes: ['caveman'], off: ['git'] } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'band', args: 'reset' })
+  expect((await $.command.run({ command: 'band', args: 'pin' })).text).toContain('/tdd')
+  expect((await $.command.run({ command: 'band', args: 'chips' })).text).toContain('● git')
+  await $.command.run({ command: 'band', args: 'reset all' })
+  expect((await $.command.run({ command: 'band', args: 'pin' })).text).toContain('No pinned skills')
+})
+
+test('Back to defaults needs a second click', async ($, on) => {
+  stubEngine(on, { store: { prefs: { off: ['git'] } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const p = await pane($, 'usage-settings')
+  await p.press({ key: 'set-defaults' })
+  expect((await p.find({ type: 'Button', key: 'set-defaults' }))?.props.label).toBe('Sure? Reset settings (pinned skills stay)')
+  expect((await p.find({ type: 'Button', key: 'set-chip-git' }))?.props.label).toBe('○ Git')
+  await p.press({ key: 'set-defaults' })
+  expect((await p.find({ type: 'Button', key: 'set-chip-git' }))?.props.label).toBe('● Git')
+})

@@ -125,6 +125,8 @@ declare module 'claude-code' {
       effortNow: string | null
       /** Whether the chips that did not fit are shown (one-row mode). */
       moreOpen: boolean
+      /** Whether Back to defaults was clicked once and waits for a second click. */
+      resetArmed: boolean
       /** What the person typed in Settings to find a skill to pin. */
       pinQuery: string
       /** Which Settings groups are unfolded. */

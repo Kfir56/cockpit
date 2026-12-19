@@ -70,6 +70,11 @@ export const DEFAULT_PREFS: Prefs = {
   modelHint: true,
 }
 
+/** Settings back to defaults. Pinned skills and hidden modes stay unless `all`. */
+export function resetPrefs(p: Prefs, all: boolean): Prefs {
+  return all ? DEFAULT_PREFS : { ...DEFAULT_PREFS, pinned: p.pinned, hiddenModes: p.hiddenModes }
+}
+
 const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback)
 const bool = (v: unknown, fallback: boolean) => (typeof v === 'boolean' ? v : fallback)
 const strings = (v: unknown, fallback: string[]) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : fallback)

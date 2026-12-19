@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderChildren, SessionMeasureInput, SessionUsage, Timer } from 'claude-code'
 
-import { CARD_LABELS, CARD_SECTIONS, CHIPS, CHIP_SHORT, DEFAULT_PREFS, RISK_LABELS, normalizePrefs } from './prefs'
+import { CARD_LABELS, CARD_SECTIONS, CHIPS, CHIP_SHORT, DEFAULT_PREFS, RISK_LABELS, normalizePrefs, resetPrefs } from './prefs'
 import { CONNECTOR_INFO, isBigJob, pickModel, suggest, vagueTip } from './suggest'
 import { CHECK_EVERY_MS, CLAUDE_LATEST_URL, COCKPIT_LATEST_URL, MIN_CLAUDE, buildItems, cmpVersion, isNewer, versionOf } from './updates'
 import type { UpdatesSeen } from './updates'
@@ -36,6 +36,7 @@ const promptLog = atom({ plugin: 'cockpit', key: 'promptLog' } as const, [])
 const todos = atom({ plugin: 'cockpit', key: 'todos' } as const, [])
 const effortNow = atom({ plugin: 'cockpit', key: 'effortNow' } as const, null)
 const moreOpen = atom({ plugin: 'cockpit', key: 'moreOpen' } as const, false)
+const resetArmed = atom({ plugin: 'cockpit', key: 'resetArmed' } as const, false)
 const pinQuery = atom({ plugin: 'cockpit', key: 'pinQuery' } as const, '')
 const settingsOpen = atom({ plugin: 'cockpit', key: 'settingsOpen' } as const, ['row'])
 const picker = atom({ plugin: 'cockpit', key: 'picker' } as const, false)
@@ -630,8 +631,12 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
       return `${chip} ${verb}.`
     }
     case 'reset':
-      await save(DEFAULT_PREFS)
-      return 'Settings reset to defaults.'
+      if (chip === 'all') {
+        await save(resetPrefs(p, true))
+        return 'Settings and pinned skills reset.'
+      }
+      await save(resetPrefs(p, false))
+      return 'Settings reset. Pinned skills kept; `/band reset all` clears them too.'
     case 'prompts':
       await $.ui.open({ id: PROMPTS_PANE, title: 'Saved prompts' })
       return 'Saved prompts pane opened.'
@@ -689,7 +694,8 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
         '/band recap    what this session did, and what is left',
         '/band settings every option, in a pane',
         '/band pin <skill> · /band unpin <skill>   load a skill in every session',
-        '/band reset    settings back to defaults',
+        '/band reset    settings back to defaults (pinned skills stay)',
+        '/band reset all   settings and pinned skills back to defaults',
       ].join('\n')
   }
 }
@@ -842,8 +848,8 @@ export const register: Register = on => {
     try {
       await $.command.register({
         name: 'band',
-        description: 'Usage band: show/hide, stats, or turn chips on and off',
-        argumentHint: '[settings | skills | prompts | recap | changes | updates | stats | chips | on <chip> | off <chip> | pin <skill> | hide | show | reset]',
+        description: 'Band: show/hide, stats, or turn chips on and off',
+        argumentHint: '[settings | skills | prompts | recap | changes | updates | stats | chips | on <chip> | off <chip> | pin <skill> | hide | show | reset [all]]',
       })
     } catch {
       // A refused name must not stop the band from starting.
@@ -1207,6 +1213,7 @@ export const register: Register = on => {
     const ev = await read($, env)
     const auto = await read($, autoSkills)
     const openGroups = await read($, settingsOpen)
+    const armed = await read($, resetArmed)
     const query = (await read($, pinQuery)).trim().toLowerCase()
     const { Input } = $.ui.resolve(e)
     const set = (patch: Partial<Prefs>) => () => void savePrefs($, { ...p, ...patch })
@@ -1375,7 +1382,17 @@ export const register: Register = on => {
         ])}
 
         <Box key="defaults" paddingTop="sm" flexDirection="row" gap="sm" alignItems="center">
-          <Button key="set-defaults" plain dimColor label="Back to defaults" onPress={() => void savePrefs($, DEFAULT_PREFS)} />
+          <Button
+            key="set-defaults"
+            plain
+            dimColor={!armed}
+            label={armed ? 'Sure? Reset settings (pinned skills stay)' : 'Back to defaults'}
+            onPress={() => {
+              if (!armed) return void update($, resetArmed, () => true)
+              void update($, resetArmed, () => false)
+              void savePrefs($, resetPrefs(p, false))
+            }}
+          />
           <Text size="caption" dimColor>Saved on this computer, kept between sessions.</Text>
         </Box>
       </Box>
