@@ -60,6 +60,7 @@ stay between sessions.
 /band            show or hide the band
 /band hide · /band show   hide or show the band
 /band settings   every option
+/band welcome    show the welcome card again
 /band skills     browse and pin skills
 /band prompts    saved prompts
 /band recap      what this session did, and what is left

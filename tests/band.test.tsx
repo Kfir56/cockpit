@@ -29,7 +29,8 @@ const USAGE = {
 
 // Every engine call the mod makes, answered as the engine would.
 function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown; claude?: string; cockpit?: string; latest?: { claude?: string; cockpit?: string }; fetched?: string[]; toasts?: string[]; gets?: string[]; sets?: unknown[]; ownClock?: boolean } = {}) {
-  const store: Record<string, unknown> = { ...seed.store }
+  // The welcome card is off by default so unrelated tests stay unchanged; a test turns it on with `welcomed: undefined`.
+  const store: Record<string, unknown> = { welcomed: true, ...seed.store }
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.usage', () => ({ value: USAGE }))
   on('session.model', () => ({ value: seed.model ?? 'claude-opus-5-5' }))
@@ -678,4 +679,60 @@ test('an existing user without prefs is saved once as 0.6.0 and keeps that band'
   expect((await ui.find({ type: 'Text', text: '$1.50' }))?.text).toBe('$1.50')
   expect(sets.length).toBe(1)
   expect((sets[0] as { preset: string }).preset).toBe('custom')
+})
+
+const NOWELCOME = { welcomed: undefined }
+
+test('the welcome card shows once, and a preset click stores it', async ($, on) => {
+  const sets: unknown[] = []
+  stubEngine(on, { sets, store: NOWELCOME })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  let ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: '👋 Cockpit is on.', match: 'prefix' })).toBeDefined()
+  expect((await ui.find({ type: 'Button', key: 'welcome-balanced' }))?.props.label).toBe('● Balanced')
+  expect(await ui.find({ type: 'Button', key: 'welcome-custom' })).toBe(undefined)
+  expect((await ui.find({ type: 'Text', text: '$1.50' }))).toBe(undefined)
+  await ui.press({ key: 'welcome-everything' })
+  expect(await ui.find({ type: 'Button', key: 'welcome-ok' })).toBe(undefined)
+  expect((await ui.find({ type: 'Text', text: '$1.50' }))?.text).toBe('$1.50')
+  expect((sets.at(-1) as { preset: string }).preset).toBe('everything')
+  await ui.unmount()
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Button', key: 'welcome-ok' })).toBe(undefined)
+  expect((await ui.find({ type: 'Text', text: '$1.50' }))?.text).toBe('$1.50')
+})
+
+test('Got it hides the welcome card for good, and /band welcome brings it back', async ($, on) => {
+  stubEngine(on, { store: NOWELCOME })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  let ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Button', key: 'welcome-ok' }))?.props.label).toBe('Got it ✕')
+  await ui.press({ key: 'welcome-ok' })
+  expect(await ui.find({ type: 'Button', key: 'welcome-ok' })).toBe(undefined)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(await ui.find({ type: 'Button', key: 'welcome-ok' })).toBe(undefined)
+  await $.command.run({ command: 'band', args: 'welcome' })
+  expect((await ui.find({ type: 'Button', key: 'welcome-ok' }))?.props.label).toBe('Got it ✕')
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(await ui.find({ type: 'Button', key: 'welcome-ok' })).toBe(undefined)
+})
+
+test('an existing user sees Custom marked on the welcome card', async ($, on) => {
+  stubEngine(on, { store: { ...NOWELCOME, days: { '2026-12-18': { usd: 1, mins: 30 } } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Button', key: 'welcome-custom' }))?.props.label).toBe('● Custom')
+  await ui.press({ key: 'welcome-custom' })
+  expect((await ui.find({ type: 'Button', key: 'welcome-custom' }))?.props.label).toBe('● Custom')
+  expect((await ui.find({ type: 'Button', key: 'welcome-minimal' }))?.props.label).toBe('○ Minimal')
+  expect((await ui.find({ type: 'Text', text: '$1.50' }))?.text).toBe('$1.50')
+})
+
+test('the welcome card fits a 50-column band', async ($, on) => {
+  stubEngine(on, { store: NOWELCOME })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop', props: { ...BAND.props, bodyColumns: 50 } })
+  expect((await ui.find({ type: 'Text', text: 'Context' }))?.text).toBe('Context')
+  expect(await ui.find({ type: 'Button', key: 'welcome-ok' })).toBeDefined()
 })

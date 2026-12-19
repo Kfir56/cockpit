@@ -135,6 +135,8 @@ declare module 'claude-code' {
       settingsOpen: string[]
       /** Whether the model and effort picker row is open. */
       picker: boolean
+      /** Whether the one-time welcome card shows now. */
+      welcome: boolean
       /** Skills something else loads every session (CLAUDE.md, a plugin hook). */
       autoSkills: AutoSkill[]
       hints: { draft: string; items: { kind: 'skill' | 'connector'; name: string; score: number }[] }

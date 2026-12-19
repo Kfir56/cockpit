@@ -41,6 +41,8 @@ const resetArmed = atom({ plugin: 'cockpit', key: 'resetArmed' } as const, false
 const pinQuery = atom({ plugin: 'cockpit', key: 'pinQuery' } as const, '')
 const settingsOpen = atom({ plugin: 'cockpit', key: 'settingsOpen' } as const, ['row'])
 const picker = atom({ plugin: 'cockpit', key: 'picker' } as const, false)
+// The welcome card. `welcomed` in $.store is what keeps it gone; this atom is only whether it shows now.
+const welcome = atom({ plugin: 'cockpit', key: 'welcome' } as const, false)
 const autoSkills = atom({ plugin: 'cockpit', key: 'autoSkills' } as const, [])
 const hints = atom({ plugin: 'cockpit', key: 'hints' } as const, { draft: '', items: [] })
 // Shape tag: prefs from before the settings pane are read again from $.store.
@@ -663,6 +665,9 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
     case 'settings':
       await $.ui.open({ id: SETTINGS_PANE, title: 'Band settings' })
       return 'Settings pane opened.'
+    case 'welcome':
+      await update($, welcome, () => true)
+      return 'Welcome card shown.'
     case 'skills':
       await $.ui.open({ id: SKILLS_PANE, title: 'Skills' })
       return 'Skills pane opened.'
@@ -696,6 +701,7 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
         '/band updates  Claude Code and cockpit versions, and how to update',
         '/band recap    what this session did, and what is left',
         '/band settings every option, in a pane',
+        '/band welcome  show the welcome card again',
         '/band pin <skill> · /band unpin <skill>   load a skill in every session',
         '/band reset    settings back to defaults (pinned skills and hidden modes stay)',
         '/band reset all   settings, pinned skills and hidden modes back to defaults',
@@ -857,6 +863,8 @@ export const register: Register = on => {
     // Saved once, for new and existing users alike: the first session writes cockpit data, so a later start would otherwise
     // read a new user as an existing one and hand them the 0.6.0 look.
     if (start.isNew) await $.store.set('prefs', start.prefs)
+    const welcomed = Boolean(await $.store.get('welcomed'))
+    await update($, welcome, () => !welcomed)
     await loadSaved($)
     await update($, model, () => null)
     try {
@@ -867,7 +875,7 @@ export const register: Register = on => {
       await $.command.register({
         name: 'band',
         description: 'Band: show/hide, stats, or turn chips on and off',
-        argumentHint: '[settings | skills | prompts | recap | changes | updates | stats | chips | on <chip> | off <chip> | pin <skill> | unpin <skill> | hide | show | reset [all]]',
+        argumentHint: '[settings | welcome | skills | prompts | recap | changes | updates | stats | chips | on <chip> | off <chip> | pin <skill> | unpin <skill> | hide | show | reset [all]]',
       })
     } catch {
       // A refused name must not stop the band from starting.
@@ -1740,9 +1748,52 @@ export const register: Register = on => {
         </Box>
       ) : null
 
+    const showWelcome = await read($, welcome)
+    const narrow = (e.props.bodyColumns ?? 120) < 90
+    const closeWelcome = async (chosen?: Prefs) => {
+      if (chosen) await savePrefs($, chosen)
+      await $.store.set('welcomed', true)
+      await update($, welcome, () => false)
+    }
+    const welcomeRow = showWelcome ? (
+      <Box key="welcome" flexDirection="column" gap="xs">
+        <Text size="caption" dimColor>
+          {narrow ? '👋 Cockpit is on. Pick a look:' : '👋 Cockpit is on. It shows how much room you have left, what Claude changed, and tips while you type. Pick a look:'}
+        </Text>
+        <Box key="welcome-buttons" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap="md" rowGap="xs">
+          {(['minimal', 'balanced', 'everything'] as PresetName[]).map(n => (
+            <Button
+              key={`welcome-${n}`}
+              plain
+              dimColor={pr.preset !== n}
+              label={`${pr.preset === n ? '●' : '○'} ${n[0]!.toUpperCase()}${n.slice(1)}`}
+              onPress={() => void closeWelcome(applyPreset(pr, n))}
+            />
+          ))}
+          {pr.preset === 'custom' ? <Button key="welcome-custom" plain label="● Custom" onPress={() => {}} /> : null}
+          <Button
+            key="welcome-details"
+            plain
+            dimColor
+            label="▸ details"
+            onPress={() => void (async () => { await update($, isOpen, () => true); await closeWelcome() })()}
+          />
+          <Button
+            key="welcome-settings"
+            plain
+            dimColor
+            label="⚙ settings"
+            onPress={() => void (async () => { await $.ui.open({ id: SETTINGS_PANE, title: 'Band settings' }); await closeWelcome() })()}
+          />
+          <Button key="welcome-ok" plain dimColor label="Got it ✕" onPress={() => void closeWelcome()} />
+        </Box>
+      </Box>
+    ) : null
+
     if (!open) {
       return (
         <Box flexDirection="column" gap="xs" paddingX="xs">
+          {welcomeRow}
           {hintRow}
           {row}
         </Box>
@@ -1887,6 +1938,7 @@ export const register: Register = on => {
 
     return (
       <Box flexDirection="column" gap="xs" paddingX="xs">
+        {welcomeRow}
         {hintRow}
         {row}
         <Box flexDirection="column" gap="xs" paddingX="sm" paddingY="xs" borderStyle="round" borderColor="promptBorder">
