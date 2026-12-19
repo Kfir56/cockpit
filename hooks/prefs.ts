@@ -67,7 +67,6 @@ export const DEFAULT_PREFS: Prefs = {
   hiddenModes: [],
   pinned: [],
   rows: 2,
-  extraChips: [],
   modelHint: true,
 }
 
@@ -100,7 +99,6 @@ export function normalizePrefs(raw: unknown): Prefs {
     hiddenModes: strings(r.hiddenModes, d.hiddenModes),
     pinned: strings(r.pinned, d.pinned),
     rows: r.rows === 1 ? 1 : 2,
-    extraChips: strings(r.extraChips, d.extraChips),
     modelHint: bool(r.modelHint, d.modelHint),
   }
 }

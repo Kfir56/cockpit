@@ -42,7 +42,7 @@ const picker = atom({ plugin: 'cockpit', key: 'picker' } as const, false)
 const autoSkills = atom({ plugin: 'cockpit', key: 'autoSkills' } as const, [])
 const hints = atom({ plugin: 'cockpit', key: 'hints' } as const, { draft: '', items: [] })
 // Shape tag: prefs from before the settings pane are read again from $.store.
-const prefs = atom({ plugin: 'cockpit', key: 'prefs' } as const, DEFAULT_PREFS, { shape: 'prefs-3' })
+const prefs = atom({ plugin: 'cockpit', key: 'prefs' } as const, DEFAULT_PREFS, { shape: 'prefs-4' })
 const life = atom({ plugin: 'cockpit', key: 'life' } as const, null)
 const banked = atom({ plugin: 'cockpit', key: 'banked' } as const, { usd: 0, mins: 0, tools: 0, turns: 0 })
 const isCounted = atom({ plugin: 'cockpit', key: 'isCounted' } as const, false)
@@ -615,13 +615,13 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
   switch (verb) {
     case 'toggle':
       await save({ ...p, isHidden: !p.isHidden })
-      return p.isHidden ? 'Usage band shown.' : 'Usage band hidden. `/band` shows it again.'
+      return p.isHidden ? 'Band shown.' : 'Band hidden. `/band` shows it again.'
     case 'show':
       await save({ ...p, isHidden: false })
-      return 'Usage band shown.'
+      return 'Band shown.'
     case 'hide':
       await save({ ...p, isHidden: true })
-      return 'Usage band hidden. `/band` shows it again.'
+      return 'Band hidden. `/band` shows it again.'
     case 'on':
     case 'off': {
       if (!chip || !CHIPS.includes(chip as Chip)) return `Name a chip: ${CHIPS.join(', ')}.`
@@ -843,7 +843,7 @@ export const register: Register = on => {
       await $.command.register({
         name: 'band',
         description: 'Usage band: show/hide, stats, or turn chips on and off',
-        argumentHint: '[stats | chips | updates | on <chip> | off <chip> | hide | show | reset]',
+        argumentHint: '[settings | skills | prompts | recap | changes | updates | stats | chips | on <chip> | off <chip> | pin <skill> | hide | show | reset]',
       })
     } catch {
       // A refused name must not stop the band from starting.

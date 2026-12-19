@@ -484,3 +484,11 @@ test('a recent check is reused: the web is not asked again within a few hours', 
   expect(fetched).toContain(NPM)
   await p.unmount()
 })
+
+test('old settings with extraChips still load, and help lists every verb', async ($, on) => {
+  stubEngine(on, { store: { prefs: { off: ['git', 'nope'], extraChips: ['effort'] } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const help = await $.command.run({ command: 'band', args: 'help' })
+  for (const v of ['chips', 'stats', 'settings', 'skills', 'prompts', 'recap', 'changes', 'updates', 'pin', 'reset']) expect(help.text).toContain(`/band ${v}`)
+  expect((await $.command.run({ command: 'band', args: 'hide' })).text).toBe('Band hidden. `/band` shows it again.')
+})

@@ -16,7 +16,7 @@ export type Git = { branch: string; added: number; removed: number }
 export type Banked = { usd: number; mins: number; tools: number; turns: number }
 export type Activity = { since: number; last: number; isBreakShown: boolean }
 
-/** Chips the row can show; `/usage off <chip>` hides one. */
+/** Chips the row can show; `/band off <chip>` hides one. */
 export type Chip = 'limits' | 'model' | 'git' | 'turn' | 'time' | 'counts' | 'cache' | 'streak' | 'cost' | 'modes' | 'changes' | 'risk' | 'updates'
 /** Something that can be updated: what runs now, the newest seen, and the command that updates it. */
 export type UpdateItem = { name: string; current: string; latest?: string; command: string }
@@ -64,8 +64,6 @@ export type Prefs = {
   pinned: string[]
   /** Rows the band may use: 1 puts chips that don't fit behind a +N button. */
   rows: number
-  /** More chips: 'effort', or 'plugin:<name>' for any enabled plugin. */
-  extraChips: string[]
   /** Suggest a model and effort level while typing. */
   modelHint: boolean
 }
