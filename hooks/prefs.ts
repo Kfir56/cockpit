@@ -3,7 +3,7 @@
 
 import type { CardSection, Chip, Prefs } from '../types'
 
-export const CHIPS: Chip[] = ['limits', 'model', 'git', 'turn', 'time', 'counts', 'cache', 'streak', 'cost', 'modes', 'changes', 'risk']
+export const CHIPS: Chip[] = ['limits', 'model', 'git', 'turn', 'time', 'counts', 'cache', 'streak', 'cost', 'modes', 'changes', 'risk', 'updates']
 
 export const CHIP_SHORT: Record<Chip, string> = {
   limits: 'Limits',
@@ -18,6 +18,7 @@ export const CHIP_SHORT: Record<Chip, string> = {
   modes: 'Modes',
   changes: 'Changes',
   risk: 'Risk',
+  updates: 'Updates',
 }
 
 export const CARD_SECTIONS: CardSection[] = ['context', 'limits', 'cache', 'session', 'today', 'streak', 'connected']
