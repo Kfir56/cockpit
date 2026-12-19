@@ -1749,7 +1749,10 @@ export const register: Register = on => {
       ) : null
 
     const showWelcome = await read($, welcome)
-    const narrow = (e.props.bodyColumns ?? 120) < 90
+    // The long caption is ~110 cells; the extra buttons need ~70. Below either, drop them so the card keeps to one line.
+    const cols = e.props.bodyColumns ?? 120
+    const narrow = cols < 120
+    const tight = cols < 70
     const closeWelcome = async (chosen?: Prefs) => {
       if (chosen) await savePrefs($, chosen)
       await $.store.set('welcomed', true)
@@ -1771,20 +1774,24 @@ export const register: Register = on => {
             />
           ))}
           {pr.preset === 'custom' ? <Button key="welcome-custom" plain label="● Custom" onPress={() => {}} /> : null}
-          <Button
-            key="welcome-details"
-            plain
-            dimColor
-            label="▸ details"
-            onPress={() => void (async () => { await update($, isOpen, () => true); await closeWelcome() })()}
-          />
-          <Button
-            key="welcome-settings"
-            plain
-            dimColor
-            label="⚙ settings"
-            onPress={() => void (async () => { await $.ui.open({ id: SETTINGS_PANE, title: 'Band settings' }); await closeWelcome() })()}
-          />
+          {tight ? null : (
+            <Button
+              key="welcome-details"
+              plain
+              dimColor
+              label="▸ details"
+              onPress={() => void (async () => { await update($, isOpen, () => true); await closeWelcome() })()}
+            />
+          )}
+          {tight ? null : (
+            <Button
+              key="welcome-settings"
+              plain
+              dimColor
+              label="⚙ settings"
+              onPress={() => void (async () => { await $.ui.open({ id: SETTINGS_PANE, title: 'Band settings' }); await closeWelcome() })()}
+            />
+          )}
           <Button key="welcome-ok" plain dimColor label="Got it ✕" onPress={() => void closeWelcome()} />
         </Box>
       </Box>
