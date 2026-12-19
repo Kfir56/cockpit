@@ -237,7 +237,7 @@ async function bank($: EngineInterface) {
   for (const key of ['mins', 'usd', 'tools'] as const) {
     if (session[key] <= rec[key]) continue
     if (rec[key] > 0 && !done.includes(key)) {
-      if (celebrate) $.ui.toast(`🏆 New record: ${names[key](session[key])}`, { key: `usage-record-${key}` })
+      if (celebrate) $.ui.toast(`🏆 New record: ${names[key](session[key])}`, { place: 'bar', key: `usage-record-${key}` })
       beaten.push(key)
     }
     rec[key] = session[key]
@@ -248,7 +248,7 @@ async function bank($: EngineInterface) {
   const unlocked = (await $.store.get('unlocked')) as string[] | undefined ?? []
   const facts: Facts = { life: lifetime, streak, todayUsd: days[today]!.usd, sessionMins: mins, files: s.files.length, hour: new Date(t).getHours() }
   const fresh = ACHIEVEMENTS.filter(a => !unlocked.includes(a.id) && a.test(facts))
-  if (celebrate) for (const a of fresh) $.ui.toast(`🏅 Achievement unlocked: ${a.name}`, { key: `usage-ach-${a.id}` })
+  if (celebrate) for (const a of fresh) $.ui.toast(`🏅 Achievement unlocked: ${a.name}`, { place: 'bar', key: `usage-ach-${a.id}` })
   const allUnlocked = [...unlocked, ...fresh.map(a => a.id)]
 
   await $.store.set('days', days)
@@ -280,7 +280,7 @@ async function bank($: EngineInterface) {
     if (level && !(await read($, alerted)).includes(key)) {
       $.ui.toast(
         level === 100 ? `💸 Daily budget reached: ${usd(spent)} of ${usd(budget)}` : `💸 80% of today's budget: ${usd(spent)} of ${usd(budget)}`,
-        { key: 'usage-budget' },
+        { place: 'bar', key: 'usage-budget' },
       )
       await update($, alerted, a => [...a, key].slice(-50))
     }
@@ -321,7 +321,7 @@ async function remember($: EngineInterface, u: Usage) {
     const key = `${r.kind}:${crossed}:${r.window}`
     if (crossed == null || shown.includes(key)) continue
     fresh.push(key)
-    $.ui.toast((ALERT_TEXT[r.kind] ?? r.kind).replace('{p}', String(clamp(r.percent))), { key: `usage-${r.kind}` })
+    $.ui.toast((ALERT_TEXT[r.kind] ?? r.kind).replace('{p}', String(clamp(r.percent))), { place: 'bar', key: `usage-${r.kind}` })
   }
   if (fresh.length) await update($, alerted, a => [...a, ...fresh].slice(-50))
 }
@@ -381,7 +381,7 @@ async function toggleMode($: EngineInterface, name: string) {
       : turnOn
       ? `${name} on. It applies from your next prompt.`
       : `${name} off. It applies from your next prompt.`,
-    { key: 'usage-mode' },
+    { place: 'bar', key: 'usage-mode' },
   )
 }
 
@@ -500,7 +500,7 @@ async function checkBreak($: EngineInterface, t: number) {
   if (!a || a.isBreakShown) return
   if (t - a.last > IDLE_GAP_MIN * 60000) return
   if (t - a.since < p.breakMinutes * 60000) return
-  $.ui.toast(`🧘 ${span(p.breakMinutes)} straight. Good moment to stretch and drink some water.`, { key: 'usage-break' })
+  $.ui.toast(`🧘 ${span(p.breakMinutes)} straight. Good moment to stretch and drink some water.`, { place: 'bar', key: 'usage-break' })
   await update($, activity, x => x && { ...x, isBreakShown: true })
 }
 
@@ -550,7 +550,7 @@ async function switchSession($: EngineInterface, pick: { model?: string; effort?
   if (id) await update($, model, () => modelName(id))
   await refreshEffort($)
   const now = [id ? modelName(id) : undefined, (await read($, effortNow)) ?? undefined].filter(Boolean).join(' · ')
-  $.ui.toast(`🧠 Now: ${now || 'unknown'}${said.length ? ` — ${said.join(' / ')}` : ''}`, { key: 'usage-switch' })
+  $.ui.toast(`🧠 Now: ${now || 'unknown'}${said.length ? ` — ${said.join(' / ')}` : ''}`, { place: 'bar', key: 'usage-switch' })
 }
 
 /** Skills that CLAUDE.md or a plugin hook asks Claude to use every session. */
@@ -596,7 +596,7 @@ async function togglePin($: EngineInterface, name: string) {
   await savePrefs($, { ...p, pinned })
   $.ui.toast(
     isPinned ? `/${name} unpinned.` : `📌 /${name} pinned. Claude loads it at the start of every new session.`,
-    { key: 'usage-pin' },
+    { place: 'bar', key: 'usage-pin' },
   )
 }
 
@@ -1255,11 +1255,11 @@ export const register: Register = on => {
         onSubmit={v => {
           const n = Math.round(Number(String(v).replace('%', '').trim()))
           if (!Number.isFinite(n) || n < 1 || n > 100) {
-            $.ui.toast('Type a number from 1 to 100.', { key: 'usage-pct' })
+            $.ui.toast('Type a number from 1 to 100.', { place: 'bar', key: 'usage-pct' })
             return
           }
           void savePrefs($, { ...p, ...apply(n) })
-          $.ui.toast(`${label}: ${n}%`, { key: 'usage-pct' })
+          $.ui.toast(`${label}: ${n}%`, { place: 'bar', key: 'usage-pct' })
         }}
       />
     )
