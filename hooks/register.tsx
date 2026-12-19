@@ -1880,7 +1880,33 @@ export const register: Register = on => {
     const topTools = [...tally].sort((a, b) => b[1] - a[1]).slice(0, 5)
 
     const has = (c: CardSection) => !pr.cardOff.includes(c)
+    const head = (key: string, text: string) => (
+      <Box key={key} paddingTop="xs">
+        <Text size="caption" weight="semibold" dimColor>{text}</Text>
+      </Box>
+    )
+    const group = (key: string, text: string, rows: RenderChildren[]) => {
+      const shown = rows.flat().filter(Boolean)
+      return shown.length ? [head(`h-${key}`, text), ...shown] : []
+    }
+    const riskNow = (await read($, risks)).filter(r => !pr.riskOff.includes(r))
+    const changedNow = await read($, lastTurn)
+    const changedPlus = changedNow.reduce((n, c) => n + (c.added ?? 0), 0)
+    const changedMinus = changedNow.reduce((n, c) => n + (c.removed ?? 0), 0)
+    const changesLine = !has('session') ? null : (
+      <Box key="d-changes" flexDirection="row" gap="sm" alignItems="center">
+        <Box width={10} flexShrink={0}><Text size="caption" dimColor>Changes</Text></Box>
+        <Text size="caption" tabular>
+          {changedNow.length ? `✎ ${changedNow.length} file${changedNow.length === 1 ? '' : 's'}${changedPlus || changedMinus ? ` +${changedPlus} −${changedMinus}` : ''}` : 'none yet'}
+        </Text>
+        <Button key="card-see" plain dimColor label="[see]" onPress={() => void $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' })} />
+        <Text size="caption" color={riskNow.length ? 'error' : undefined} dimColor={!riskNow.length}>
+          {riskNow.length ? `⚠ ${riskNow.join(' · ')}` : '⚠ none'}
+        </Text>
+      </Box>
+    )
     const details = [
+      ...group('room', 'Room left', [
       !has('context') ? null : <Box key="d-ctx" flexDirection="row" gap="sm" alignItems="center">
         <Box width={10} flexShrink={0}><Text size="caption" dimColor>Context</Text></Box>
         <Text size="caption" tabular>{`${k(u.context.tokens)} of ${k(u.context.window)} tokens`}</Text>
@@ -1908,12 +1934,41 @@ export const register: Register = on => {
             cacheWarm ? 'reply before it cools and the reply is cheaper and faster' : 'the next reply rereads the whole conversation',
           )
         : null,
+      ]),
+      ...group('session', 'This session', [
       !has('session') ? null : line(
         'd-session',
         'Session',
         `${span(hereMins)} · ${s.turns} prompts · ${s.tools} tool calls${topTools.length ? ` (mostly ${topTools.slice(0, 3).map(([n]) => n).join(', ')})` : ''}`,
         [perHour != null && `${usd(perHour)}/h`, perPrompt != null && `${usd(perPrompt)}/prompt`].filter(Boolean).join(' · ') || undefined,
       ),
+        changesLine,
+      ]),
+      ...group('prompts', 'Your prompts', [
+        ev && has('connected') ? (
+            <Box key="d-skills" flexDirection="row" gap="sm" alignItems="flex-start">
+              <Box width={10} flexShrink={0}><Text size="caption" dimColor>Skills</Text></Box>
+              <Box flexDirection="row" flexWrap="wrap" columnGap="sm" flexShrink={1} alignItems="center">
+                {skillNames.map(n => (
+                  <Button key={`used-${n}`} plain label={`/${n}`} onPress={() => void $.prompt.fill({ text: `/${n} ` })} />
+                ))}
+                <Button
+                  key="browse"
+                  plain
+                  dimColor
+                  label={`Browse all ${ev.skills.length} ▸`}
+                  onPress={() => void $.ui.open({ id: SKILLS_PANE, title: 'Skills' })}
+                />
+              </Box>
+            </Box>
+        ) : null,
+        ev && has('connected') ? (
+          <Box key="d-env-hint">
+            <Text size="caption" dimColor>Click a skill to start a prompt with it.</Text>
+          </Box>
+        ) : null,
+      ]),
+      ...group('today', 'Today', [
       l && has('today') ? line('d-today', 'Today', `${usd(l.todayUsd)} · ${span(l.todayMins)}`, `last 7 days ${usd(l.weekUsd)} · ${span(l.weekMins)}`) : null,
       l && has('streak')
         ? line(
@@ -1923,11 +1978,9 @@ export const register: Register = on => {
             `records: ${span(l.records.mins)} · ${usd(l.records.usd)} · ${l.records.tools} tools`,
           )
         : null,
-      ...(ev && has('connected')
-        ? [
-            <Box key="d-env-head" paddingTop="xs">
-              <Text size="caption" weight="semibold" dimColor>Your setup · click one to use it</Text>
-            </Box>,
+      ]),
+      ...group('setup', 'Your setup · click one to use it', [
+        ev && has('connected') ? (
             <Box key="d-conn" flexDirection="row" gap="sm" alignItems="flex-start">
               <Box width={10} flexShrink={0}><Text size="caption" dimColor>Connectors</Text></Box>
               <Box flexDirection="row" flexWrap="wrap" columnGap="md" rowGap="xs" flexShrink={1}>
@@ -1947,36 +2000,22 @@ export const register: Register = on => {
                     ))
                   : <Text size="caption" dimColor>none</Text>}
               </Box>
-            </Box>,
+            </Box>
+        ) : null,
+        ev && has('connected') ? (
             line(
               'd-plugins',
               'Plugins',
               ev.plugins.length ? ev.plugins.join(' · ') : 'none',
               ev.plugins.length ? `${ev.plugins.length} on` : undefined,
-            ),
-            <Box key="d-skills" flexDirection="row" gap="sm" alignItems="flex-start">
-              <Box width={10} flexShrink={0}><Text size="caption" dimColor>Skills</Text></Box>
-              <Box flexDirection="row" flexWrap="wrap" columnGap="sm" flexShrink={1} alignItems="center">
-                {skillNames.map(n => (
-                  <Button key={`used-${n}`} plain label={`/${n}`} onPress={() => void $.prompt.fill({ text: `/${n} ` })} />
-                ))}
-                <Button
-                  key="browse"
-                  plain
-                  dimColor
-                  label={`Browse all ${ev.skills.length} ▸`}
-                  onPress={() => void $.ui.open({ id: SKILLS_PANE, title: 'Skills' })}
-                />
-              </Box>
-            </Box>,
-            <Box key="d-env-hint">
-              <Text size="caption" dimColor>Click a connector or skill to start a prompt with it.</Text>
-            </Box>,
-          ]
-        : []),
+            )
+        ) : null,
+      ]),
       <Box key="d-foot" flexDirection="row" justifyContent="space-between" alignItems="center" paddingTop="xs">
         <Text size="caption" dimColor>/band stats · /band skills · /band settings</Text>
         <Box flexDirection="row" gap="md" alignItems="center">
+          <Button key="card-changes" plain dimColor label="Changes" onPress={() => void $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' })} />
+          <Button key="card-updates" plain dimColor label="Updates" onPress={() => void $.ui.open({ id: UPDATES_PANE, title: 'Updates' })} />
           <Button key="recap" plain dimColor label="Recap" onPress={() => void $.ui.open({ id: RECAP_PANE, title: 'This session' })} />
           <Button key="prompts" plain dimColor label="Prompts" onPress={() => void $.ui.open({ id: PROMPTS_PANE, title: 'Saved prompts' })} />
           <Button

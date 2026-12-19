@@ -918,3 +918,19 @@ test('every limit meter, spend included, sits on the room side', async ($, on) =
     USAGE.rateLimits.pop()
   }
 })
+
+test('the card shows headed groups and the footer opens Changes and Updates', async ($, on) => {
+  stubEngine(on)
+  const opened: string[] = []
+  on('ui.open', (_, e) => (opened.push(e.id), { value: { isPlaced: true } }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'toggle' })
+  for (const h of ['Room left', 'This session', 'Your prompts'])
+    expect((await ui.find({ type: 'Text', text: h }))?.text).toBe(h)
+  await ui.press({ key: 'card-changes' })
+  expect(opened.at(-1)).toBe('usage-changes')
+  await ui.press({ key: 'card-updates' })
+  expect(opened.at(-1)).toBe('usage-updates')
+  await ui.unmount()
+})
