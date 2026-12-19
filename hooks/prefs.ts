@@ -48,7 +48,8 @@ export const RISK_LABELS = [
 
 export const DEFAULT_PREFS: Prefs = {
   isHidden: false,
-  off: ['streak', 'counts'],
+  // Balanced preset (see presets.ts, a test keeps the two in step).
+  off: ['time', 'counts', 'streak', 'cost', 'modes'],
   alerts: true,
   ctxAlert: 85,
   limitAlert: 90,
@@ -68,6 +69,7 @@ export const DEFAULT_PREFS: Prefs = {
   pinned: [],
   rows: 2,
   modelHint: true,
+  preset: 'balanced',
 }
 
 /** Settings back to defaults. Pinned skills and hidden modes stay unless `all`. */
@@ -80,9 +82,8 @@ const bool = (v: unknown, fallback: boolean) => (typeof v === 'boolean' ? v : fa
 const strings = (v: unknown, fallback: string[]) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : fallback)
 
 /** Reads any stored prefs, from any earlier version, into the current shape. */
-export function normalizePrefs(raw: unknown): Prefs {
+export function normalizePrefs(raw: unknown, d: Prefs = DEFAULT_PREFS): Prefs {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
-  const d = DEFAULT_PREFS
   return {
     isHidden: bool(r.isHidden, d.isHidden),
     off: Array.isArray(r.off) ? (r.off.filter(c => CHIPS.includes(c as Chip)) as Chip[]) : d.off,
@@ -105,5 +106,6 @@ export function normalizePrefs(raw: unknown): Prefs {
     pinned: strings(r.pinned, d.pinned),
     rows: r.rows === 1 ? 1 : 2,
     modelHint: bool(r.modelHint, d.modelHint),
+    preset: r.preset === 'minimal' || r.preset === 'balanced' || r.preset === 'everything' ? r.preset : 'custom',
   }
 }

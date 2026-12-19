@@ -66,6 +66,8 @@ export type Prefs = {
   rows: number
   /** Suggest a model and effort level while typing. */
   modelHint: boolean
+  /** The preset the chips and typing helpers match; 'custom' once changed by hand. */
+  preset: 'minimal' | 'balanced' | 'everything' | 'custom'
 }
 
 export type ModelPick = { model: 'haiku' | 'sonnet' | 'opus'; effort: 'low' | 'medium' | 'high' | 'xhigh'; why: string }

@@ -1,5 +1,7 @@
 // @ts-nocheck -- stubs answer only the fields the mod reads; the module itself is fully type-checked.
 import { expect, mock, test } from 'claude-code/testing'
+import { PRESETS, V060_DEFAULTS, applyPreset } from '../hooks/presets'
+import { DEFAULT_PREFS } from '../hooks/prefs'
 
 const BAND = {
   plugin: 'cockpit',
@@ -83,7 +85,7 @@ function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store
 }
 
 test('the band shows meters, model, git and counts on every surface', async ($, on) => {
-  stubEngine(on)
+  stubEngine(on, { store: { days: {} } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.tool.call({ tool: 'Edit', file_path: '/a/b.ts', old_string: 'x', new_string: 'y' })
 
@@ -129,7 +131,7 @@ test('/band off git hides only that chip', async ($, on) => {
 })
 
 test('a narrow band puts what does not fit on a second row', async ($, on) => {
-  stubEngine(on)
+  stubEngine(on, { store: { days: {} } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop', props: { ...BAND.props, bodyColumns: 50 } })
@@ -332,7 +334,7 @@ test('a vague draft gets a tip', async ($, on) => {
 })
 
 test('a pinned skill reaches the system prompt of the next session', async ($, on) => {
-  stubEngine(on)
+  stubEngine(on, { store: { days: {} } })
   on('prompt.compose', () => ({ sections: [{ id: 'intro', text: 'hi', scope: 'shared' }] }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   expect((await $.command.run({ command: 'band', args: 'pin frontend-design' })).text).toMatch(/pinned/)
@@ -375,7 +377,7 @@ test('the streak chip shows from the first day when turned on', async ($, on) =>
 test('a mode chip turns its mode off and back on', async ($, on) => {
   const writes: string[] = []
   let flag = 'ponytail=full\n'
-  stubEngine(on, { run: e => {
+  stubEngine(on, { store: { days: {} }, run: e => {
     if (e.argv[0] === 'node' && e.argv[2]?.includes('rmSync')) {
       writes.push(`${e.argv[3]}=${e.argv[4]}`)
       flag = e.argv[4] ? `${e.argv[3]}=${e.argv[4]}\n` : ''
@@ -600,4 +602,58 @@ test('/band stats lists today, week, streak and achievements', async ($, on) => 
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const text = (await $.command.run({ command: 'band', args: 'stats' })).text
   for (const part of ['Today:', 'Last 7 days:', 'Streak:', 'Achievements']) expect(text).toContain(part)
+})
+
+test('a brand-new install starts on Balanced', async ($, on) => {
+  stubEngine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: '$1.50' })).toBe(undefined)
+  expect((await ui.find({ type: 'Text', text: 'main' }))?.text).toBe('main')
+})
+
+test('an existing user who never opened Settings keeps the 0.6.0 band', async ($, on) => {
+  stubEngine(on, { store: { days: { '2026-12-18': { usd: 1, mins: 30 } } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: '$1.50' }))?.text).toBe('$1.50')
+  const p = await pane($, 'usage-settings')
+  expect((await p.find({ type: 'Button', key: 'preset-custom' }))?.props.label).toBe('● Custom')
+})
+
+test('stored prefs keep their values and read as Custom', async ($, on) => {
+  stubEngine(on, { store: { prefs: { off: ['git'] } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const p = await pane($, 'usage-settings')
+  expect((await p.find({ type: 'Button', key: 'set-chip-git' }))?.props.label).toBe('○ Git')
+  expect((await p.find({ type: 'Button', key: 'preset-custom' }))?.props.label).toBe('● Custom')
+})
+
+test('picking Minimal then flipping a chip shows Custom', async ($, on) => {
+  stubEngine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const p = await pane($, 'usage-settings')
+  expect((await p.find({ type: 'Button', key: 'preset-balanced' }))?.props.label).toBe('● Balanced')
+  await p.press({ key: 'preset-minimal' })
+  expect((await p.find({ type: 'Button', key: 'preset-minimal' }))?.props.label).toBe('● Minimal')
+  await p.press({ key: 'set-chip-git' })
+  expect((await p.find({ type: 'Button', key: 'preset-custom' }))?.props.label).toBe('● Custom')
+})
+
+test('changing alerts keeps the preset, /band off flips it to Custom', async ($, on) => {
+  stubEngine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const p = await pane($, 'usage-settings')
+  await p.press({ key: 'preset-everything' })
+  await p.press({ key: 'set-shown' })
+  expect((await p.find({ type: 'Button', key: 'preset-everything' }))?.props.label).toBe('● Everything')
+  await $.command.run({ command: 'band', args: 'off cost' })
+  expect((await p.find({ type: 'Button', key: 'preset-custom' }))?.props.label).toBe('● Custom')
+})
+
+test('the default is Balanced and the 0.6.0 defaults stay frozen', async () => {
+  expect(DEFAULT_PREFS).toEqual(applyPreset(DEFAULT_PREFS, 'balanced'))
+  expect(PRESETS.balanced.off).toEqual(['time', 'counts', 'streak', 'cost', 'modes'])
+  expect(V060_DEFAULTS.off).toEqual(['streak', 'counts'])
+  expect(V060_DEFAULTS.preset).toBe('custom')
 })

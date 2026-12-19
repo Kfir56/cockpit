@@ -1,6 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderChildren, SessionMeasureInput, SessionUsage, Timer } from 'claude-code'
 
+import { applyPreset, startingPrefs, withPatch, type PresetName } from './presets'
 import { CARD_LABELS, CARD_SECTIONS, CHIPS, CHIP_SHORT, DEFAULT_PREFS, RISK_LABELS, normalizePrefs, resetPrefs } from './prefs'
 import { CONNECTOR_INFO, isBigJob, pickModel, suggest, vagueTip } from './suggest'
 import { CHECK_EVERY_MS, CLAUDE_LATEST_URL, COCKPIT_LATEST_URL, MIN_CLAUDE, buildItems, cmpVersion, isNewer, versionOf } from './updates'
@@ -43,7 +44,7 @@ const picker = atom({ plugin: 'cockpit', key: 'picker' } as const, false)
 const autoSkills = atom({ plugin: 'cockpit', key: 'autoSkills' } as const, [])
 const hints = atom({ plugin: 'cockpit', key: 'hints' } as const, { draft: '', items: [] })
 // Shape tag: prefs from before the settings pane are read again from $.store.
-const prefs = atom({ plugin: 'cockpit', key: 'prefs' } as const, DEFAULT_PREFS, { shape: 'prefs-4' })
+const prefs = atom({ plugin: 'cockpit', key: 'prefs' } as const, DEFAULT_PREFS, { shape: 'prefs-5' })
 const life = atom({ plugin: 'cockpit', key: 'life' } as const, null)
 const banked = atom({ plugin: 'cockpit', key: 'banked' } as const, { usd: 0, mins: 0, tools: 0, turns: 0 })
 const isCounted = atom({ plugin: 'cockpit', key: 'isCounted' } as const, false)
@@ -628,7 +629,7 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
     case 'off': {
       if (!chip || !CHIPS.includes(chip as Chip)) return `Name a chip: ${CHIPS.join(', ')}.`
       const off = verb === 'off' ? [...new Set([...p.off, chip as Chip])] : p.off.filter(c => c !== chip)
-      await save({ ...p, off })
+      await save(withPatch(p, { off }))
       return `${chip} ${verb}.`
     }
     case 'reset':
@@ -846,8 +847,15 @@ export const register: Register = on => {
     const u = await $.session.usage()
     await remember($, toUsage(u, u.startedAt))
     await update($, now, () => Date.now())
-    const savedPrefs = normalizePrefs(await $.store.get('prefs'))
-    await update($, prefs, () => savedPrefs)
+    const storedPrefs = await $.store.get('prefs')
+    let hasHistory = false
+    for (const k of ['prefs', 'days', 'lifetime', 'records', 'saved', 'unlocked', 'updatesSeen']) {
+      if ((await $.store.get(k)) != null) hasHistory = true
+    }
+    const start = startingPrefs(storedPrefs, hasHistory)
+    await update($, prefs, () => start.prefs)
+    // Written once, so an existing user keeps the 0.6.0 band and a new one keeps Balanced.
+    if (start.isNew && hasHistory) await $.store.set('prefs', start.prefs)
     await loadSaved($)
     await update($, model, () => null)
     try {
@@ -1235,7 +1243,7 @@ export const register: Register = on => {
     const armed = await read($, resetArmed)
     const query = (await read($, pinQuery)).trim().toLowerCase()
     const { Input } = $.ui.resolve(e)
-    const set = (patch: Partial<Prefs>) => () => void savePrefs($, { ...p, ...patch })
+    const set = (patch: Partial<Prefs>) => () => void savePrefs($, withPatch(p, patch))
     const flipIn = (list: string[], v: string) => (list.includes(v) ? list.filter(x => x !== v) : [...list, v])
 
     // A switch drawn as a pill: ● on, ○ off. Pills wrap, so a group stays short.
@@ -1260,7 +1268,7 @@ export const register: Register = on => {
         label={label}
         value={String(value)}
         options={values.map(v => ({ value: String(v), label: fmt(v) }))}
-        onSelect={v => void savePrefs($, { ...p, ...apply(Number(v)) })}
+        onSelect={v => void savePrefs($, withPatch(p, apply(Number(v))))}
       />
     )
     const note = (key: string, text: string) => <Text key={key} size="caption" dimColor>{text}</Text>
@@ -1277,7 +1285,7 @@ export const register: Register = on => {
             $.ui.toast('Type a number from 1 to 100.', { place: 'bar', key: 'usage-pct' })
             return
           }
-          void savePrefs($, { ...p, ...apply(n) })
+          void savePrefs($, withPatch(p, apply(n)))
           $.ui.toast(`${label}: ${n}%`, { place: 'bar', key: 'usage-pct' })
         }}
       />
@@ -1313,6 +1321,20 @@ export const register: Register = on => {
         <Box key="top" flexDirection="row" alignItems="center" gap="md">
           {pill('shown', 'Show the band', !p.isHidden, set({ isHidden: !p.isHidden }))}
           <Text size="caption" dimColor>Changes save as you click.</Text>
+        </Box>
+
+        <Box key="presets" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap="md" rowGap="xs">
+          <Text size="caption" dimColor>Start from:</Text>
+          {(['minimal', 'balanced', 'everything'] as PresetName[]).map(n => (
+            <Button
+              key={`preset-${n}`}
+              plain
+              dimColor={p.preset !== n}
+              label={`${p.preset === n ? '●' : '○'} ${n[0]!.toUpperCase()}${n.slice(1)}`}
+              onPress={() => void savePrefs($, applyPreset(p, n))}
+            />
+          ))}
+          <Button key="preset-custom" plain dimColor={p.preset !== 'custom'} label={`${p.preset === 'custom' ? '●' : '○'} Custom`} onPress={() => {}} />
         </Box>
 
         {group('row', 'The row', `${chipOn} of ${CHIPS.length} chips on`, [
