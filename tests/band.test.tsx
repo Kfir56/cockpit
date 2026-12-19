@@ -1,5 +1,5 @@
 // @ts-nocheck -- stubs answer only the fields the mod reads; the module itself is fully type-checked.
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 const BAND = {
   plugin: 'cockpit',
@@ -26,7 +26,7 @@ const USAGE = {
 }
 
 // Every engine call the mod makes, answered as the engine would.
-function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown; claude?: string; cockpit?: string; latest?: { claude?: string; cockpit?: string }; fetched?: string[] } = {}) {
+function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown; claude?: string; cockpit?: string; latest?: { claude?: string; cockpit?: string }; fetched?: string[]; toasts?: string[]; ownClock?: boolean } = {}) {
   const store: Record<string, unknown> = { ...seed.store }
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.usage', () => ({ value: USAGE }))
@@ -53,6 +53,7 @@ function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store
   on('fs.read', (_, e) =>
     /[\\/]cfg[\\/]\.ponytail-active$/.test(e.path) ? { value: 'full\n' } : { deny: 'missing' },
   )
+  on('session.measure', () => ({ changed: [] }))
   on('ui.status', () => ({ value: undefined }))
   on('tool.list', () => ({
     value: [
@@ -72,8 +73,11 @@ function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store
   on('store.get', (_, e) => ({ value: store[e.key] }))
   on('store.set', (_, e) => ((store[e.key] = e.value), { value: undefined }))
   on('command.register', () => ({ value: { command: 'band' } }))
-  on('clock.every', () => ({ value: undefined }))
-  on('clock.after', () => ({ value: undefined }))
+  on('ui.toast', (_, e) => (seed.toasts?.push(e.text), { value: undefined }))
+  if (!seed.ownClock) {
+    on('clock.every', () => ({ value: undefined }))
+    on('clock.after', () => ({ value: undefined }))
+  }
   on('tool.call', () => ({ result: {} }))
   on('command.run', (_, e) => (seed.ran?.push(`/${e.command} ${e.args}`), { text: seed.ran ? `${e.command} set` : '' }))
 }
@@ -260,6 +264,8 @@ test('the settings pane turns a chip off and the choice is saved', async ($, on)
 test('a risky command shows a warning chip until the next prompt', async ($, on) => {
   stubEngine(on)
   on('prompt.submit', (_, e) => ({ text: e.text }))
+  // The first prompt starts the activity; the test moves its start back 46 minutes.
+  on('state.set', (_, e, next) => (e.key === 'activity' && e.value ? next({ ...e, value: { ...e.value, since: e.value.since - 46 * 60000 } }) : next(e)))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.tool.call({ tool: 'Bash', command: 'git push --force origin main' })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
@@ -490,6 +496,7 @@ test('old settings with extraChips still load, and help lists every verb', async
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const help = await $.command.run({ command: 'band', args: 'help' })
   for (const v of ['chips', 'stats', 'settings', 'skills', 'prompts', 'recap', 'changes', 'updates', 'pin', 'reset']) expect(help.text).toContain(`/band ${v}`)
+  expect(help.text).toContain('/band reset all')
   expect((await $.command.run({ command: 'band', args: 'hide' })).text).toBe('Band hidden. `/band` shows it again.')
 })
 
@@ -512,4 +519,45 @@ test('Back to defaults needs a second click', async ($, on) => {
   expect((await p.find({ type: 'Button', key: 'set-chip-git' }))?.props.label).toBe('○ Git')
   await p.press({ key: 'set-defaults' })
   expect((await p.find({ type: 'Button', key: 'set-chip-git' }))?.props.label).toBe('● Git')
+})
+
+test('budget popups fire once at 80% and once at 100% per day', async ($, on) => {
+  const toasts: string[] = []
+  stubEngine(on, { store: { prefs: { budget: 2 } }, toasts })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const measure = (usd: number) => $.session.measure({ ...USAGE, cost: { usd } })
+  await measure(1.7)
+  await measure(2.1)
+  await measure(2.1)
+  expect(toasts.filter(t => t.includes("80% of today's budget"))).toHaveLength(1)
+  expect(toasts.filter(t => t.includes('Daily budget reached'))).toHaveLength(1)
+})
+
+// The test cannot move Date.now or write the activity start back, so a stretch of 46 minutes
+// is not possible here: a 0 minute limit stands in for "the limit has passed", a 45 minute one for "not yet".
+async function breakToasts($, on, breakMinutes: number) {
+  const toasts: string[] = []
+  stubEngine(on, { store: { prefs: { breakReminder: true, breakMinutes } }, toasts, ownClock: true })
+  const clock = mock.clock(on, { now: Date.now() })
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.submit({ text: 'keep going' })
+  await clock.advance(30_000)
+  await clock.advance(30_000)
+  return toasts.filter(x => x.includes('straight'))
+}
+
+test('break reminder shows after the set minutes of activity, once', async ($, on) => {
+  expect(await breakToasts($, on, 0)).toHaveLength(1)
+})
+
+test('break reminder stays quiet before the set minutes of activity', async ($, on) => {
+  expect(await breakToasts($, on, 45)).toHaveLength(0)
+})
+
+test('/band stats lists today, week, streak and achievements', async ($, on) => {
+  stubEngine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const text = (await $.command.run({ command: 'band', args: 'stats' })).text
+  for (const part of ['Today:', 'Last 7 days:', 'Streak:', 'Achievements']) expect(text).toContain(part)
 })
