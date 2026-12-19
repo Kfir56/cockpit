@@ -424,6 +424,7 @@ test('the updates chip stays hidden when everything is up to date', async ($, on
   const p = await pane($, 'usage-updates')
   expect((await p.find({ type: 'Text', text: '2.1.353 · up to date' }))?.text).toBe('2.1.353 · up to date')
   expect(await p.find({ type: 'Button', key: 'upd-copy-0' })).toBe(undefined)
+  expect(await p.find({ type: 'Button', key: 'upd-notes' })).toBe(undefined)
   await p.unmount()
 })
 
@@ -447,6 +448,10 @@ test('newer Claude Code and cockpit show as updates, with the command to copy', 
   expect((await p.find({ type: 'Text', text: 'claude update' }))?.text).toBe('claude update')
   await p.press({ key: 'upd-copy-0' })
   expect(copied[0]).toBe('claude update')
+  const notes = 'https://github.com/Kfir56/cockpit/blob/main/CHANGELOG.md'
+  expect((await p.find({ type: 'Text', text: `What's new: ${notes}` }))?.text).toBe(`What's new: ${notes}`)
+  await p.press({ key: 'upd-notes' })
+  expect(copied[1]).toBe(notes)
   await p.unmount()
 })
 

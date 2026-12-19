@@ -85,6 +85,7 @@ const SETTINGS_PANE = 'usage-settings'
 const CHANGES_PANE = 'usage-changes'
 const RECAP_PANE = 'usage-recap'
 const UPDATES_PANE = 'usage-updates'
+const CHANGELOG_URL = 'https://github.com/Kfir56/cockpit/blob/main/CHANGELOG.md'
 /** Actions worth a second look: what a tool call does, and a short label. */
 const RISKS: [RegExp, string][] = [
   [/\bgit\s+push\b.*(--force|-f\b)/, 'force push'],
@@ -1128,6 +1129,12 @@ export const register: Register = on => {
                   {isDue ? `${x.current} → ${x.latest}` : x.latest ? `${x.current} · up to date` : `${x.current} · newest unknown`}
                 </Text>
               </Box>
+              {isDue && x.name.startsWith('cockpit') ? (
+                <Box key="upd-news" flexDirection="row" gap="sm" alignItems="center">
+                  <Text size="caption" dimColor>{`What's new: ${CHANGELOG_URL}`}</Text>
+                  <Button key="upd-notes" plain label="Copy" onPress={press => void $.ui.copy({ text: CHANGELOG_URL, surface: press.surface })} />
+                </Box>
+              ) : null}
               {isDue ? (
                 <Box key={`upd-cmd-${i}`} flexDirection="row" gap="sm" alignItems="center">
                   <Box mono><Text size="caption">{x.command}</Text></Box>
