@@ -1,7 +1,7 @@
 // @ts-nocheck -- stubs answer only the fields the mod reads; the module itself is fully type-checked.
 import { expect, mock, test } from 'claude-code/testing'
 import { PRESETS, V060_DEFAULTS, applyPreset } from '../hooks/presets'
-import { CHIPS, CHIP_HELP, DEFAULT_PREFS, SETTINGS_GROUPS } from '../hooks/prefs'
+import { CHIPS, CHIP_HELP, DEFAULT_PREFS, SETTINGS_GROUPS, normalizePrefs } from '../hooks/prefs'
 import { THEMES, THEME_NAMES, color } from '../hooks/theme'
 
 const BAND = {
@@ -1016,6 +1016,9 @@ test('presets and a bad stored theme never change the theme', async ($, on) => {
   expect(applyPreset({ ...DEFAULT_PREFS, theme: 'mono' }, 'everything').theme).toBe('mono')
   expect(V060_DEFAULTS.theme).toBe('default')
   expect(DEFAULT_PREFS.theme).toBe('default')
+  expect(normalizePrefs({ theme: 'nonsense' } as never).theme).toBe('default')
+  const { theme: _t, ...old } = DEFAULT_PREFS
+  expect(normalizePrefs(old as never).theme).toBe('default')
   await p.unmount()
 })
 

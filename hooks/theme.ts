@@ -2,6 +2,8 @@
 // colours (never hex, so a theme follows the person's light and dark mode).
 // `undefined` means plain text. Red (`bad` = error) means danger in every theme.
 
+import type { ThemeKey } from 'claude-code'
+
 export type ThemeName = 'default' | 'calm' | 'mono' | 'contrast'
 /**
  * good: meters under 60%, warm cache. warn: 60-84%, cooling cache, pace warning.
@@ -12,7 +14,7 @@ export type Role = 'good' | 'warn' | 'bad' | 'accent' | 'link' | 'track'
 
 export const THEME_NAMES: ThemeName[] = ['default', 'calm', 'mono', 'contrast']
 
-export const THEMES: Record<ThemeName, Record<Role, string | undefined>> = {
+export const THEMES: Record<ThemeName, Record<Role, ThemeKey | undefined>> = {
   // Exactly the colours 0.8.0 drew.
   default: { good: 'success', warn: 'warning', bad: 'error', accent: 'claude', link: 'suggestion', track: 'promptBorder' },
   // Cooler, quieter keys instead of bright green and orange.

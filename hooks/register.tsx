@@ -12,6 +12,18 @@ import type { UpdatesSeen } from './updates'
 import type { AutoSkill, CardSection, FileChange, ModelPick, Todo } from '../types'
 import type { Chip, Day, Life, Lifetime, Limit, Pace, Prefs, Records, Stats, Usage } from '../types'
 
+// One meter bar, shared by the band and the theme preview in Settings.
+// A bar needs a fill even when the theme draws the role plain.
+const BAR_W = 5
+function themedBar(Box: any, th: ThemeName, surface: string, pct: number, w = BAR_W) {
+  const size = surface === 'terminal' ? 1 : 0.3
+  return (
+    <Box width={w} height={size} backgroundColor={color(th, 'track', surface)}>
+      {pct ? <Box width={`${pct}%`} height={size} backgroundColor={color(th, roleFor(pct), surface) ?? 'text'} /> : null}
+    </Box>
+  )
+}
+
 // A slim row above the prompt: usage meters, model, git, turn timer, what the
 // last turn changed, risk warnings, cache and cost. While typing it suggests
 // skills and connectors and flags vague prompts. ▸ opens a details card with
@@ -1437,9 +1449,7 @@ export const register: Register = on => {
           <Box key="theme-preview" flexDirection="row" columnGap="md" alignItems="center">
             {[30, 70, 90].map(v => (
               <Box key={`pv-${v}`} flexDirection="row" gap="xs" alignItems="center">
-                <Box width={5} height={e.surface === 'terminal' ? 1 : 0.3} backgroundColor={color(p.theme, 'track', e.surface)}>
-                  <Box width={`${v}%`} height={e.surface === 'terminal' ? 1 : 0.3} backgroundColor={color(p.theme, roleFor(v), e.surface) ?? 'text'} />
-                </Box>
+                {themedBar(Box, p.theme, e.surface, v)}
                 <Text size="caption" weight={isBold(p.theme) ? 'bold' : 'medium'} tabular color={v < 60 ? undefined : color(p.theme, roleFor(v), e.surface)}>{`${v}%`}</Text>
               </Box>
             ))}
@@ -1531,17 +1541,10 @@ export const register: Register = on => {
     const shows = (c: Chip) => !pr.off.includes(c)
 
     // Sizes are text cells on every surface.
-    const BAR_W = 5
-    const BAR_H = isTerminal ? 1 : 0.3
     const th: ThemeName = pr.theme
     const hue = (r: Role) => color(th, r, e.surface)
     const strong = isBold(th) ? ('bold' as const) : ('medium' as const)
-    // A bar needs a fill even when the theme draws the role plain.
-    const bar = (pct: number, w = BAR_W) => (
-      <Box width={w} height={BAR_H} backgroundColor={hue('track')}>
-        {pct ? <Box width={`${pct}%`} height={BAR_H} backgroundColor={hue(roleFor(pct)) ?? 'text'} /> : null}
-      </Box>
-    )
+    const bar = (pct: number, w?: number) => themedBar(Box, th, e.surface, pct, w)
 
     const meter = (key: string, label: string, raw?: number, extra?: string) => {
       const pct = raw == null ? undefined : clamp(raw)
