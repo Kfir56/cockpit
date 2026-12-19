@@ -3,6 +3,8 @@
 A slim band above the Claude Code prompt that keeps the things you would otherwise
 go looking for in one row, and helps you write a better prompt before you send it.
 
+<!-- screenshots of the band and the details card go here -->
+
 Works in the Claude desktop app, the terminal and VS Code. Needs Claude Code 2.1.352 or later.
 
 ## What it solves
@@ -62,7 +64,22 @@ Pick a starting look with one click, in Settings or on the welcome card the firs
 | Balanced (new installs) | Minimal plus Model, Changes, Timer, Cache and Git | Suggestions, tips and model fit on |
 | Everything | Every chip, with a second row | Everything on |
 
-New installs start on Balanced. If you used cockpit before, your band stays exactly as it was and shows Custom. Presets only touch the chips, the second row, the details card sections and the typing helpers. Alerts, budget, risk list, short labels, meters and pins stay as you set them.
+New installs start on Balanced. If you used cockpit before, your band stays exactly as it was and shows Custom. Presets only touch the chips, the second row, the details card sections and the typing helpers. Alerts, budget, risk list, short labels, meters, theme and pins stay as you set them.
+
+## Themes
+
+Settings, Look, Colours. Four choices; red always means danger in all of them.
+
+| Theme | For |
+| --- | --- |
+| Default | Green, orange and red, as before. |
+| Calm | Quieter cool colours for the fine states, if the bright ones tire you. |
+| Mono | No green or orange: only danger is red. Line counts keep their diff colours. |
+| Contrast | The strong colours in bold, easier to read at a glance. |
+
+A small preview in Settings shows each theme's meter at 30%, 70% and 90%. Themes use your Claude Code colours, so they follow light and dark mode. Presets never change your theme.
+
+In Mono a 70% value looks the same as 30% (no orange warning); the red at danger still shows.
 
 ## Every chip, in one sentence
 
@@ -92,31 +109,31 @@ On the band, room-left chips (Context, limits, cache) sit on the left, then safe
 - **Room left**: Context, limits, cache and cost chips (on the band, Cost sits with the other chips on the right), popups at any percent you type (1 to 100), and a daily budget.
 - **Safety**: risk, changes, git, timer and updates chips, and which risky actions to watch.
 - **While you type**: the model chip, suggestions, vague-prompt tips, model and thinking suggestions, and how many to show.
-- **Look**: the modes chip and which modes to show, a second row or `+N more`, short labels, meter bars.
+- **Look**: the modes chip and which modes to show, a second row or `+N more`, short labels, meter bars, and the colour theme.
 - **Details card**: which sections to show.
 - **Skills in every session**: the skills your CLAUDE.md or a plugin hook already loads, plus skills you pin. Type to find a skill and pin it; Claude loads pinned skills at the start of each new session.
 - **Fun**: streak, time and counts chips, a break reminder and record popups.
 
-Back to defaults and `/band reset` return to Balanced. Pinned skills and hidden modes stay.
+Back to defaults and `/band reset` return to Balanced and reset the theme to Default too. Pinned skills and hidden modes stay.
 
 ## Commands
 
 ```
-/band            show or hide the band
+/band          show or hide the band
 /band hide · /band show   hide or show the band
-/band settings   every option
-/band welcome    show the welcome card again
-/band skills     browse and pin skills
-/band prompts    saved prompts
-/band recap      what this session did, and what is left
-/band changes    what the last turn changed
-/band updates    versions, and how to update
-/band stats      today, week, streak, records, achievements
-/band chips      which chips are on
-/band off <chip> · /band on <chip>
-/band pin <skill> · /band unpin <skill>
-/band reset      settings back to Balanced (keeps pinned skills and hidden modes)
-/band reset all  everything back to Balanced, pins and hidden modes included
+/band stats    today, week, streak, records, achievements
+/band skills   browse every skill, click one to use it
+/band chips    which chips are on
+/band off <chip> · /band on <chip>   (chip names are listed by /band help)
+/band prompts  saved prompts: use, add, delete
+/band changes  what the last turn changed
+/band updates  Claude Code and cockpit versions, and how to update
+/band recap    what this session did, and what is left
+/band settings every option, in a pane
+/band welcome  show the welcome card again
+/band pin <skill> · /band unpin <skill>   load a skill in every session
+/band reset    settings back to Balanced (pinned skills and hidden modes stay)
+/band reset all   settings, pinned skills and hidden modes back to Balanced
 ```
 
 ### Outside the band

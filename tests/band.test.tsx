@@ -1,7 +1,8 @@
 // @ts-nocheck -- stubs answer only the fields the mod reads; the module itself is fully type-checked.
 import { expect, mock, test } from 'claude-code/testing'
 import { PRESETS, V060_DEFAULTS, applyPreset } from '../hooks/presets'
-import { CHIPS, CHIP_HELP, DEFAULT_PREFS, SETTINGS_GROUPS } from '../hooks/prefs'
+import { CHIPS, CHIP_HELP, DEFAULT_PREFS, SETTINGS_GROUPS, normalizePrefs } from '../hooks/prefs'
+import { THEMES, THEME_NAMES, color } from '../hooks/theme'
 
 const BAND = {
   plugin: 'cockpit',
@@ -965,4 +966,104 @@ test('a hidden bypass warning comes back when the mode changes and returns withi
   await turn('t2')
   expect((await ui.find({ type: 'Text', text: /bypass permissions on/ }))?.text).toBe('⚠ bypass permissions on')
   await ui.unmount()
+})
+
+test('every theme keeps red for danger', async () => {
+  for (const t of THEME_NAMES) for (const s of ['desktop', 'terminal']) expect(color(t, 'bad', s)).toBe('error')
+  expect(THEME_NAMES).toEqual(['default', 'calm', 'mono', 'contrast'])
+  // Named keys only, no hex.
+  for (const t of THEME_NAMES) for (const v of Object.values(THEMES[t])) expect(v === undefined || /^[A-Za-z]+$/.test(v)).toBe(true)
+})
+
+test('the Mono theme draws a 90% limit in red and a 40% one plain', async ($, on) => {
+  stubEngine(on, { store: { prefs: { theme: 'mono' } } })
+  USAGE.rateLimits[0].percentUsed = 90
+  try {
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect((await ui.find({ type: 'Text', text: '90%' }))?.props.color).toBe('error')
+    expect((await ui.find({ type: 'Text', text: '31%' }))?.props.color).toBe(undefined)
+    await ui.unmount()
+  } finally {
+    USAGE.rateLimits[0].percentUsed = 40
+  }
+})
+
+test('picking a theme in Settings saves it', async ($, on) => {
+  const sets: unknown[] = []
+  stubEngine(on, { store: { days: {} }, sets })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  let p = await pane($, 'usage-settings')
+  await p.press({ key: 'grp-look' })
+  expect((await p.find({ type: 'Button', key: 'theme-calm' }))?.props.label).toBe('○ Calm')
+  expect((await p.find({ type: 'Button', key: 'theme-default' }))?.props.label).toBe('● Default')
+  await p.press({ key: 'theme-calm' })
+  expect(sets.at(-1)?.theme).toBe('calm')
+  await p.unmount()
+  p = await pane($, 'usage-settings')
+  expect((await p.find({ type: 'Button', key: 'theme-calm' }))?.props.label).toBe('● Calm')
+  // preview strip: three meters in the chosen theme
+  expect((await p.find({ type: 'Text', text: '30%' }))?.text).toBe('30%')
+  expect((await p.find({ type: 'Text', text: '70%' }))?.props.color).toBe(THEMES.calm.warn)
+  expect((await p.find({ type: 'Text', text: '90%' }))?.props.color).toBe('error')
+  await p.unmount()
+})
+
+test('presets and a bad stored theme never change the theme', async ($, on) => {
+  stubEngine(on, { store: { prefs: { theme: 'nonsense', preset: 'custom' } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const p = await pane($, 'usage-settings')
+  await p.press({ key: 'grp-look' })
+  expect((await p.find({ type: 'Button', key: 'theme-default' }))?.props.label).toBe('● Default')
+  expect(applyPreset({ ...DEFAULT_PREFS, theme: 'mono' }, 'everything').theme).toBe('mono')
+  expect(V060_DEFAULTS.theme).toBe('default')
+  expect(DEFAULT_PREFS.theme).toBe('default')
+  expect(normalizePrefs({ theme: 'nonsense' } as never).theme).toBe('default')
+  const { theme: _t, ...old } = DEFAULT_PREFS
+  expect(normalizePrefs(old as never).theme).toBe('default')
+  await p.unmount()
+})
+
+test('a reload without a new session keeps saved settings when a pin is saved', async ($, on) => {
+  const sets: unknown[] = []
+  stubEngine(on, { sets, store: { prefs: { ...DEFAULT_PREFS, preset: 'custom', isHidden: true, off: ['git'] } } })
+  // No session.start: the prefs atom is absent, as after a hot reload with a new shape tag.
+  expect((await $.command.run({ command: 'band', args: 'pin frontend-design' })).text).toMatch(/pinned/)
+  const saved = sets.at(-1) as { isHidden: boolean; off: string[]; pinned: string[] }
+  expect(saved.isHidden).toBe(true)
+  expect(saved.off).toEqual(['git'])
+  expect(saved.pinned).toContain('frontend-design')
+})
+
+test('the default theme draws exactly the colours 0.8.0 drew', async ($, on) => {
+  stubEngine(on, { latest: { claude: '2.1.360' } })
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  const saved = USAGE.rateLimits
+  USAGE.rateLimits = [
+    { kind: 'five_hour', percentUsed: 30 },
+    { kind: 'seven_day', percentUsed: 70 },
+    { kind: 'spend_limit', percentUsed: 90 },
+  ]
+  try {
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    for (const surface of ['desktop', 'terminal'] as const) {
+      const track = surface === 'terminal' ? 'userMessageBackground' : 'promptBorder'
+      const ui = await $.ui.mount({ ...BAND, surface })
+      expect((await ui.find({ type: 'Text', text: '30%' }))?.props.color).toBe(undefined)
+      expect((await ui.find({ type: 'Text', text: '70%' }))?.props.color).toBe('warning')
+      expect((await ui.find({ type: 'Text', text: '90%' }))?.props.color).toBe('error')
+      const fills = (await ui.findAll({ type: 'Box' })).map(b => b.props?.backgroundColor).filter(Boolean)
+      expect(fills.filter(c => c === track)).toHaveLength(4)
+      expect(fills.filter(c => c !== track).sort()).toEqual(['error', 'success', 'success', 'warning'])
+      await ui.unmount()
+    }
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await $.turn.start({ text: 'go', turnId: 't1' })
+    expect((await ui.find({ type: 'Text', text: '⬆ 1 update' }))?.props.color).toBe('suggestion')
+    expect((await ui.find({ type: 'Text', text: /^0:0\d$/ }))?.props.color).toBe('claude')
+    await ui.unmount()
+  } finally {
+    USAGE.rateLimits = saved
+  }
 })
