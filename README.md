@@ -58,6 +58,7 @@ stay between sessions.
 
 ```
 /band            show or hide the band
+/band hide · /band show   hide or show the band
 /band settings   every option
 /band skills     browse and pin skills
 /band prompts    saved prompts
@@ -65,9 +66,11 @@ stay between sessions.
 /band changes    what the last turn changed
 /band updates    versions, and how to update
 /band stats      today, week, streak, records, achievements
+/band chips      which chips are on
 /band off <chip> · /band on <chip>
 /band pin <skill> · /band unpin <skill>
-/band reset      settings back to defaults
+/band reset      settings back to defaults (keeps pinned skills and hidden modes)
+/band reset all  everything back to defaults, pins and hidden modes included
 ```
 
 ### Outside the band
@@ -101,6 +104,23 @@ folder only.
 
 In the desktop app, where `/plugin` does not run: click + next to the prompt box, then
 Plugins, Add marketplace with `Kfir56/cockpit`, then Add plugin.
+
+## Band not showing?
+
+- Check Claude Code is 2.1.352 or later. Run `claude update`, then restart.
+- Run `/band show`: the band may be hidden.
+- Check cockpit is installed with user scope (`claude plugin install cockpit --marketplace Kfir56/cockpit --scope user`). A project or local install only works in one folder.
+- Restart Claude Code after installing.
+
+## Uninstall
+
+```
+claude plugin uninstall cockpit
+```
+
+In the desktop app: Plugins, then Remove next to cockpit.
+
+Add `--keep-data` to keep the plugin's saved data (your totals and settings), and `--scope project` or `--scope local` if you installed it for one folder only.
 
 ## Privacy
 

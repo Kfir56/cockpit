@@ -67,8 +67,12 @@ export const DEFAULT_PREFS: Prefs = {
   hiddenModes: [],
   pinned: [],
   rows: 2,
-  extraChips: [],
   modelHint: true,
+}
+
+/** Settings back to defaults. Pinned skills and hidden modes stay unless `all`. */
+export function resetPrefs(p: Prefs, all: boolean): Prefs {
+  return all ? DEFAULT_PREFS : { ...DEFAULT_PREFS, pinned: p.pinned, hiddenModes: p.hiddenModes }
 }
 
 const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback)
@@ -100,7 +104,6 @@ export function normalizePrefs(raw: unknown): Prefs {
     hiddenModes: strings(r.hiddenModes, d.hiddenModes),
     pinned: strings(r.pinned, d.pinned),
     rows: r.rows === 1 ? 1 : 2,
-    extraChips: strings(r.extraChips, d.extraChips),
     modelHint: bool(r.modelHint, d.modelHint),
   }
 }

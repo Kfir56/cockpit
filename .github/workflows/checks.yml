@@ -1,0 +1,41 @@
+name: checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  manifest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: JSON files parse
+        run: |
+          for f in .claude-plugin/*.json hooks/hooks.json; do
+            [ -f "$f" ] || continue
+            node -e "JSON.parse(require('fs').readFileSync(process.argv[1]))" "$f"
+          done
+      # The tests and the type check run on the maintainer's PC, not here.
+      - name: Validate plugin
+        continue-on-error: true
+        run: |
+          npm i -g @anthropic-ai/claude-code
+          claude plugin validate .

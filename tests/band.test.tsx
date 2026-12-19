@@ -1,5 +1,5 @@
 // @ts-nocheck -- stubs answer only the fields the mod reads; the module itself is fully type-checked.
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 const BAND = {
   plugin: 'cockpit',
@@ -26,7 +26,7 @@ const USAGE = {
 }
 
 // Every engine call the mod makes, answered as the engine would.
-function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown; claude?: string; cockpit?: string; latest?: { claude?: string; cockpit?: string }; fetched?: string[] } = {}) {
+function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown; claude?: string; cockpit?: string; latest?: { claude?: string; cockpit?: string }; fetched?: string[]; toasts?: string[]; gets?: string[]; ownClock?: boolean } = {}) {
   const store: Record<string, unknown> = { ...seed.store }
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.usage', () => ({ value: USAGE }))
@@ -53,6 +53,7 @@ function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store
   on('fs.read', (_, e) =>
     /[\\/]cfg[\\/]\.ponytail-active$/.test(e.path) ? { value: 'full\n' } : { deny: 'missing' },
   )
+  on('session.measure', () => ({ changed: [] }))
   on('ui.status', () => ({ value: undefined }))
   on('tool.list', () => ({
     value: [
@@ -69,11 +70,14 @@ function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store
     ],
   }))
   on('settings.read', () => ({ value: { 'ponytail@ponytail': true, 'hyperframes@hyperframes': false } }))
-  on('store.get', (_, e) => ({ value: store[e.key] }))
+  on('store.get', (_, e) => (seed.gets?.push(e.key), { value: store[e.key] }))
   on('store.set', (_, e) => ((store[e.key] = e.value), { value: undefined }))
   on('command.register', () => ({ value: { command: 'band' } }))
-  on('clock.every', () => ({ value: undefined }))
-  on('clock.after', () => ({ value: undefined }))
+  on('ui.toast', (_, e) => (seed.toasts?.push(e.text), { value: undefined }))
+  if (!seed.ownClock) {
+    on('clock.every', () => ({ value: undefined }))
+    on('clock.after', () => ({ value: undefined }))
+  }
   on('tool.call', () => ({ result: {} }))
   on('command.run', (_, e) => (seed.ran?.push(`/${e.command} ${e.args}`), { text: seed.ran ? `${e.command} set` : '' }))
 }
@@ -420,6 +424,7 @@ test('the updates chip stays hidden when everything is up to date', async ($, on
   const p = await pane($, 'usage-updates')
   expect((await p.find({ type: 'Text', text: '2.1.353 · up to date' }))?.text).toBe('2.1.353 · up to date')
   expect(await p.find({ type: 'Button', key: 'upd-copy-0' })).toBe(undefined)
+  expect(await p.find({ type: 'Button', key: 'upd-notes' })).toBe(undefined)
   await p.unmount()
 })
 
@@ -443,6 +448,10 @@ test('newer Claude Code and cockpit show as updates, with the command to copy', 
   expect((await p.find({ type: 'Text', text: 'claude update' }))?.text).toBe('claude update')
   await p.press({ key: 'upd-copy-0' })
   expect(copied[0]).toBe('claude update')
+  const notes = 'https://github.com/Kfir56/cockpit/blob/main/CHANGELOG.md'
+  expect((await p.find({ type: 'Text', text: `What's new: ${notes}` }))?.text).toBe(`What's new: ${notes}`)
+  await p.press({ key: 'upd-notes' })
+  expect(copied[1]).toBe(notes)
   await p.unmount()
 })
 
@@ -483,4 +492,112 @@ test('a recent check is reused: the web is not asked again within a few hours', 
   await p.press({ key: 'upd-check' })
   expect(fetched).toContain(NPM)
   await p.unmount()
+})
+
+test('old settings with extraChips still load, and help lists every verb', async ($, on) => {
+  stubEngine(on, { store: { prefs: { off: ['git', 'nope'], extraChips: ['effort'] } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const help = await $.command.run({ command: 'band', args: 'help' })
+  for (const v of ['chips', 'stats', 'settings', 'skills', 'prompts', 'recap', 'changes', 'updates', 'pin', 'reset', 'hide', 'show']) expect(help.text).toContain(`/band ${v}`)
+  expect(help.text).toContain('/band reset all')
+  expect((await $.command.run({ command: 'band', args: 'hide' })).text).toBe('Band hidden. `/band` shows it again.')
+})
+
+test('reset keeps pinned skills unless asked for all', async ($, on) => {
+  stubEngine(on, { store: { prefs: { pinned: ['tdd'], hiddenModes: ['caveman'], off: ['git'] } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'band', args: 'reset' })
+  expect((await $.command.run({ command: 'band', args: 'pin' })).text).toContain('/tdd')
+  expect((await $.command.run({ command: 'band', args: 'chips' })).text).toContain('● git')
+  await $.command.run({ command: 'band', args: 'reset all' })
+  expect((await $.command.run({ command: 'band', args: 'pin' })).text).toContain('No pinned skills')
+})
+
+test('Back to defaults needs a second click', async ($, on) => {
+  stubEngine(on, { store: { prefs: { off: ['git'] } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const p = await pane($, 'usage-settings')
+  await p.press({ key: 'set-defaults' })
+  expect((await p.find({ type: 'Button', key: 'set-defaults' }))?.props.label).toBe('Sure? Reset settings (pins and hidden modes stay)')
+  expect((await p.find({ type: 'Button', key: 'set-chip-git' }))?.props.label).toBe('○ Git')
+  await p.press({ key: 'set-defaults' })
+  expect((await p.find({ type: 'Button', key: 'set-chip-git' }))?.props.label).toBe('● Git')
+})
+
+test('typing events are computed once per pause, whichever event fires', async ($, on) => {
+  const gets: string[] = []
+  stubEngine(on, { ownClock: true, gets })
+  const clock = mock.clock(on, { now: Date.now() })
+  const text = 'deploy the frontend design to vercel production'
+  on('prompt.edit', () => ({ text, cursor: 0 }))
+  on('prompt.change', (_, e) => ({ text: e.text }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const before = gets.filter(k => k === 'picks').length
+  const edit = () => $.prompt.edit({ origin: { kind: 'person' }, text: '', cursor: 0, start: 0, end: 0, inputText: 'x' })
+  await edit()
+  await $.prompt.change({ text, cursor: 0, origin: { kind: 'history' } })
+  await edit()
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Button', key: 'hint-frontend-design' })).toBe(undefined)
+  expect(gets.filter(k => k === 'picks').length).toBe(before)
+  await clock.advance(400)
+  expect(gets.filter(k => k === 'picks').length).toBe(before + 1)
+  expect((await ui.find({ type: 'Button', key: 'hint-frontend-design' }))?.key).toBe('hint-frontend-design')
+  await ui.unmount()
+})
+
+test('Back to defaults asks again after the pane is closed and reopened', async ($, on) => {
+  stubEngine(on, { store: { prefs: { off: ['git'] } } })
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  let p = await pane($, 'usage-settings')
+  await p.press({ key: 'set-defaults' })
+  expect((await p.find({ type: 'Button', key: 'set-defaults' }))?.props.label).toBe('Sure? Reset settings (pins and hidden modes stay)')
+  await p.unmount()
+  await $.command.run({ command: 'band', args: 'settings' })
+  p = await pane($, 'usage-settings')
+  expect((await p.find({ type: 'Button', key: 'set-defaults' }))?.props.label).toBe('Back to defaults')
+  await p.unmount()
+})
+
+test('budget popups fire once at 80% and once at 100% per day', async ($, on) => {
+  const toasts: string[] = []
+  stubEngine(on, { store: { prefs: { budget: 2 } }, toasts })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const measure = (usd: number) => $.session.measure({ ...USAGE, cost: { usd } })
+  await measure(1.7)
+  await measure(2.1)
+  await measure(2.1)
+  expect(toasts.filter(t => t.includes("80% of today's budget"))).toHaveLength(1)
+  expect(toasts.filter(t => t.includes('Daily budget reached'))).toHaveLength(1)
+})
+
+// The test cannot move Date.now or write the activity start back, so a stretch of 46 minutes
+// is not possible here: a 0 minute limit stands in for "the limit has passed", a 45 minute one for "not yet".
+async function breakToasts($, on, breakMinutes: number) {
+  const toasts: string[] = []
+  stubEngine(on, { store: { prefs: { breakReminder: true, breakMinutes } }, toasts, ownClock: true })
+  const clock = mock.clock(on, { now: Date.now() })
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.submit({ text: 'keep going' })
+  await clock.advance(30_000)
+  await clock.advance(30_000)
+  return toasts.filter(x => x.includes('straight'))
+}
+
+// breakMinutes: 0 relies on normalizePrefs not clamping it up.
+test('break reminder shows once after the limit, not before', async ($, on) => {
+  expect(await breakToasts($, on, 0)).toHaveLength(1)
+})
+
+test('break reminder stays quiet while the limit has not passed', async ($, on) => {
+  expect(await breakToasts($, on, 45)).toHaveLength(0)
+})
+
+test('/band stats lists today, week, streak and achievements', async ($, on) => {
+  stubEngine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const text = (await $.command.run({ command: 'band', args: 'stats' })).text
+  for (const part of ['Today:', 'Last 7 days:', 'Streak:', 'Achievements']) expect(text).toContain(part)
 })

@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderChildren, SessionMeasureInput, SessionUsage, Timer } from 'claude-code'
 
-import { CARD_LABELS, CARD_SECTIONS, CHIPS, CHIP_SHORT, DEFAULT_PREFS, RISK_LABELS, normalizePrefs } from './prefs'
+import { CARD_LABELS, CARD_SECTIONS, CHIPS, CHIP_SHORT, DEFAULT_PREFS, RISK_LABELS, normalizePrefs, resetPrefs } from './prefs'
 import { CONNECTOR_INFO, isBigJob, pickModel, suggest, vagueTip } from './suggest'
 import { CHECK_EVERY_MS, CLAUDE_LATEST_URL, COCKPIT_LATEST_URL, MIN_CLAUDE, buildItems, cmpVersion, isNewer, versionOf } from './updates'
 import type { UpdatesSeen } from './updates'
@@ -36,13 +36,14 @@ const promptLog = atom({ plugin: 'cockpit', key: 'promptLog' } as const, [])
 const todos = atom({ plugin: 'cockpit', key: 'todos' } as const, [])
 const effortNow = atom({ plugin: 'cockpit', key: 'effortNow' } as const, null)
 const moreOpen = atom({ plugin: 'cockpit', key: 'moreOpen' } as const, false)
+const resetArmed = atom({ plugin: 'cockpit', key: 'resetArmed' } as const, false)
 const pinQuery = atom({ plugin: 'cockpit', key: 'pinQuery' } as const, '')
 const settingsOpen = atom({ plugin: 'cockpit', key: 'settingsOpen' } as const, ['row'])
 const picker = atom({ plugin: 'cockpit', key: 'picker' } as const, false)
 const autoSkills = atom({ plugin: 'cockpit', key: 'autoSkills' } as const, [])
 const hints = atom({ plugin: 'cockpit', key: 'hints' } as const, { draft: '', items: [] })
 // Shape tag: prefs from before the settings pane are read again from $.store.
-const prefs = atom({ plugin: 'cockpit', key: 'prefs' } as const, DEFAULT_PREFS, { shape: 'prefs-3' })
+const prefs = atom({ plugin: 'cockpit', key: 'prefs' } as const, DEFAULT_PREFS, { shape: 'prefs-4' })
 const life = atom({ plugin: 'cockpit', key: 'life' } as const, null)
 const banked = atom({ plugin: 'cockpit', key: 'banked' } as const, { usd: 0, mins: 0, tools: 0, turns: 0 })
 const isCounted = atom({ plugin: 'cockpit', key: 'isCounted' } as const, false)
@@ -84,6 +85,7 @@ const SETTINGS_PANE = 'usage-settings'
 const CHANGES_PANE = 'usage-changes'
 const RECAP_PANE = 'usage-recap'
 const UPDATES_PANE = 'usage-updates'
+const CHANGELOG_URL = 'https://github.com/Kfir56/cockpit/blob/main/CHANGELOG.md'
 /** Actions worth a second look: what a tool call does, and a short label. */
 const RISKS: [RegExp, string][] = [
   [/\bgit\s+push\b.*(--force|-f\b)/, 'force push'],
@@ -236,7 +238,7 @@ async function bank($: EngineInterface) {
   for (const key of ['mins', 'usd', 'tools'] as const) {
     if (session[key] <= rec[key]) continue
     if (rec[key] > 0 && !done.includes(key)) {
-      if (celebrate) $.ui.toast(`🏆 New record: ${names[key](session[key])}`, { key: `usage-record-${key}` })
+      if (celebrate) $.ui.toast(`🏆 New record: ${names[key](session[key])}`, { place: 'bar', key: `usage-record-${key}` })
       beaten.push(key)
     }
     rec[key] = session[key]
@@ -247,7 +249,7 @@ async function bank($: EngineInterface) {
   const unlocked = (await $.store.get('unlocked')) as string[] | undefined ?? []
   const facts: Facts = { life: lifetime, streak, todayUsd: days[today]!.usd, sessionMins: mins, files: s.files.length, hour: new Date(t).getHours() }
   const fresh = ACHIEVEMENTS.filter(a => !unlocked.includes(a.id) && a.test(facts))
-  if (celebrate) for (const a of fresh) $.ui.toast(`🏅 Achievement unlocked: ${a.name}`, { key: `usage-ach-${a.id}` })
+  if (celebrate) for (const a of fresh) $.ui.toast(`🏅 Achievement unlocked: ${a.name}`, { place: 'bar', key: `usage-ach-${a.id}` })
   const allUnlocked = [...unlocked, ...fresh.map(a => a.id)]
 
   await $.store.set('days', days)
@@ -279,7 +281,7 @@ async function bank($: EngineInterface) {
     if (level && !(await read($, alerted)).includes(key)) {
       $.ui.toast(
         level === 100 ? `💸 Daily budget reached: ${usd(spent)} of ${usd(budget)}` : `💸 80% of today's budget: ${usd(spent)} of ${usd(budget)}`,
-        { key: 'usage-budget' },
+        { place: 'bar', key: 'usage-budget' },
       )
       await update($, alerted, a => [...a, key].slice(-50))
     }
@@ -320,7 +322,7 @@ async function remember($: EngineInterface, u: Usage) {
     const key = `${r.kind}:${crossed}:${r.window}`
     if (crossed == null || shown.includes(key)) continue
     fresh.push(key)
-    $.ui.toast((ALERT_TEXT[r.kind] ?? r.kind).replace('{p}', String(clamp(r.percent))), { key: `usage-${r.kind}` })
+    $.ui.toast((ALERT_TEXT[r.kind] ?? r.kind).replace('{p}', String(clamp(r.percent))), { place: 'bar', key: `usage-${r.kind}` })
   }
   if (fresh.length) await update($, alerted, a => [...a, ...fresh].slice(-50))
 }
@@ -380,7 +382,7 @@ async function toggleMode($: EngineInterface, name: string) {
       : turnOn
       ? `${name} on. It applies from your next prompt.`
       : `${name} off. It applies from your next prompt.`,
-    { key: 'usage-mode' },
+    { place: 'bar', key: 'usage-mode' },
   )
 }
 
@@ -499,7 +501,7 @@ async function checkBreak($: EngineInterface, t: number) {
   if (!a || a.isBreakShown) return
   if (t - a.last > IDLE_GAP_MIN * 60000) return
   if (t - a.since < p.breakMinutes * 60000) return
-  $.ui.toast(`🧘 ${span(p.breakMinutes)} straight. Good moment to stretch and drink some water.`, { key: 'usage-break' })
+  $.ui.toast(`🧘 ${span(p.breakMinutes)} straight. Good moment to stretch and drink some water.`, { place: 'bar', key: 'usage-break' })
   await update($, activity, x => x && { ...x, isBreakShown: true })
 }
 
@@ -549,7 +551,7 @@ async function switchSession($: EngineInterface, pick: { model?: string; effort?
   if (id) await update($, model, () => modelName(id))
   await refreshEffort($)
   const now = [id ? modelName(id) : undefined, (await read($, effortNow)) ?? undefined].filter(Boolean).join(' · ')
-  $.ui.toast(`🧠 Now: ${now || 'unknown'}${said.length ? ` — ${said.join(' / ')}` : ''}`, { key: 'usage-switch' })
+  $.ui.toast(`🧠 Now: ${now || 'unknown'}${said.length ? ` — ${said.join(' / ')}` : ''}`, { place: 'bar', key: 'usage-switch' })
 }
 
 /** Skills that CLAUDE.md or a plugin hook asks Claude to use every session. */
@@ -595,7 +597,7 @@ async function togglePin($: EngineInterface, name: string) {
   await savePrefs($, { ...p, pinned })
   $.ui.toast(
     isPinned ? `/${name} unpinned.` : `📌 /${name} pinned. Claude loads it at the start of every new session.`,
-    { key: 'usage-pin' },
+    { place: 'bar', key: 'usage-pin' },
   )
 }
 
@@ -615,13 +617,13 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
   switch (verb) {
     case 'toggle':
       await save({ ...p, isHidden: !p.isHidden })
-      return p.isHidden ? 'Usage band shown.' : 'Usage band hidden. `/band` shows it again.'
+      return p.isHidden ? 'Band shown.' : 'Band hidden. `/band` shows it again.'
     case 'show':
       await save({ ...p, isHidden: false })
-      return 'Usage band shown.'
+      return 'Band shown.'
     case 'hide':
       await save({ ...p, isHidden: true })
-      return 'Usage band hidden. `/band` shows it again.'
+      return 'Band hidden. `/band` shows it again.'
     case 'on':
     case 'off': {
       if (!chip || !CHIPS.includes(chip as Chip)) return `Name a chip: ${CHIPS.join(', ')}.`
@@ -630,8 +632,12 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
       return `${chip} ${verb}.`
     }
     case 'reset':
-      await save(DEFAULT_PREFS)
-      return 'Settings reset to defaults.'
+      if (chip === 'all') {
+        await save(resetPrefs(p, true))
+        return 'Settings, pinned skills and hidden modes reset.'
+      }
+      await save(resetPrefs(p, false))
+      return 'Settings reset. Pinned skills and hidden modes kept; `/band reset all` clears them too.'
     case 'prompts':
       await $.ui.open({ id: PROMPTS_PANE, title: 'Saved prompts' })
       return 'Saved prompts pane opened.'
@@ -679,6 +685,7 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
     default:
       return [
         '/band          show or hide the band',
+        '/band hide · /band show   hide or show the band',
         '/band stats    today, week, streak, records, achievements',
         '/band skills   browse every skill, click one to use it',
         '/band chips    which chips are on',
@@ -689,7 +696,8 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
         '/band recap    what this session did, and what is left',
         '/band settings every option, in a pane',
         '/band pin <skill> · /band unpin <skill>   load a skill in every session',
-        '/band reset    settings back to defaults',
+        '/band reset    settings back to defaults (pinned skills and hidden modes stay)',
+        '/band reset all   settings, pinned skills and hidden modes back to defaults',
       ].join('\n')
   }
 }
@@ -820,10 +828,17 @@ async function storeSaved($: EngineInterface, list: string[]) {
   await $.store.set('saved', list)
 }
 
+let typing: Timer | undefined
+
+/** Suggestions are computed once per pause in typing, whichever event reports the text. */
+function suggestAfterPause($: EngineInterface, text: string) {
+  typing?.cancel()
+  typing = $.clock.after(400, () => void rehint($, text))
+}
+
 export const register: Register = on => {
   let tick: Timer | undefined
   let fast: Timer | undefined
-  let typing: Timer | undefined
 
   on('session.start', async ($, e, next) => {
     const r = await next(e)
@@ -842,8 +857,8 @@ export const register: Register = on => {
     try {
       await $.command.register({
         name: 'band',
-        description: 'Usage band: show/hide, stats, or turn chips on and off',
-        argumentHint: '[stats | chips | updates | on <chip> | off <chip> | hide | show | reset]',
+        description: 'Band: show/hide, stats, or turn chips on and off',
+        argumentHint: '[settings | skills | prompts | recap | changes | updates | stats | chips | on <chip> | off <chip> | pin <skill> | unpin <skill> | hide | show | reset [all]]',
       })
     } catch {
       // A refused name must not stop the band from starting.
@@ -877,16 +892,20 @@ export const register: Register = on => {
 
   on('prompt.edit', async ($, e, next) => {
     const r = await next(e)
-    // Wait for a short pause in typing before suggesting.
-    typing?.cancel()
-    typing = $.clock.after(400, () => void rehint($, r.text))
+    suggestAfterPause($, r.text)
     return r
   }).catch(($, e, next) => next(e)) // suggestions never block typing
 
   on('prompt.change', async ($, e, next) => {
-    await rehint($, e.text)
+    suggestAfterPause($, e.text)
     return next(e)
-  })
+  }).catch(($, e, next) => next(e))
+
+  // A fresh settings pane asks again before "Back to defaults" resets.
+  on('ui.open', { id: SETTINGS_PANE }, async ($, e, next) => {
+    await update($, resetArmed, () => false)
+    return next(e)
+  }).catch(($, e, next) => next(e))
 
   on('prompt.submit', async ($, e, next) => {
     const t = Date.now()
@@ -1111,6 +1130,12 @@ export const register: Register = on => {
                   {isDue ? `${x.current} → ${x.latest}` : x.latest ? `${x.current} · up to date` : `${x.current} · newest unknown`}
                 </Text>
               </Box>
+              {isDue && x.name.startsWith('cockpit') ? (
+                <Box key="upd-news" flexDirection="row" gap="sm" alignItems="center">
+                  <Text size="caption" dimColor>{`What's new: ${CHANGELOG_URL}`}</Text>
+                  <Button key="upd-notes" plain label="Copy" onPress={press => void $.ui.copy({ text: CHANGELOG_URL, surface: press.surface })} />
+                </Box>
+              ) : null}
               {isDue ? (
                 <Box key={`upd-cmd-${i}`} flexDirection="row" gap="sm" alignItems="center">
                   <Box mono><Text size="caption">{x.command}</Text></Box>
@@ -1207,6 +1232,7 @@ export const register: Register = on => {
     const ev = await read($, env)
     const auto = await read($, autoSkills)
     const openGroups = await read($, settingsOpen)
+    const armed = await read($, resetArmed)
     const query = (await read($, pinQuery)).trim().toLowerCase()
     const { Input } = $.ui.resolve(e)
     const set = (patch: Partial<Prefs>) => () => void savePrefs($, { ...p, ...patch })
@@ -1248,11 +1274,11 @@ export const register: Register = on => {
         onSubmit={v => {
           const n = Math.round(Number(String(v).replace('%', '').trim()))
           if (!Number.isFinite(n) || n < 1 || n > 100) {
-            $.ui.toast('Type a number from 1 to 100.', { key: 'usage-pct' })
+            $.ui.toast('Type a number from 1 to 100.', { place: 'bar', key: 'usage-pct' })
             return
           }
           void savePrefs($, { ...p, ...apply(n) })
-          $.ui.toast(`${label}: ${n}%`, { key: 'usage-pct' })
+          $.ui.toast(`${label}: ${n}%`, { place: 'bar', key: 'usage-pct' })
         }}
       />
     )
@@ -1375,7 +1401,17 @@ export const register: Register = on => {
         ])}
 
         <Box key="defaults" paddingTop="sm" flexDirection="row" gap="sm" alignItems="center">
-          <Button key="set-defaults" plain dimColor label="Back to defaults" onPress={() => void savePrefs($, DEFAULT_PREFS)} />
+          <Button
+            key="set-defaults"
+            plain
+            dimColor={!armed}
+            label={armed ? 'Sure? Reset settings (pins and hidden modes stay)' : 'Back to defaults'}
+            onPress={() => {
+              if (!armed) return void update($, resetArmed, () => true)
+              void update($, resetArmed, () => false)
+              void savePrefs($, resetPrefs(p, false))
+            }}
+          />
           <Text size="caption" dimColor>Saved on this computer, kept between sessions.</Text>
         </Box>
       </Box>
