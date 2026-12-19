@@ -3,6 +3,8 @@ import type { EngineInterface, Register, RenderChildren, SessionMeasureInput, Se
 
 import { CARD_LABELS, CARD_SECTIONS, CHIPS, CHIP_SHORT, DEFAULT_PREFS, RISK_LABELS, normalizePrefs } from './prefs'
 import { CONNECTOR_INFO, isBigJob, pickModel, suggest, vagueTip } from './suggest'
+import { CHECK_EVERY_MS, CLAUDE_LATEST_URL, COCKPIT_LATEST_URL, MIN_CLAUDE, buildItems, cmpVersion, isNewer, versionOf } from './updates'
+import type { UpdatesSeen } from './updates'
 import type { AutoSkill, CardSection, FileChange, ModelPick, Todo } from '../types'
 import type { Chip, Day, Life, Lifetime, Limit, Pace, Prefs, Records, Stats, Usage } from '../types'
 
@@ -46,6 +48,7 @@ const banked = atom({ plugin: 'cockpit', key: 'banked' } as const, { usd: 0, min
 const isCounted = atom({ plugin: 'cockpit', key: 'isCounted' } as const, false)
 const activity = atom({ plugin: 'cockpit', key: 'activity' } as const, null)
 const celebrated = atom({ plugin: 'cockpit', key: 'celebrated' } as const, [])
+const updates = atom({ plugin: 'cockpit', key: 'updates' } as const, null)
 
 // ---- constants ----
 const SKILLS_PANE = 'usage-skills'
@@ -80,6 +83,7 @@ const SHORT: Record<string, string> = { Context: 'Ctx', Week: 'Wk' }
 const SETTINGS_PANE = 'usage-settings'
 const CHANGES_PANE = 'usage-changes'
 const RECAP_PANE = 'usage-recap'
+const UPDATES_PANE = 'usage-updates'
 /** Actions worth a second look: what a tool call does, and a short label. */
 const RISKS: [RegExp, string][] = [
   [/\bgit\s+push\b.*(--force|-f\b)/, 'force push'],
@@ -637,6 +641,9 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
     case 'changes':
       await $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' })
       return 'Changes pane opened.'
+    case 'updates':
+      await $.ui.open({ id: UPDATES_PANE, title: 'Updates' })
+      return 'Updates pane opened.'
     case 'pin':
     case 'unpin': {
       const name = args.trim().split(/\s+/)[1]?.replace(/^\//, '')
@@ -678,11 +685,58 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
         `/band off <chip> · /band on <chip>   (${CHIPS.join(', ')})`,
         '/band prompts  saved prompts: use, add, delete',
         '/band changes  what the last turn changed',
+        '/band updates  Claude Code and cockpit versions, and how to update',
         '/band recap    what this session did, and what is left',
         '/band settings every option, in a pane',
         '/band pin <skill> · /band unpin <skill>   load a skill in every session',
         '/band reset    settings back to defaults',
       ].join('\n')
+  }
+}
+
+// ---- updates: Claude Code and cockpit, checked at most once every few hours ----
+
+let checking = false
+let lastCheck = 0
+
+const READ_VERSION = `console.log(require(process.argv[1]).version || '')`
+
+/** The newest version a URL's JSON names, or undefined when it cannot be read. */
+async function fetchVersion($: EngineInterface, url: string) {
+  try {
+    const r = await $.http.fetch(url, { timeoutMs: 8000 })
+    return r.ok ? versionOf(r.text) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Compares what runs now with the newest Claude Code (npm) and cockpit (its
+ * GitHub repo). The web is asked only when the stored answer is older than
+ * CHECK_EVERY_MS, or when `force` is set by "Check now"; no model is called.
+ */
+async function checkUpdates($: EngineInterface, force = false) {
+  if (checking) return
+  checking = true
+  lastCheck = Date.now()
+  try {
+    let seen = ((await $.store.get('updatesSeen')) ?? {}) as UpdatesSeen
+    if (force || !seen.checkedAt || Date.now() - seen.checkedAt >= CHECK_EVERY_MS) {
+      const [claude, cockpit] = await Promise.all([fetchVersion($, CLAUDE_LATEST_URL), fetchVersion($, COCKPIT_LATEST_URL)])
+      seen = { checkedAt: Date.now(), claude: claude ?? seen.claude, cockpit: cockpit ?? seen.cockpit }
+      await $.store.set('updatesSeen', seen)
+    }
+    const v = await $.session.version()
+    const claude = v.base ?? v.version
+    // Read through node, not $.fs: the plugin's folder is outside the project (see READ_FLAGS).
+    const manifest = `${$.plugin.root}/.claude-plugin/plugin.json`
+    const run = await $.process.run(['node', '-e', READ_VERSION, manifest], { timeoutMs: 3000 }).catch(() => undefined)
+    const cockpit = run?.exitCode === 0 ? run.stdout.trim() || undefined : undefined
+    const items = buildItems({ claude, cockpit, root: $.plugin.root }, seen)
+    await update($, updates, () => ({ checkedAt: seen.checkedAt, items, isBelowMinimum: cmpVersion(claude, MIN_CLAUDE) < 0 }))
+  } finally {
+    checking = false
   }
 }
 
@@ -789,7 +843,7 @@ export const register: Register = on => {
       await $.command.register({
         name: 'band',
         description: 'Usage band: show/hide, stats, or turn chips on and off',
-        argumentHint: '[stats | chips | on <chip> | off <chip> | hide | show | reset]',
+        argumentHint: '[stats | chips | updates | on <chip> | off <chip> | hide | show | reset]',
       })
     } catch {
       // A refused name must not stop the band from starting.
@@ -799,10 +853,11 @@ export const register: Register = on => {
       const t = Date.now()
       await update($, now, () => t)
       await checkBreak($, t)
+      if (t - lastCheck >= CHECK_EVERY_MS) void checkUpdates($).catch(() => undefined)
       if (new Date(t).getSeconds() < 30) await bank($) // about once a minute
     })
     // Slow work last, each on its own: none of them can hold up or break the band.
-    await Promise.allSettled([refreshGit($), refreshModes($), refreshEnv($), bank($)])
+    await Promise.allSettled([refreshGit($), refreshModes($), refreshEnv($), bank($), checkUpdates($)])
     await refreshAutoSkills($).catch(() => undefined)
     await refreshEffort($).catch(() => undefined)
     return r
@@ -1030,6 +1085,47 @@ export const register: Register = on => {
           {open.length ? (
             <Button key="recap-continue" plain label="Continue the open tasks" onPress={() => void $.prompt.fill({ text: `Continue with the open tasks: ${open.map(x => x.content).join('; ')}` })} />
           ) : null}
+        </Box>
+      </Box>
+    )
+  })
+
+  on('ui.render', { component: 'Pane', requestId: UPDATES_PANE }, async ($, e) => {
+    const { Box, Text, Button } = $.ui.resolve(e)
+    const up = await read($, updates)
+    const recheck = <Button key="upd-check" plain label="Check now" onPress={() => void checkUpdates($, true).catch(() => undefined)} />
+    if (!up) return <Box flexDirection="column" gap="xs"><Text dimColor>Not checked yet.</Text>{recheck}</Box>
+    const when = up.checkedAt ? `Checked ${new Date(up.checkedAt).toLocaleString()}.` : 'Could not reach the update sources yet.'
+    return (
+      <Box flexDirection="column" gap="xs">
+        {up.isBelowMinimum ? (
+          <Text key="upd-min" color="error" weight="semibold">{`The band needs Claude Code ${MIN_CLAUDE} or later. Run claude update, then restart.`}</Text>
+        ) : null}
+        {up.items.map((x, i) => {
+          const isDue = isNewer(x.latest, x.current)
+          return (
+            <Box key={`upd-${i}`} flexDirection="column" gap="xs" paddingTop="sm">
+              <Box key={`upd-head-${i}`} flexDirection="row" gap="sm" alignItems="center">
+                <Text weight="medium">{x.name}</Text>
+                <Text size="caption" tabular color={isDue ? 'warning' : undefined} dimColor={!isDue}>
+                  {isDue ? `${x.current} → ${x.latest}` : x.latest ? `${x.current} · up to date` : `${x.current} · newest unknown`}
+                </Text>
+              </Box>
+              {isDue ? (
+                <Box key={`upd-cmd-${i}`} flexDirection="row" gap="sm" alignItems="center">
+                  <Box mono><Text size="caption">{x.command}</Text></Box>
+                  <Button key={`upd-copy-${i}`} plain label="Copy" onPress={press => void $.ui.copy({ text: x.command, surface: press.surface })} />
+                </Box>
+              ) : null}
+            </Box>
+          )
+        })}
+        <Text key="upd-note" size="caption" dimColor>
+          Run the command in a terminal, then restart Claude Code. Other plugins: Claude Code does not tell mods their versions, so run claude plugin marketplace update, then claude plugin update with the plugin's name.
+        </Text>
+        <Box key="upd-foot" flexDirection="row" gap="md" alignItems="center">
+          <Text size="caption" dimColor>{when}</Text>
+          {recheck}
         </Box>
       </Box>
     )
@@ -1377,6 +1473,21 @@ export const register: Register = on => {
     if (shows('risk') && riskLabels.length) {
       const label = `⚠ ${riskLabels.join(' · ')}`
       add('left', 1, label, <Text key="risk" size="caption" weight="semibold" color="error">{label}</Text>, 'risk')
+    }
+    const up = await read($, updates)
+    const pending = up ? up.items.filter(x => isNewer(x.latest, x.current)) : []
+    if (shows('updates') && (pending.length || up?.isBelowMinimum)) {
+      const n = Math.max(1, pending.length)
+      const label = `⬆ ${n} update${n === 1 ? '' : 's'}`
+      add(
+        'right',
+        up?.isBelowMinimum ? 0 : 6,
+        label,
+        <Button key="updates" plain onPress={() => void $.ui.open({ id: UPDATES_PANE, title: 'Updates' })}>
+          <Text size="caption" weight="medium" color={up?.isBelowMinimum ? 'error' : 'suggestion'}>{label}</Text>
+        </Button>,
+        'updates',
+      )
     }
     const changed = await read($, lastTurn)
     if (shows('changes') && !isRunning && changed.length) {

@@ -17,7 +17,11 @@ export type Banked = { usd: number; mins: number; tools: number; turns: number }
 export type Activity = { since: number; last: number; isBreakShown: boolean }
 
 /** Chips the row can show; `/usage off <chip>` hides one. */
-export type Chip = 'limits' | 'model' | 'git' | 'turn' | 'time' | 'counts' | 'cache' | 'streak' | 'cost' | 'modes' | 'changes' | 'risk'
+export type Chip = 'limits' | 'model' | 'git' | 'turn' | 'time' | 'counts' | 'cache' | 'streak' | 'cost' | 'modes' | 'changes' | 'risk' | 'updates'
+/** Something that can be updated: what runs now, the newest seen, and the command that updates it. */
+export type UpdateItem = { name: string; current: string; latest?: string; command: string }
+/** The last update check: each item, and whether Claude Code is older than the band needs. */
+export type Updates = { checkedAt?: number; items: UpdateItem[]; isBelowMinimum: boolean }
 /** A reply-style plugin that is on, read from its `~/.claude/.<name>-active` flag. */
 /** A plugin mode from its `.<name>-active` flag: `level` is 'off' when the flag is gone. */
 export type Mode = { name: string; level: string }
@@ -139,6 +143,8 @@ declare module 'claude-code' {
       activity: Activity | null
       /** Records already celebrated this session. */
       celebrated: string[]
+      /** What can be updated (Claude Code, cockpit), from the last check. */
+      updates: Updates | null
     }
   }
 }

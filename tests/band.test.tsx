@@ -26,14 +26,22 @@ const USAGE = {
 }
 
 // Every engine call the mod makes, answered as the engine would.
-function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown } = {}) {
+function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown; claude?: string; cockpit?: string; latest?: { claude?: string; cockpit?: string }; fetched?: string[] } = {}) {
   const store: Record<string, unknown> = { ...seed.store }
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.usage', () => ({ value: USAGE }))
   on('session.model', () => ({ value: seed.model ?? 'claude-opus-5-5' }))
+  on('session.version', () => ({ value: { version: seed.claude ?? '2.1.353', base: seed.claude ?? '2.1.353' } }))
+  on('http.fetch', (_, e) => {
+    seed.fetched?.push(e.url)
+    const v = seed.latest?.[e.url.includes('npmjs') ? 'claude' : 'cockpit']
+    return { value: v ? { status: 200, ok: true, text: JSON.stringify({ version: v }), headers: {} } : { status: 404, ok: false, text: '', headers: {} } }
+  })
   on('process.run', (_, e) =>
     seed.run?.(e) ??
-    (e.argv[0] === 'node'
+    (e.argv[0] === 'node' && String(e.argv[2]).includes('.version')
+      ? { value: { exitCode: 0, stdout: `${seed.cockpit ?? '0.5.0'}\n`, stderr: '' } }
+      : e.argv[0] === 'node'
       ? { value: { exitCode: 0, stdout: 'ponytail=full\n', stderr: '' } }
       : e.argv.includes('--numstat')
       ? { value: { exitCode: 0, stdout: '7\t2\tsrc/app.ts\n', stderr: '' } }
@@ -398,5 +406,81 @@ test('alert percents take any number from 1 to 100, and skills are pinned by sea
   expect((await p.find({ type: 'Button', key: 'unpin-frontend-design' }))?.props.label).toBe('✕')
   await p.press({ key: 'unpin-frontend-design' })
   expect(await p.find({ type: 'Button', key: 'unpin-frontend-design' })).toBe(undefined)
+  await p.unmount()
+})
+
+const NPM = 'https://registry.npmjs.org/@anthropic-ai/claude-code/latest'
+
+test('the updates chip stays hidden when everything is up to date', async ($, on) => {
+  stubEngine(on, { latest: { claude: '2.1.353', cockpit: '0.5.0' } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Button', key: 'updates' })).toBe(undefined)
+  await ui.unmount()
+  const p = await pane($, 'usage-updates')
+  expect((await p.find({ type: 'Text', text: '2.1.353 · up to date' }))?.text).toBe('2.1.353 · up to date')
+  expect(await p.find({ type: 'Button', key: 'upd-copy-0' })).toBe(undefined)
+  await p.unmount()
+})
+
+test('newer Claude Code and cockpit show as updates, with the command to copy', async ($, on) => {
+  stubEngine(on, { latest: { claude: '2.1.360', cockpit: '0.6.0' } })
+  const opened: string[] = []
+  const copied: string[] = []
+  on('ui.open', (_, e) => (opened.push(e.id), { value: { isPlaced: true } }))
+  on('ui.copy', (_, e) => (copied.push(e.text), { value: { isCopied: true } }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: '⬆ 2 updates' }))?.props.color).toBe('suggestion')
+  await ui.press({ key: 'updates' })
+  expect(opened).toContain('usage-updates')
+  await ui.unmount()
+
+  const p = await pane($, 'usage-updates')
+  expect((await p.find({ type: 'Text', text: '2.1.353 → 2.1.360' }))?.text).toBe('2.1.353 → 2.1.360')
+  expect((await p.find({ type: 'Text', text: '0.5.0 → 0.6.0' }))?.text).toBe('0.5.0 → 0.6.0')
+  expect((await p.find({ type: 'Text', text: 'claude update' }))?.text).toBe('claude update')
+  await p.press({ key: 'upd-copy-0' })
+  expect(copied[0]).toBe('claude update')
+  await p.unmount()
+})
+
+test('a Claude Code older than the band needs shows a red chip', async ($, on) => {
+  stubEngine(on, { claude: '2.1.340' })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: '⬆ 1 update' }))?.props.color).toBe('error')
+  await ui.unmount()
+})
+
+test('/band off updates hides the chip, and /band updates opens the view', async ($, on) => {
+  stubEngine(on, { latest: { claude: '2.1.360' } })
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'band', args: 'off updates' })
+  let ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Button', key: 'updates' })).toBe(undefined)
+  await ui.unmount()
+  await $.command.run({ command: 'band', args: 'on updates' })
+  ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Button', key: 'updates' }))?.key).toBe('updates')
+  await ui.unmount()
+  expect((await $.command.run({ command: 'band', args: 'updates' })).text).toBe('Updates pane opened.')
+})
+
+test('a recent check is reused: the web is not asked again within a few hours', async ($, on) => {
+  const fetched: string[] = []
+  stubEngine(on, {
+    fetched,
+    latest: { claude: '2.1.999' },
+    store: { updatesSeen: { checkedAt: Date.now() - 60_000, claude: '2.1.360', cockpit: '0.5.0' } },
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(fetched).toEqual([])
+  const p = await pane($, 'usage-updates')
+  expect((await p.find({ type: 'Text', text: '2.1.353 → 2.1.360' }))?.text).toBe('2.1.353 → 2.1.360')
+  await p.press({ key: 'upd-check' })
+  expect(fetched).toContain(NPM)
   await p.unmount()
 })
