@@ -26,7 +26,7 @@ const USAGE = {
 }
 
 // Every engine call the mod makes, answered as the engine would.
-function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown; claude?: string; cockpit?: string; latest?: { claude?: string; cockpit?: string }; fetched?: string[]; toasts?: string[]; ownClock?: boolean } = {}) {
+function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown; claude?: string; cockpit?: string; latest?: { claude?: string; cockpit?: string }; fetched?: string[]; toasts?: string[]; gets?: string[]; ownClock?: boolean } = {}) {
   const store: Record<string, unknown> = { ...seed.store }
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.usage', () => ({ value: USAGE }))
@@ -70,7 +70,7 @@ function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store
     ],
   }))
   on('settings.read', () => ({ value: { 'ponytail@ponytail': true, 'hyperframes@hyperframes': false } }))
-  on('store.get', (_, e) => ({ value: store[e.key] }))
+  on('store.get', (_, e) => (seed.gets?.push(e.key), { value: store[e.key] }))
   on('store.set', (_, e) => ((store[e.key] = e.value), { value: undefined }))
   on('command.register', () => ({ value: { command: 'band' } }))
   on('ui.toast', (_, e) => (seed.toasts?.push(e.text), { value: undefined }))
@@ -519,6 +519,28 @@ test('Back to defaults needs a second click', async ($, on) => {
   expect((await p.find({ type: 'Button', key: 'set-chip-git' }))?.props.label).toBe('○ Git')
   await p.press({ key: 'set-defaults' })
   expect((await p.find({ type: 'Button', key: 'set-chip-git' }))?.props.label).toBe('● Git')
+})
+
+test('typing events are computed once per pause, whichever event fires', async ($, on) => {
+  const gets: string[] = []
+  stubEngine(on, { ownClock: true, gets })
+  const clock = mock.clock(on, { now: Date.now() })
+  const text = 'deploy the frontend design to vercel production'
+  on('prompt.edit', () => ({ text, cursor: 0 }))
+  on('prompt.change', (_, e) => ({ text: e.text }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const before = gets.filter(k => k === 'picks').length
+  const edit = () => $.prompt.edit({ origin: { kind: 'person' }, text: '', cursor: 0, start: 0, end: 0, inputText: 'x' })
+  await edit()
+  await $.prompt.change({ text, cursor: 0, origin: { kind: 'history' } })
+  await edit()
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Button', key: 'hint-frontend-design' })).toBe(undefined)
+  expect(gets.filter(k => k === 'picks').length).toBe(before)
+  await clock.advance(400)
+  expect(gets.filter(k => k === 'picks').length).toBe(before + 1)
+  expect((await ui.find({ type: 'Button', key: 'hint-frontend-design' }))?.key).toBe('hint-frontend-design')
+  await ui.unmount()
 })
 
 test('budget popups fire once at 80% and once at 100% per day', async ($, on) => {

@@ -826,10 +826,17 @@ async function storeSaved($: EngineInterface, list: string[]) {
   await $.store.set('saved', list)
 }
 
+let typing: Timer | undefined
+
+/** Suggestions are computed once per pause in typing, whichever event reports the text. */
+function suggestAfterPause($: EngineInterface, text: string) {
+  typing?.cancel()
+  typing = $.clock.after(400, () => void rehint($, text))
+}
+
 export const register: Register = on => {
   let tick: Timer | undefined
   let fast: Timer | undefined
-  let typing: Timer | undefined
 
   on('session.start', async ($, e, next) => {
     const r = await next(e)
@@ -883,16 +890,14 @@ export const register: Register = on => {
 
   on('prompt.edit', async ($, e, next) => {
     const r = await next(e)
-    // Wait for a short pause in typing before suggesting.
-    typing?.cancel()
-    typing = $.clock.after(400, () => void rehint($, r.text))
+    suggestAfterPause($, r.text)
     return r
   }).catch(($, e, next) => next(e)) // suggestions never block typing
 
   on('prompt.change', async ($, e, next) => {
-    await rehint($, e.text)
+    suggestAfterPause($, e.text)
     return next(e)
-  })
+  }).catch(($, e, next) => next(e))
 
   on('prompt.submit', async ($, e, next) => {
     const t = Date.now()
