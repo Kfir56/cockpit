@@ -2,6 +2,11 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.9.2
+
+### Changed
+- On a phone or a very thin window, the band uses short labels (Ctx, Wk), the details card puts each note under its value instead of cutting it off, and the card's buttons wrap onto a second line.
+
 ## 0.9.1
 
 ### Changed
