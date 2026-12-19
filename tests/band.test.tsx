@@ -929,7 +929,8 @@ test('at phone width the band uses short labels and the card keeps its notes and
   await ui.press({ key: 'toggle' })
   expect(await ui.find({ type: 'Text', text: '/band stats · /band skills · /band settings' })).toBe(undefined)
   expect((await ui.find({ type: 'Button', key: 'settings' }))?.props.label).toBe('⚙ Settings')
-  expect((await ui.find({ type: 'Text', text: '$2.14/h' }))?.text).toBe('$2.14/h')
+  // the cost-rate note stays on the card (its value drifts with the test clock, so match its shape)
+  expect((await ui.find({ type: 'Text', text: /^\$\d+\.\d{2}\/h/ }))?.text).toMatch(/\/h/)
   await ui.unmount()
 
   const wide = await $.ui.mount({ ...BAND, surface: 'desktop' })
