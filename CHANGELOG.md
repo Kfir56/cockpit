@@ -6,6 +6,11 @@ All notable changes to cockpit. Format follows [Keep a Changelog](https://keepac
 
 ### Added
 - A ✕ next to the risk warning hides it until Claude does something new and risky (for "bypass permissions on", until the mode changes).
+- The Context chip can be turned off in Settings.
+- The details card is grouped under Room left, This session, Your prompts, Today and Your setup, with Changes and Updates buttons in its footer.
+
+### Changed
+- The band is ordered room, then safety, then the rest.
 
 ## 0.7.0
 

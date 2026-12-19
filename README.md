@@ -5,13 +5,23 @@ go looking for in one row, and helps you write a better prompt before you send i
 
 Works in the Claude desktop app, the terminal and VS Code. Needs Claude Code 2.1.352 or later.
 
+## What it solves
+
+The band answers three questions without you going to look:
+
+- **Will I run out?** Context, your 5-hour and weekly limits, the cache and the cost.
+- **What did Claude just do, and is it safe?** Files changed, risky commands, git and the timer.
+- **Is my prompt good?** Skill suggestions, tips for vague prompts, the right model, and a warning before a big job.
+
+The details card (click ▸) groups the same things under the same questions.
+
 ## What it shows
 
 **The row.** Chips that do not fit go to a second row, or behind `+N more`. A chip
 with nothing to say stays hidden.
 
 - **Context**: how full the conversation memory is, with a Compact button from 80%.
-- **5h and Week**: your usage limits, with a warning when the 5h limit will run out at your current pace.
+- **Limits (5h and week)**: your usage limits, with a warning when the 5h limit will run out at your current pace.
 - **Model · thinking level**: click it to switch model (Haiku, Sonnet, Opus) and thinking level (low to max) for the session.
 - **Modes**: plugins with an on/off mode, like caveman or ponytail. `● caveman` is on, `○ ponytail` is off. Click a mode to turn it on or off.
 - **⏳ Timer**: how long Claude has been working on this prompt, or `last 1:12` for the previous one.
@@ -48,7 +58,7 @@ Pick a starting look with one click, in Settings or on the welcome card the firs
 
 | Preset | Chips shown | While you type |
 | --- | --- | --- |
-| Minimal | Context, 5h and Week, Risk, Updates | Off |
+| Minimal | Context, Limits (5h and week), Risk, Updates | Off |
 | Balanced (new installs) | Minimal plus Model, Changes, Timer, Cache and Git | Suggestions, tips and model fit on |
 | Everything | Every chip, with a second row | Everything on |
 
