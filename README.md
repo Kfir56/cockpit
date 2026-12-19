@@ -58,6 +58,7 @@ New installs start on Balanced. If you used cockpit before, your band stays exac
 
 | Chip | What it tells you |
 | --- | --- |
+| Context | How full the conversation is. Green is fine, orange from 60%, red from 85%. From 80% a Compact button appears: it shrinks the conversation to make room. |
 | Limits (5h and week) | How much of your 5-hour and weekly usage is spent. Orange from 60%, red from 85%, with a warning if the 5-hour limit will run out at your pace. |
 | Cache | Replies are cheaper and faster while it's warm. Orange means it's about to cool. |
 | Cost | What this session has cost so far, in dollars. |
@@ -72,7 +73,7 @@ New installs start on Balanced. If you used cockpit before, your band stays exac
 | Counts | Prompts sent, tools Claude ran and files it touched in this session. |
 | Streak | How many days in a row you have used Claude. |
 
-Context is always on the band. The details card (the ▸ button) shows the rest in full.
+On the band, room-left chips (Context, limits, cache) sit on the left, then safety chips (risk, changes, git, timer), then the rest. Every chip, Context included, can be turned off with `/band off <chip>`. The details card (the ▸ button) shows the rest in full.
 
 ## Settings
 

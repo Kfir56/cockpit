@@ -800,3 +800,58 @@ test('/band welcome tells you to show the band when it is hidden; reset replies 
 test('the risk help does not promise every warning clears on the next prompt', async () => {
   expect(CHIP_HELP.risk).toMatch(/bypass permissions/)
 })
+
+test('/band off context hides the context meter and Compact but keeps 5h', async ($, on) => {
+  stubEngine(on)
+  USAGE.context.percent = 90
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  let ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Button', key: 'compact' }))?.props.label).toBe('Compact')
+  await ui.unmount()
+
+  await $.command.run({ command: 'band', args: 'off context' })
+  ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: 'Context' })).toBe(undefined)
+  expect(await ui.find({ type: 'Button', key: 'compact' })).toBe(undefined)
+  expect((await ui.find({ type: 'Text', text: '5h' }))?.text).toBe('5h')
+  USAGE.context.percent = 31
+  await ui.unmount()
+})
+
+test('an existing user whose stored chips predate Context still sees it', async ($, on) => {
+  stubEngine(on, { store: { prefs: { off: ['streak', 'counts'] } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: 'Context' }))?.text).toBe('Context')
+  await ui.unmount()
+})
+
+test('every preset and the 0.6.0 defaults show Context', () => {
+  for (const p of Object.values(PRESETS)) expect(p.off).not.toContain('context')
+  expect(V060_DEFAULTS.off).not.toContain('context')
+  expect(DEFAULT_PREFS.off).not.toContain('context')
+  expect(CHIPS[0]).toBe('context')
+  expect(SETTINGS_GROUPS[0].chips[0]).toBe('context')
+})
+
+test('the safety chips sit before model and cost', async ($, on) => {
+  stubEngine(on, { store: { prefs: { off: [] } } })
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', () => ({ text: '' }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.turn.start({ text: 'go', turnId: 't1' })
+  await $.tool.call({ tool: 'Edit', file_path: '/repo/src/app.ts', old_string: 'a', new_string: 'b' })
+  await $.tool.call({ tool: 'Bash', command: 'git push --force origin main' })
+  await $.turn.complete({ turnId: 't1', durationMs: 5000, reason: 'answer', answer: 'done', isAborted: false })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const right = await ui.find({ type: 'Box', key: 'right' })
+  // A Text drops its key when drawn, so the risk chip is told apart by its words.
+  const keys = right.children.map(c => c.props?.key ?? (c.children?.[0] === '⚠ force push' ? 'risk' : c.children?.[0] === '$1.50' ? 'cost' : undefined))
+  expect(keys.slice(0, 2)).toEqual(['risk', 'changes'])
+  expect(keys.indexOf('model')).toBeGreaterThan(keys.indexOf('changes'))
+  expect(keys.indexOf('cost')).toBeGreaterThan(keys.indexOf('model'))
+  const left = await ui.find({ type: 'Box', key: 'left' })
+  expect(left.children.map(c => c.props?.key ?? c.key).slice(0, 2)).toEqual(['ctx', 'five_hour'])
+  await ui.unmount()
+})

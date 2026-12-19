@@ -3,9 +3,10 @@
 
 import type { CardSection, Chip, Prefs } from '../types'
 
-export const CHIPS: Chip[] = ['limits', 'model', 'git', 'turn', 'time', 'counts', 'cache', 'streak', 'cost', 'modes', 'changes', 'risk', 'updates']
+export const CHIPS: Chip[] = ['context', 'limits', 'model', 'git', 'turn', 'time', 'counts', 'cache', 'streak', 'cost', 'modes', 'changes', 'risk', 'updates']
 
 export const CHIP_SHORT: Record<Chip, string> = {
+  context: 'Context',
   limits: 'Limits',
   model: 'Model',
   git: 'Git',
@@ -23,6 +24,7 @@ export const CHIP_SHORT: Record<Chip, string> = {
 
 /** One plain sentence per chip, shown under its Settings group and in the README. */
 export const CHIP_HELP: Record<Chip, string> = {
+  context: 'Context: how full the conversation is. Green is fine, orange from 60%, red from 85%. From 80% a Compact button appears: it shrinks the conversation to make room.',
   limits: 'Limits: how much of your 5-hour and weekly usage is spent. Orange from 60%, red from 85%, with a warning if the 5-hour limit will run out at your pace.',
   model: 'Model: the model and thinking level this session uses. Click it to switch.',
   git: 'Git: the branch you are on and how many lines are uncommitted. Hidden outside a git folder.',
@@ -46,7 +48,7 @@ export type SettingsGroup = {
 
 /** Settings groups, in order. Every chip sits in exactly one. */
 export const SETTINGS_GROUPS: SettingsGroup[] = [
-  { id: 'room', title: 'Room left', chips: ['limits', 'cache', 'cost'] },
+  { id: 'room', title: 'Room left', chips: ['context', 'limits', 'cache', 'cost'] },
   { id: 'safety', title: 'Safety', chips: ['risk', 'changes', 'git', 'turn', 'updates'] },
   { id: 'type', title: 'While you type', chips: ['model'] },
   { id: 'look', title: 'Look', chips: ['modes'] },

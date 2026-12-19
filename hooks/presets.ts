@@ -12,7 +12,7 @@ const except = (shown: Chip[]): Chip[] => CHIPS.filter(c => !shown.includes(c))
 
 export const PRESETS: Record<PresetName, Pick<Prefs, PresetKeys>> = {
   minimal: {
-    off: except(['limits', 'risk', 'updates']),
+    off: except(['context', 'limits', 'risk', 'updates']),
     rows: 1,
     cardOff: ['connected', 'streak'],
     suggest: false,
@@ -20,7 +20,7 @@ export const PRESETS: Record<PresetName, Pick<Prefs, PresetKeys>> = {
     modelHint: false,
   },
   balanced: {
-    off: except(['limits', 'model', 'changes', 'turn', 'cache', 'git', 'risk', 'updates']),
+    off: except(['context', 'limits', 'model', 'changes', 'turn', 'cache', 'git', 'risk', 'updates']),
     rows: 2,
     cardOff: [],
     suggest: true,

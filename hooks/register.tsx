@@ -1527,27 +1527,25 @@ export const register: Register = on => {
 
     // One row, never wrapped: each item has a priority and an estimated width in
     // cells; the lowest-priority items drop out first when the row runs short.
-    type Item = { key: string; side: 'left' | 'right'; prio: number; cells: number; node: RenderChildren }
+    // Items also carry a group, by the question they answer: 0 room left, 1 safety, 2 the rest.
+    // They render in group order, then the order they were added. Room sits on the left, the rest on the right.
+    type Item = { key: string; group: 0 | 1 | 2; prio: number; cells: number; node: RenderChildren }
     const items: Item[] = []
-    const add = (side: Item['side'], prio: number, text: string, node: RenderChildren, key: string) =>
-      items.push({ key, side, prio, cells: Math.ceil(text.length * 0.8) + 2, node })
+    const GROUP: Record<string, Item['group']> = { ctx: 0, compact: 0, five_hour: 0, seven_day: 0, cache: 0, risk: 1, changes: 1, git: 1, turn: 1 }
+    const add = (prio: number, text: string, node: RenderChildren, key: string) =>
+      items.push({ key, group: GROUP[key] ?? 2, prio, cells: Math.ceil(text.length * 0.8) + 2, node })
 
     const short = (full: string) => (pr.compact ? (SHORT[full] ?? full) : full)
-    add('left', 0, `${short('Context')} ▬▬▬▬▬ 100%`, meter('ctx', short('Context'), u.context.percent), 'ctx')
-    if (ctxPct != null && ctxPct >= 80) {
-      add('left', 1, 'Compact', <Button key="compact" plain label="Compact" onPress={() => void $.session.compact()} />, 'compact')
+    if (shows('context')) add(0, `${short('Context')} ▬▬▬▬▬ 100%`, meter('ctx', short('Context'), u.context.percent), 'ctx')
+    if (shows('context') && ctxPct != null && ctxPct >= 80) {
+      add(1, 'Compact', <Button key="compact" plain label="Compact" onPress={() => void $.session.compact()} />, 'compact')
     }
     if (shows('limits')) {
       for (const x of u.limits) {
         const eta = x === five && fiveEta != null ? `⚠ ~${span(fiveEta)}` : undefined
         const label = short(LABELS[x.kind] ?? x.kind)
-        add('left', x === five ? 1 : 4, `${label} ▬▬▬▬▬ 100% ${eta ?? ''}`, meter(x.kind, label, x.percent, eta), x.kind)
+        add(x === five ? 1 : 4, `${label} ▬▬▬▬▬ 100% ${eta ?? ''}`, meter(x.kind, label, x.percent, eta), x.kind)
       }
-    }
-    if (shows('turn') && (isRunning || tc.lastMs != null)) {
-      // Running: how long this turn has taken. Idle: how long the last one took.
-      const v = isRunning ? clockFmt(t - tc.startedAt!) : `last ${clockFmt(tc.lastMs!)}`
-      add('right', 2, `⏳ ${v}`, chip('turn', '⏳', v, isRunning ? 'claude' : undefined), 'turn')
     }
     const riskList = await read($, risks)
     const evNow = await read($, env)
@@ -1556,7 +1554,7 @@ export const register: Register = on => {
     )
     if (shows('risk') && riskLabels.length) {
       const label = `⚠ ${riskLabels.join(' · ')}`
-      add('left', 1, label, <Text key="risk" size="caption" weight="semibold" color="error">{label}</Text>, 'risk')
+      add(1, label, <Text key="risk" size="caption" weight="semibold" color="error">{label}</Text>, 'risk')
     }
     const up = await read($, updates)
     const pending = up ? up.items.filter(x => isNewer(x.latest, x.current)) : []
@@ -1564,7 +1562,6 @@ export const register: Register = on => {
       const n = Math.max(1, pending.length)
       const label = `⬆ ${n} update${n === 1 ? '' : 's'}`
       add(
-        'right',
         up?.isBelowMinimum ? 0 : 6,
         label,
         <Button key="updates" plain onPress={() => void $.ui.open({ id: UPDATES_PANE, title: 'Updates' })}>
@@ -1579,7 +1576,6 @@ export const register: Register = on => {
       const minus = changed.reduce((a, c) => a + (c.removed ?? 0), 0)
       const label = `✎ ${changed.length} file${changed.length === 1 ? '' : 's'}${plus || minus ? ` +${plus} −${minus}` : ''}`
       add(
-        'right',
         3,
         label,
         <Button key="changes" plain label={label} onPress={() => void $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' })} />,
@@ -1589,15 +1585,14 @@ export const register: Register = on => {
     if (shows('model') && mdl) {
       const eff = await read($, effortNow)
       const label = eff ? `${mdl} · ${eff}` : mdl
-      add('right', 5, label, <Button key="model" plain label={label} onPress={() => void update($, picker, v => !v)} />, 'model')
+      add(5, label, <Button key="model" plain label={label} onPress={() => void update($, picker, v => !v)} />, 'model')
     }
     if (shows('modes')) {
       for (const m of md.filter(x => !pr.hiddenModes.includes(x.name))) {
         const isOn = m.level !== 'off'
         const label = `${isOn ? '●' : '○'} ${m.name}${isOn && m.level !== 'full' ? `:${m.level}` : ''}`
         add(
-          'right',
-          4,
+        4,
           label,
           <Button key={`mode-${m.name}`} plain dimColor={!isOn} label={label} onPress={() => void toggleMode($, m.name)} />,
           `mode-${m.name}`,
@@ -1607,7 +1602,6 @@ export const register: Register = on => {
     if (shows('git') && g) {
       const diff = `${g.added ? ` +${g.added}` : ''}${g.removed ? ` −${g.removed}` : ''}`
       add(
-        'right',
         8,
         `⎇ ${g.branch}${diff}`,
         <Box key="git" flexDirection="row" gap="xs" alignItems="center" flexShrink={0}>
@@ -1619,18 +1613,22 @@ export const register: Register = on => {
         'git',
       )
     }
-    if (shows('time')) add('right', 6, `⏱ ${span(hereMins)}`, chip('time', '⏱', span(hereMins)), 'time')
+    if (shows('turn') && (isRunning || tc.lastMs != null)) {
+      // Running: how long this turn has taken. Idle: how long the last one took.
+      const v = isRunning ? clockFmt(t - tc.startedAt!) : `last ${clockFmt(tc.lastMs!)}`
+      add(2, `⏳ ${v}`, chip('turn', '⏳', v, isRunning ? 'claude' : undefined), 'turn')
+    }
+    if (shows('time')) add(6, `⏱ ${span(hereMins)}`, chip('time', '⏱', span(hereMins)), 'time')
     if (shows('counts')) {
-      add('right', 7, `💬 ${s.turns}`, chip('turns', '💬', String(s.turns)), 'turns')
-      add('right', 7, `🔧 ${s.tools}`, chip('tools', '🔧', String(s.tools)), 'tools')
-      add('right', 9, `📝 ${s.files.length}`, chip('files', '📝', String(s.files.length)), 'files')
+      add(7, `💬 ${s.turns}`, chip('turns', '💬', String(s.turns)), 'turns')
+      add(7, `🔧 ${s.tools}`, chip('tools', '🔧', String(s.tools)), 'tools')
+      add(9, `📝 ${s.files.length}`, chip('files', '📝', String(s.files.length)), 'files')
     }
     if (shows('cache') && u.cache) {
       // Warm: replies are cheaper and faster for the minutes shown; orange when it is about to cool.
       const soon = cacheWarm && cacheLeft != null && cacheLeft < 5
       const text = cacheWarm ? `cache ${cacheLeft != null ? span(cacheLeft) : 'warm'}` : 'cache cold'
       add(
-        'right',
         soon ? 3 : 10,
         `⚡ ${text}`,
         <Text key="cache" size="caption" tabular color={soon ? 'warning' : cacheWarm ? 'success' : 'inactive'}>{`⚡ ${text}`}</Text>,
@@ -1638,12 +1636,12 @@ export const register: Register = on => {
       )
     }
     if (shows('streak') && l && l.streak >= 1) {
-      add('right', 7, `🔥 ${l.streak}d`, chip('streak', '🔥', `${l.streak}d`), 'streak')
+      add(7, `🔥 ${l.streak}d`, chip('streak', '🔥', `${l.streak}d`), 'streak')
     }
     if (shows('cost')) {
-      add('right', 0, usd(u.usd ?? 0), <Text key="cost" size="caption" weight="semibold" tabular>{usd(u.usd ?? 0)}</Text>, 'cost')
+      add(0, usd(u.usd ?? 0), <Text key="cost" size="caption" weight="semibold" tabular>{usd(u.usd ?? 0)}</Text>, 'cost')
     }
-    add('right', 0, '▸', <Button key="toggle" plain dimColor label={open ? '▾' : '▸'} onPress={() => update($, isOpen, v => !v)} />, 'toggle')
+    add(0, '▸', <Button key="toggle" plain dimColor label={open ? '▾' : '▸'} onPress={() => update($, isOpen, v => !v)} />, 'toggle')
 
     const budget = Math.max(30, (e.props.bodyColumns ?? 120) - 6)
     const kept = new Set<string>()
@@ -1653,7 +1651,9 @@ export const register: Register = on => {
       used += it.cells
       kept.add(it.key)
     }
-    const pick = (side: Item['side']) => items.filter(it => it.side === side && kept.has(it.key)).map(it => it.node)
+    const ordered = [...items].sort((a, b) => a.group - b.group)
+    const pick = (side: 'left' | 'right') =>
+      ordered.filter(it => (it.group === 0) === (side === 'left') && kept.has(it.key)).map(it => it.node)
     // What did not fit: a second row, or behind a +N button that unfolds them here.
     const moreShown = await read($, moreOpen)
     const dropped = items.filter(it => !kept.has(it.key)).sort((a, b) => a.prio - b.prio)
