@@ -855,3 +855,17 @@ test('the safety chips sit before model and cost', async ($, on) => {
   expect(left.children.map(c => c.props?.key ?? c.key).slice(0, 2)).toEqual(['ctx', 'five_hour'])
   await ui.unmount()
 })
+
+test('every limit meter, spend included, sits on the room side', async ($, on) => {
+  stubEngine(on)
+  USAGE.rateLimits.push({ kind: 'spend_limit', percentUsed: 20 })
+  try {
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    const left = await ui.find({ type: 'Box', key: 'left' })
+    expect(left.children.map(c => c.props?.key ?? c.key)).toContain('spend_limit')
+    await ui.unmount()
+  } finally {
+    USAGE.rateLimits.pop()
+  }
+})

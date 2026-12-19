@@ -79,7 +79,7 @@ On the band, room-left chips (Context, limits, cache) sit on the left, then safe
 
 `/band settings`, or ⚙ Settings in the details card. Changes save as you click and stay between sessions. At the top: the preset row and the Show the band switch. Each group names the question it answers, shows its chips and says in one line what each chip means.
 
-- **Room left**: limits, cache and cost chips, popups at any percent you type (1 to 100), and a daily budget.
+- **Room left**: Context, limits, cache and cost chips (on the band, Cost sits with the other chips on the right), popups at any percent you type (1 to 100), and a daily budget.
 - **Safety**: risk, changes, git, timer and updates chips, and which risky actions to watch.
 - **While you type**: the model chip, suggestions, vague-prompt tips, model and thinking suggestions, and how many to show.
 - **Look**: the modes chip and which modes to show, a second row or `+N more`, short labels, meter bars.
