@@ -2,6 +2,11 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.8.0
+
+### Added
+- A ✕ next to the risk warning hides it until Claude does something new and risky (for "bypass permissions on", until the mode changes).
+
 ## 0.7.0
 
 ### Added

@@ -34,6 +34,8 @@ const turnFiles = atom({ plugin: 'cockpit', key: 'turnFiles' } as const, [])
 const lastTurn = atom({ plugin: 'cockpit', key: 'lastTurn' } as const, [])
 const saved = atom({ plugin: 'cockpit', key: 'saved' } as const, [])
 const risks = atom({ plugin: 'cockpit', key: 'risks' } as const, [])
+// What the risk ✕ hid: warning labels (cleared by the next prompt) and the permission mode it hid "bypass permissions on" for.
+const riskDismissed = atom({ plugin: 'cockpit', key: 'riskDismissed' } as const, { labels: [], mode: undefined })
 const promptLog = atom({ plugin: 'cockpit', key: 'promptLog' } as const, [])
 const todos = atom({ plugin: 'cockpit', key: 'todos' } as const, [])
 const effortNow = atom({ plugin: 'cockpit', key: 'effortNow' } as const, null)
@@ -477,6 +479,9 @@ async function refreshEnv($: EngineInterface) {
     commands: commands.length,
     mode: typeof permissions?.defaultMode === 'string' ? permissions.defaultMode : undefined,
   }))
+  // A hidden "bypass permissions on" comes back once the mode has changed.
+  const modeNow = typeof permissions?.defaultMode === 'string' ? permissions.defaultMode : undefined
+  await update($, riskDismissed, d => (d.mode && d.mode !== modeNow ? { ...d, mode: undefined } : d))
 }
 
 /** Branch and uncommitted line changes of the session's folder; null outside Git. */
@@ -930,6 +935,7 @@ export const register: Register = on => {
     const t = Date.now()
     await update($, hints, () => ({ draft: '', items: [] }))
     await update($, risks, () => [])
+    await update($, riskDismissed, d => ({ ...d, labels: [] }))
     const sent = (e as unknown as { text?: unknown }).text
     if (typeof sent === 'string' && sent.trim()) await update($, promptLog, xs => [...xs, sent.trim()].slice(-40))
     await update($, stats, s => ({ ...s, turns: s.turns + 1 }))
@@ -1015,7 +1021,11 @@ export const register: Register = on => {
     if (file) await update($, turnFiles, xs => (xs.includes(file) ? xs : [...xs, file]))
     const input = e as unknown as Record<string, unknown>
     const risk = riskOf(e.tool, input)
-    if (risk) await update($, risks, xs => (xs.includes(risk) ? xs : [...xs, risk]))
+    if (risk) {
+      await update($, risks, xs => (xs.includes(risk) ? xs : [...xs, risk]))
+      // A new risky action brings its warning back, even one that was hidden before.
+      await update($, riskDismissed, d => ({ ...d, labels: d.labels.filter(l => l !== risk) }))
+    }
     const prevTodos = await read($, todos)
     const list = nextTodos(prevTodos, e.tool, input)
     if (list) await update($, todos, () => list)
@@ -1548,12 +1558,28 @@ export const register: Register = on => {
     }
     const riskList = await read($, risks)
     const evNow = await read($, env)
-    const riskLabels = [...riskList, ...(evNow?.mode === 'bypassPermissions' ? ['bypass permissions on'] : [])].filter(
+    const dismissed = await read($, riskDismissed)
+    const bypassShown = evNow?.mode === 'bypassPermissions' && dismissed.mode !== evNow.mode
+    const riskLabels = [...riskList.filter(r => !dismissed.labels.includes(r)), ...(bypassShown ? ['bypass permissions on'] : [])].filter(
       r => !pr.riskOff.includes(r),
     )
     if (shows('risk') && riskLabels.length) {
       const label = `⚠ ${riskLabels.join(' · ')}`
-      add(1, 1, label, <Text key="risk" size="caption" weight="semibold" color="error">{label}</Text>, 'risk')
+      const hide = () =>
+        void update($, riskDismissed, d => ({
+          labels: [...new Set([...d.labels, ...riskLabels])].filter(l => l !== 'bypass permissions on'),
+          mode: riskLabels.includes('bypass permissions on') ? evNow?.mode : d.mode,
+        }))
+      add(
+        1,
+        1,
+        label + ' ✕',
+        <Box key="risk" flexDirection="row" alignItems="center" gap="xs">
+          <Text size="caption" weight="semibold" color="error">{label}</Text>
+          <Button key="risk-dismiss" plain dimColor label="✕" onPress={hide} />
+        </Box>,
+        'risk',
+      )
     }
     const up = await read($, updates)
     const pending = up ? up.items.filter(x => isNewer(x.latest, x.current)) : []

@@ -119,6 +119,8 @@ declare module 'claude-code' {
       saved: string[]
       /** Risky actions seen since the last prompt. */
       risks: string[]
+      /** Warnings the risk ✕ hid, and the permission mode it hid "bypass permissions on" for. */
+      riskDismissed: { labels: string[]; mode?: string }
       /** Prompts sent this session, newest last, at most 40. */
       promptLog: string[]
       /** The latest task list Claude kept (TodoWrite or the app's plan). */

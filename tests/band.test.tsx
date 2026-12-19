@@ -28,7 +28,7 @@ const USAGE = {
 }
 
 // Every engine call the mod makes, answered as the engine would.
-function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown; claude?: string; cockpit?: string; latest?: { claude?: string; cockpit?: string }; fetched?: string[]; toasts?: string[]; gets?: string[]; sets?: unknown[]; ownClock?: boolean } = {}) {
+function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown; claude?: string; cockpit?: string; latest?: { claude?: string; cockpit?: string }; fetched?: string[]; toasts?: string[]; gets?: string[]; sets?: unknown[]; ownClock?: boolean; permMode?: () => string } = {}) {
   // The welcome card is off by default so unrelated tests stay unchanged; a test turns it on with `welcomed: undefined`.
   const store: Record<string, unknown> = { welcomed: true, ...seed.store }
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -72,7 +72,7 @@ function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store
       { name: 'frontend-design', description: '', source: 'plugin', plugin: 'frontend-design' },
     ],
   }))
-  on('settings.read', () => ({ value: { 'ponytail@ponytail': true, 'hyperframes@hyperframes': false } }))
+  on('settings.read', () => ({ value: seed.permMode ? { permissions: { defaultMode: seed.permMode() }, 'ponytail@ponytail': true } : { 'ponytail@ponytail': true, 'hyperframes@hyperframes': false } }))
   on('store.get', (_, e) => (seed.gets?.push(e.key), { value: store[e.key] }))
   on('store.set', (_, e) => (e.key === 'prefs' && seed.sets?.push(e.value), (store[e.key] = e.value), { value: undefined }))
   on('command.register', () => ({ value: { command: 'band' } }))
@@ -273,6 +273,42 @@ test('a risky command shows a warning chip until the next prompt', async ($, on)
   expect((await ui.find({ type: 'Text', text: /force push/ }))?.text).toBe('⚠ force push')
   await $.prompt.submit({ text: 'next thing' })
   expect(await ui.find({ type: 'Text', text: /force push/ })).toBe(undefined)
+  await ui.unmount()
+})
+
+test('the risk ✕ hides the warning until a new risky action', async ($, on) => {
+  stubEngine(on)
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.tool.call({ tool: 'Bash', command: 'git reset --hard' })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /⚠/ }))?.text).toBe('⚠ git reset --hard')
+  await ui.press({ key: 'risk-dismiss' })
+  expect(await ui.find({ type: 'Button', key: 'risk-dismiss' })).toBe(undefined)
+  expect(await ui.find({ type: 'Text', text: /⚠/ })).toBe(undefined)
+  await $.tool.call({ tool: 'Bash', command: 'rm -rf x' })
+  expect((await ui.find({ type: 'Text', text: /⚠/ }))?.text).toBe('⚠ recursive delete')
+  await ui.unmount()
+})
+
+test('bypass permissions stays hidden until the mode changes', async ($, on) => {
+  let mode = 'bypassPermissions'
+  stubEngine(on, { permMode: () => mode })
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  const start = () => $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await start()
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /bypass permissions on/ }))?.text).toBe('⚠ bypass permissions on')
+  await ui.press({ key: 'risk-dismiss' })
+  expect(await ui.find({ type: 'Text', text: /bypass/ })).toBe(undefined)
+  await $.prompt.submit({ text: 'next thing' })
+  expect(await ui.find({ type: 'Text', text: /bypass/ })).toBe(undefined)
+  mode = 'default'
+  await start()
+  expect(await ui.find({ type: 'Text', text: /bypass/ })).toBe(undefined)
+  mode = 'bypassPermissions'
+  await start()
+  expect((await ui.find({ type: 'Text', text: /bypass permissions on/ }))?.text).toBe('⚠ bypass permissions on')
   await ui.unmount()
 })
 
