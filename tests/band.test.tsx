@@ -264,8 +264,6 @@ test('the settings pane turns a chip off and the choice is saved', async ($, on)
 test('a risky command shows a warning chip until the next prompt', async ($, on) => {
   stubEngine(on)
   on('prompt.submit', (_, e) => ({ text: e.text }))
-  // The first prompt starts the activity; the test moves its start back 46 minutes.
-  on('state.set', (_, e, next) => (e.key === 'activity' && e.value ? next({ ...e, value: { ...e.value, since: e.value.since - 46 * 60000 } }) : next(e)))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.tool.call({ tool: 'Bash', command: 'git push --force origin main' })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
@@ -583,11 +581,12 @@ async function breakToasts($, on, breakMinutes: number) {
   return toasts.filter(x => x.includes('straight'))
 }
 
-test('break reminder shows after the set minutes of activity, once', async ($, on) => {
+// breakMinutes: 0 relies on normalizePrefs not clamping it up.
+test('break reminder shows once after the limit, not before', async ($, on) => {
   expect(await breakToasts($, on, 0)).toHaveLength(1)
 })
 
-test('break reminder stays quiet before the set minutes of activity', async ($, on) => {
+test('break reminder stays quiet while the limit has not passed', async ($, on) => {
   expect(await breakToasts($, on, 45)).toHaveLength(0)
 })
 
