@@ -42,17 +42,51 @@ with nothing to say stays hidden.
 | Last turn changed | `/band changes` | The files the last turn edited, with line counts. |
 | Updates | `/band updates` | Your Claude Code and cockpit versions, the newest of each, and the command to update (with a Copy button). |
 
+## Presets
+
+Pick a starting look with one click, in Settings or on the welcome card the first time you run cockpit. You can change anything afterwards; the preset then reads Custom.
+
+| Preset | Chips shown | While you type |
+| --- | --- | --- |
+| Minimal | Context, 5h and Week, Risk, Updates | Off |
+| Balanced (new installs) | Minimal plus Model, Changes, Timer, Cache and Git | Suggestions, tips and model fit on |
+| Everything | Every chip, with a second row | Everything on |
+
+New installs start on Balanced. If you used cockpit before, your band stays exactly as it was and shows Custom. Presets only touch the chips, the second row, the details card sections and the typing helpers. Alerts, budget, risk list, short labels, meters and pins stay as you set them.
+
+## Every chip, in one sentence
+
+| Chip | What it tells you |
+| --- | --- |
+| 5h and Week | How much of your 5-hour and weekly usage is spent. Orange from 60%, red from 85%, with a warning if the 5-hour limit will run out at your pace. |
+| Cache | Replies are cheaper and faster while it's warm. Orange means it's about to cool. |
+| Cost | What this session has cost so far, in dollars. |
+| Risk | A red warning when Claude does something hard to undo, like a force push or a recursive delete. It clears on your next prompt. |
+| Changes | The files Claude edited in its last turn, and how many lines. Click it to see them. |
+| Git | The branch you are on and how many lines are uncommitted. Hidden outside a git folder. |
+| Timer | How long Claude has worked on this prompt, or how long the last one took. |
+| Updates | Shows when a newer Claude Code or cockpit is out. Red means Claude Code is too old for the band. |
+| Model | The model and thinking level this session uses. Click it to switch. |
+| Modes | Modes that plugins add (like caveman). A filled dot is on. Click one to switch it. |
+| Time | How long this session has been open. |
+| Counts | Prompts sent, tools Claude ran and files it touched in this session. |
+| Streak | How many days in a row you have used Claude. |
+
+Context is always on the band. The details card (the ▸ button) shows the rest in full.
+
 ## Settings
 
-`/band settings`, or ⚙ Settings in the details card. Changes save as you click and
-stay between sessions.
+`/band settings`, or ⚙ Settings in the details card. Changes save as you click and stay between sessions. At the top: the preset row and the Show the band switch. Each group names the question it answers, shows its chips and says in one line what each chip means.
 
-- **The row**: each chip on or off, which modes to show, a second row or `+N more`, short labels, meter bars.
-- **While you type**: suggestions, vague-prompt tips, model and thinking suggestions, and how many to show.
-- **Alerts and budget**: context and limit popups at any percent you type (1 to 100), a daily budget, a break reminder, record popups.
-- **Risk warnings**: which risky actions to watch.
+- **Room left**: limits, cache and cost chips, popups at any percent you type (1 to 100), and a daily budget.
+- **Safety**: risk, changes, git, timer and updates chips, and which risky actions to watch.
+- **While you type**: the model chip, suggestions, vague-prompt tips, model and thinking suggestions, and how many to show.
+- **Look**: the modes chip and which modes to show, a second row or `+N more`, short labels, meter bars.
 - **Details card**: which sections to show.
 - **Skills in every session**: the skills your CLAUDE.md or a plugin hook already loads, plus skills you pin. Type to find a skill and pin it; Claude loads pinned skills at the start of each new session.
+- **Fun**: streak, time and counts chips, a break reminder and record popups.
+
+Back to defaults and `/band reset` return to Balanced. Pinned skills and hidden modes stay.
 
 ## Commands
 
@@ -70,8 +104,8 @@ stay between sessions.
 /band chips      which chips are on
 /band off <chip> · /band on <chip>
 /band pin <skill> · /band unpin <skill>
-/band reset      settings back to defaults (keeps pinned skills and hidden modes)
-/band reset all  everything back to defaults, pins and hidden modes included
+/band reset      settings back to Balanced (keeps pinned skills and hidden modes)
+/band reset all  everything back to Balanced, pins and hidden modes included
 ```
 
 ### Outside the band
