@@ -1,7 +1,9 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderChildren, SessionMeasureInput, SessionUsage, Timer } from 'claude-code'
 
-import { CARD_LABELS, CARD_SECTIONS, CHIPS, CHIP_SHORT, DEFAULT_PREFS, RISK_LABELS, normalizePrefs, resetPrefs } from './prefs'
+import { applyPreset, startingPrefs, withPatch, type PresetName } from './presets'
+import { CARD_LABELS, CARD_SECTIONS, CHIPS, CHIP_HELP, CHIP_SHORT, DEFAULT_PREFS, RISK_LABELS, SETTINGS_GROUPS, normalizePrefs, resetPrefs } from './prefs'
+import type { SettingsGroup } from './prefs'
 import { CONNECTOR_INFO, isBigJob, pickModel, suggest, vagueTip } from './suggest'
 import { CHECK_EVERY_MS, CLAUDE_LATEST_URL, COCKPIT_LATEST_URL, MIN_CLAUDE, buildItems, cmpVersion, isNewer, versionOf } from './updates'
 import type { UpdatesSeen } from './updates'
@@ -38,12 +40,14 @@ const effortNow = atom({ plugin: 'cockpit', key: 'effortNow' } as const, null)
 const moreOpen = atom({ plugin: 'cockpit', key: 'moreOpen' } as const, false)
 const resetArmed = atom({ plugin: 'cockpit', key: 'resetArmed' } as const, false)
 const pinQuery = atom({ plugin: 'cockpit', key: 'pinQuery' } as const, '')
-const settingsOpen = atom({ plugin: 'cockpit', key: 'settingsOpen' } as const, ['row'])
+const settingsOpen = atom({ plugin: 'cockpit', key: 'settingsOpen' } as const, ['room'])
 const picker = atom({ plugin: 'cockpit', key: 'picker' } as const, false)
+// The welcome card. `welcomed` in $.store is what keeps it gone; this atom is only whether it shows now.
+const welcome = atom({ plugin: 'cockpit', key: 'welcome' } as const, false)
 const autoSkills = atom({ plugin: 'cockpit', key: 'autoSkills' } as const, [])
 const hints = atom({ plugin: 'cockpit', key: 'hints' } as const, { draft: '', items: [] })
 // Shape tag: prefs from before the settings pane are read again from $.store.
-const prefs = atom({ plugin: 'cockpit', key: 'prefs' } as const, DEFAULT_PREFS, { shape: 'prefs-4' })
+const prefs = atom({ plugin: 'cockpit', key: 'prefs' } as const, DEFAULT_PREFS, { shape: 'prefs-5' })
 const life = atom({ plugin: 'cockpit', key: 'life' } as const, null)
 const banked = atom({ plugin: 'cockpit', key: 'banked' } as const, { usd: 0, mins: 0, tools: 0, turns: 0 })
 const isCounted = atom({ plugin: 'cockpit', key: 'isCounted' } as const, false)
@@ -628,16 +632,16 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
     case 'off': {
       if (!chip || !CHIPS.includes(chip as Chip)) return `Name a chip: ${CHIPS.join(', ')}.`
       const off = verb === 'off' ? [...new Set([...p.off, chip as Chip])] : p.off.filter(c => c !== chip)
-      await save({ ...p, off })
+      await save(withPatch(p, { off }))
       return `${chip} ${verb}.`
     }
     case 'reset':
       if (chip === 'all') {
         await save(resetPrefs(p, true))
-        return 'Settings, pinned skills and hidden modes reset.'
+        return 'Settings, pinned skills and hidden modes are back to Balanced.'
       }
       await save(resetPrefs(p, false))
-      return 'Settings reset. Pinned skills and hidden modes kept; `/band reset all` clears them too.'
+      return 'Settings are back to Balanced. Pinned skills and hidden modes kept; `/band reset all` clears them too.'
     case 'prompts':
       await $.ui.open({ id: PROMPTS_PANE, title: 'Saved prompts' })
       return 'Saved prompts pane opened.'
@@ -662,6 +666,9 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
     case 'settings':
       await $.ui.open({ id: SETTINGS_PANE, title: 'Band settings' })
       return 'Settings pane opened.'
+    case 'welcome':
+      await update($, welcome, () => true)
+      return p.isHidden ? 'The band is hidden, so the welcome card has nowhere to show. Run `/band show` first.' : 'Welcome card shown.'
     case 'skills':
       await $.ui.open({ id: SKILLS_PANE, title: 'Skills' })
       return 'Skills pane opened.'
@@ -695,9 +702,10 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
         '/band updates  Claude Code and cockpit versions, and how to update',
         '/band recap    what this session did, and what is left',
         '/band settings every option, in a pane',
+        '/band welcome  show the welcome card again',
         '/band pin <skill> · /band unpin <skill>   load a skill in every session',
-        '/band reset    settings back to defaults (pinned skills and hidden modes stay)',
-        '/band reset all   settings, pinned skills and hidden modes back to defaults',
+        '/band reset    settings back to Balanced (pinned skills and hidden modes stay)',
+        '/band reset all   settings, pinned skills and hidden modes back to Balanced',
       ].join('\n')
   }
 }
@@ -846,8 +854,19 @@ export const register: Register = on => {
     const u = await $.session.usage()
     await remember($, toUsage(u, u.startedAt))
     await update($, now, () => Date.now())
-    const savedPrefs = normalizePrefs(await $.store.get('prefs'))
-    await update($, prefs, () => savedPrefs)
+    const storedPrefs = await $.store.get('prefs')
+    let hasHistory = false
+    for (const k of ['days', 'lifetime', 'records', 'saved', 'unlocked', 'updatesSeen', 'knownModes', 'picks']) {
+      if ((await $.store.get(k)) != null) hasHistory = true
+    }
+    if (storedPrefs != null) hasHistory = true
+    const start = startingPrefs(storedPrefs, hasHistory)
+    await update($, prefs, () => start.prefs)
+    // Saved once, for new and existing users alike: the first session writes cockpit data, so a later start would otherwise
+    // read a new user as an existing one and hand them the 0.6.0 look.
+    if (start.isNew) await $.store.set('prefs', start.prefs)
+    const welcomed = Boolean(await $.store.get('welcomed'))
+    await update($, welcome, () => !welcomed)
     await loadSaved($)
     await update($, model, () => null)
     try {
@@ -858,7 +877,7 @@ export const register: Register = on => {
       await $.command.register({
         name: 'band',
         description: 'Band: show/hide, stats, or turn chips on and off',
-        argumentHint: '[settings | skills | prompts | recap | changes | updates | stats | chips | on <chip> | off <chip> | pin <skill> | unpin <skill> | hide | show | reset [all]]',
+        argumentHint: '[settings | welcome | skills | prompts | recap | changes | updates | stats | chips | on <chip> | off <chip> | pin <skill> | unpin <skill> | hide | show | reset [all]]',
       })
     } catch {
       // A refused name must not stop the band from starting.
@@ -1235,7 +1254,7 @@ export const register: Register = on => {
     const armed = await read($, resetArmed)
     const query = (await read($, pinQuery)).trim().toLowerCase()
     const { Input } = $.ui.resolve(e)
-    const set = (patch: Partial<Prefs>) => () => void savePrefs($, { ...p, ...patch })
+    const set = (patch: Partial<Prefs>) => () => void savePrefs($, withPatch(p, patch))
     const flipIn = (list: string[], v: string) => (list.includes(v) ? list.filter(x => x !== v) : [...list, v])
 
     // A switch drawn as a pill: ● on, ○ off. Pills wrap, so a group stays short.
@@ -1260,7 +1279,7 @@ export const register: Register = on => {
         label={label}
         value={String(value)}
         options={values.map(v => ({ value: String(v), label: fmt(v) }))}
-        onSelect={v => void savePrefs($, { ...p, ...apply(Number(v)) })}
+        onSelect={v => void savePrefs($, withPatch(p, apply(Number(v))))}
       />
     )
     const note = (key: string, text: string) => <Text key={key} size="caption" dimColor>{text}</Text>
@@ -1277,7 +1296,7 @@ export const register: Register = on => {
             $.ui.toast('Type a number from 1 to 100.', { place: 'bar', key: 'usage-pct' })
             return
           }
-          void savePrefs($, { ...p, ...apply(n) })
+          void savePrefs($, withPatch(p, apply(n)))
           $.ui.toast(`${label}: ${n}%`, { place: 'bar', key: 'usage-pct' })
         }}
       />
@@ -1306,7 +1325,15 @@ export const register: Register = on => {
       )
     }
 
-    const chipOn = CHIPS.filter(c => !p.off.includes(c)).length
+    const grp = (id: SettingsGroup['id']) => SETTINGS_GROUPS.find(g => g.id === id)!
+    const chipsOn = (id: SettingsGroup['id']) => grp(id).chips.filter(c => !p.off.includes(c)).length
+    // A group's chip pills, each followed by one plain sentence on what it shows.
+    const chipBlock = (id: SettingsGroup['id']) => (
+      <Box key={`chips-${id}`} flexDirection="column" gap="xs">
+        {pills(`chip-pills-${id}`, grp(id).chips.map(c => pill(`chip-${c}`, CHIP_SHORT[c], !p.off.includes(c), set({ off: flipIn(p.off, c) as Prefs['off'] }))))}
+        {grp(id).chips.map(c => note(`help-${c}`, CHIP_HELP[c]))}
+      </Box>
+    )
 
     return (
       <Box flexDirection="column" gap="xs">
@@ -1315,27 +1342,37 @@ export const register: Register = on => {
           <Text size="caption" dimColor>Changes save as you click.</Text>
         </Box>
 
-        {group('row', 'The row', `${chipOn} of ${CHIPS.length} chips on`, [
-          pills('chips', CHIPS.map(c => pill(`chip-${c}`, CHIP_SHORT[c], !p.off.includes(c), set({ off: flipIn(p.off, c) as Prefs['off'] })))),
-          !p.off.includes('modes') && md.length
-            ? note('modes-head', 'Modes in the band (a mode chip turns its mode on or off when clicked):')
-            : null,
-          !p.off.includes('modes') && md.length
-            ? pills('modes', md.map(m => pill(`mode-${m.name}`, m.name, !p.hiddenModes.includes(m.name), set({ hiddenModes: flipIn(p.hiddenModes, m.name) }))))
-            : null,
-          !p.off.includes('modes') && !md.length
-            ? note('modes-none', 'Modes show here once a plugin turns one on (like caveman or ponytail).')
-            : null,
-          note('look-head', 'Look:'),
-          pills('look', [
-            pill('rows', 'Second row', p.rows >= 2, set({ rows: p.rows >= 2 ? 1 : 2 })),
-            pill('compact', 'Short labels', p.compact, set({ compact: !p.compact })),
-            pill('meters', 'Meter bars', p.meters === 'bar', set({ meters: p.meters === 'bar' ? 'number' : 'bar' })),
-          ]),
-          note('look-help', 'No second row: chips that do not fit fold behind “+N more”. Click the model chip to change model and thinking level.'),
+        <Box key="presets" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap="md" rowGap="xs">
+          <Text size="caption" dimColor>Start from:</Text>
+          {(['minimal', 'balanced', 'everything'] as PresetName[]).map(n => (
+            <Button
+              key={`preset-${n}`}
+              plain
+              dimColor={p.preset !== n}
+              label={`${p.preset === n ? '●' : '○'} ${n[0]!.toUpperCase()}${n.slice(1)}`}
+              onPress={() => void savePrefs($, applyPreset(p, n))}
+            />
+          ))}
+          <Button key="preset-custom" plain dimColor={p.preset !== 'custom'} label={`${p.preset === 'custom' ? '●' : '○'} Custom`} onPress={() => {}} />
+        </Box>
+
+        {group('room', 'Room left', `${chipsOn('room')} of ${grp('room').chips.length} chips on`, [
+          chipBlock('room'),
+          note('alerts-head', 'Alerts and budget:'),
+          pills('alert-pills', [pill('alerts', 'Context and limits popups', p.alerts, set({ alerts: !p.alerts }))]),
+          p.alerts ? percent('ctx', 'Context alert at (%)', p.ctxAlert, v => ({ ctxAlert: v })) : null,
+          p.alerts ? percent('limit', '5h and weekly alert at (%)', p.limitAlert, v => ({ limitAlert: v })) : null,
+          choose('budget', 'Daily budget', p.budget, [0, 5, 10, 20, 50, 100], v => (v ? `$${v}` : 'Off'), v => ({ budget: v })),
+        ])}
+
+        {group('safety', 'Safety', `${chipsOn('safety')} of ${grp('safety').chips.length} chips on`, [
+          chipBlock('safety'),
+          note('risk-help', p.off.includes('risk') ? 'The Risk chip is off, so none of these show. Turn it on above.' : 'Warn when Claude does any of these:'),
+          pills('risk-pills', RISK_LABELS.map(r => pill(`risk-${r}`, r, !p.riskOff.includes(r), set({ riskOff: flipIn(p.riskOff, r) })))),
         ])}
 
         {group('type', 'While you type', p.suggest ? `suggesting up to ${p.maxSkills} skills, ${p.maxConnectors} connectors` : 'suggestions off', [
+          chipBlock('type'),
           pills('type-pills', [
             pill('suggest', 'Skills and connectors', p.suggest, set({ suggest: !p.suggest })),
             pill('hints', 'Vague-prompt tips', p.promptHints, set({ promptHints: !p.promptHints })),
@@ -1345,21 +1382,23 @@ export const register: Register = on => {
           p.suggest ? choose('maxconn', 'Connectors shown', p.maxConnectors, [0, 1, 2, 3], v => String(v), v => ({ maxConnectors: v })) : null,
         ])}
 
-        {group('alerts', 'Alerts and budget', [p.alerts && 'popups on', p.budget > 0 && `budget $${p.budget}`, p.breakReminder && 'break reminder'].filter(Boolean).join(' · ') || 'all off', [
-          pills('alert-pills', [
-            pill('alerts', 'Context and limits', p.alerts, set({ alerts: !p.alerts })),
-            pill('break', 'Break reminder', p.breakReminder, set({ breakReminder: !p.breakReminder })),
-            pill('celebrate', 'Records and badges', p.celebrate, set({ celebrate: !p.celebrate })),
+        {group('look', 'Look', `${p.rows >= 2 ? 'two rows' : 'one row'}, ${p.compact ? 'short' : 'full'} labels`, [
+          chipBlock('look'),
+          !p.off.includes('modes') && md.length
+            ? note('modes-head', 'Modes in the band (a mode chip turns its mode on or off when clicked):')
+            : null,
+          !p.off.includes('modes') && md.length
+            ? pills('modes', md.map(m => pill(`mode-${m.name}`, m.name, !p.hiddenModes.includes(m.name), set({ hiddenModes: flipIn(p.hiddenModes, m.name) }))))
+            : null,
+          !p.off.includes('modes') && !md.length
+            ? note('modes-none', 'Modes show here once a plugin turns one on (like caveman or ponytail).')
+            : null,
+          pills('look', [
+            pill('rows', 'Second row', p.rows >= 2, set({ rows: p.rows >= 2 ? 1 : 2 })),
+            pill('compact', 'Short labels', p.compact, set({ compact: !p.compact })),
+            pill('meters', 'Meter bars', p.meters === 'bar', set({ meters: p.meters === 'bar' ? 'number' : 'bar' })),
           ]),
-          p.alerts ? percent('ctx', 'Context alert at (%)', p.ctxAlert, v => ({ ctxAlert: v })) : null,
-          p.alerts ? percent('limit', '5h and weekly alert at (%)', p.limitAlert, v => ({ limitAlert: v })) : null,
-          p.breakReminder ? choose('breakmin', 'Remind after', p.breakMinutes, [45, 60, 90, 120], v => `${v} min`, v => ({ breakMinutes: v })) : null,
-          choose('budget', 'Daily budget', p.budget, [0, 5, 10, 20, 50, 100], v => (v ? `$${v}` : 'Off'), v => ({ budget: v })),
-        ])}
-
-        {group('risk', 'Risk warnings', p.off.includes('risk') ? 'chip off' : `${RISK_LABELS.length - p.riskOff.length} of ${RISK_LABELS.length} watched`, [
-          note('risk-help', p.off.includes('risk') ? 'The Risk chip is off, so none of these show. Turn it on in “The row”.' : 'Warn when Claude does any of these:'),
-          pills('risk-pills', RISK_LABELS.map(r => pill(`risk-${r}`, r, !p.riskOff.includes(r), set({ riskOff: flipIn(p.riskOff, r) })))),
+          note('look-help', 'No second row: chips that do not fit fold behind “+N more”.'),
         ])}
 
         {group('card', 'Details card', `${CARD_SECTIONS.length - p.cardOff.length} of ${CARD_SECTIONS.length} sections`, [
@@ -1400,12 +1439,21 @@ export const register: Register = on => {
             : []),
         ])}
 
+        {group('fun', 'Fun', [p.celebrate && 'badges on', p.breakReminder && 'break reminder'].filter(Boolean).join(' · ') || `${chipsOn('fun')} of ${grp('fun').chips.length} chips on`, [
+          chipBlock('fun'),
+          pills('fun-pills', [
+            pill('break', 'Break reminder', p.breakReminder, set({ breakReminder: !p.breakReminder })),
+            pill('celebrate', 'Records and badges', p.celebrate, set({ celebrate: !p.celebrate })),
+          ]),
+          p.breakReminder ? choose('breakmin', 'Remind after', p.breakMinutes, [45, 60, 90, 120], v => `${v} min`, v => ({ breakMinutes: v })) : null,
+        ])}
+
         <Box key="defaults" paddingTop="sm" flexDirection="row" gap="sm" alignItems="center">
           <Button
             key="set-defaults"
             plain
             dimColor={!armed}
-            label={armed ? 'Sure? Reset settings (pins and hidden modes stay)' : 'Back to defaults'}
+            label={armed ? 'Sure? Back to Balanced (pins and hidden modes stay)' : 'Back to defaults'}
             onPress={() => {
               if (!armed) return void update($, resetArmed, () => true)
               void update($, resetArmed, () => false)
@@ -1717,9 +1765,59 @@ export const register: Register = on => {
         </Box>
       ) : null
 
+    const showWelcome = await read($, welcome)
+    // The long caption is ~110 cells; the extra buttons need ~70. Below either, drop them so the card keeps to one line.
+    const cols = e.props.bodyColumns ?? 120
+    const narrow = cols < 120
+    const tight = cols < 70
+    const closeWelcome = async (chosen?: Prefs) => {
+      if (chosen) await savePrefs($, chosen)
+      await $.store.set('welcomed', true)
+      await update($, welcome, () => false)
+    }
+    const welcomeRow = showWelcome ? (
+      <Box key="welcome" flexDirection="column" gap="xs">
+        <Text size="caption" dimColor>
+          {narrow ? '👋 Cockpit is on. Pick a look:' : '👋 Cockpit is on. It shows how much room you have left, what Claude changed, and tips while you type. Pick a look:'}
+        </Text>
+        <Box key="welcome-buttons" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap="md" rowGap="xs">
+          {(['minimal', 'balanced', 'everything'] as PresetName[]).map(n => (
+            <Button
+              key={`welcome-${n}`}
+              plain
+              dimColor={pr.preset !== n}
+              label={`${pr.preset === n ? '●' : '○'} ${n[0]!.toUpperCase()}${n.slice(1)}`}
+              onPress={() => void closeWelcome(applyPreset(pr, n))}
+            />
+          ))}
+          {pr.preset === 'custom' && !tight ? <Button key="welcome-custom" plain label="● Custom" onPress={() => {}} /> : null}
+          {tight ? null : (
+            <Button
+              key="welcome-details"
+              plain
+              dimColor
+              label="▸ details"
+              onPress={() => void (async () => { await update($, isOpen, () => true); await closeWelcome() })()}
+            />
+          )}
+          {tight ? null : (
+            <Button
+              key="welcome-settings"
+              plain
+              dimColor
+              label="⚙ settings"
+              onPress={() => void (async () => { await $.ui.open({ id: SETTINGS_PANE, title: 'Band settings' }); await closeWelcome() })()}
+            />
+          )}
+          <Button key="welcome-ok" plain dimColor label="Got it ✕" onPress={() => void closeWelcome()} />
+        </Box>
+      </Box>
+    ) : null
+
     if (!open) {
       return (
         <Box flexDirection="column" gap="xs" paddingX="xs">
+          {welcomeRow}
           {hintRow}
           {row}
         </Box>
@@ -1864,6 +1962,7 @@ export const register: Register = on => {
 
     return (
       <Box flexDirection="column" gap="xs" paddingX="xs">
+        {welcomeRow}
         {hintRow}
         {row}
         <Box flexDirection="column" gap="xs" paddingX="sm" paddingY="xs" borderStyle="round" borderColor="promptBorder">

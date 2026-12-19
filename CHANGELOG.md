@@ -2,6 +2,19 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.7.0
+
+### Added
+- Presets: Minimal, Balanced and Everything set the chips, the second row, the details card and the typing helpers in one click. Pick one at the top of Settings.
+- A welcome card the first time you run cockpit, with the three presets. "Got it" closes it for good. `/band welcome` shows it again.
+- Every chip now has a one-sentence explanation in Settings, and in the README.
+
+### Changed
+- Settings are grouped by the question they answer: Room left, Safety, While you type, Look, Details card, Skills in every session and Fun.
+- New installs start on Balanced, a calmer band. If you used cockpit before, your band stays as it was and shows Custom.
+- Back to defaults and `/band reset` now return to Balanced (pinned skills and hidden modes still stay).
+- On a narrow band the welcome card keeps its buttons to one line.
+
 ## 0.6.1
 
 ### Fixed

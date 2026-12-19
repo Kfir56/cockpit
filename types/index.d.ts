@@ -66,6 +66,8 @@ export type Prefs = {
   rows: number
   /** Suggest a model and effort level while typing. */
   modelHint: boolean
+  /** The preset the chips and typing helpers match; 'custom' once changed by hand. */
+  preset: 'minimal' | 'balanced' | 'everything' | 'custom'
 }
 
 export type ModelPick = { model: 'haiku' | 'sonnet' | 'opus'; effort: 'low' | 'medium' | 'high' | 'xhigh'; why: string }
@@ -129,10 +131,12 @@ declare module 'claude-code' {
       resetArmed: boolean
       /** What the person typed in Settings to find a skill to pin. */
       pinQuery: string
-      /** Which Settings groups are unfolded. */
+      /** Which Settings groups are unfolded (ids: room, safety, type, look, card, skills, fun). */
       settingsOpen: string[]
       /** Whether the model and effort picker row is open. */
       picker: boolean
+      /** Whether the one-time welcome card shows now. */
+      welcome: boolean
       /** Skills something else loads every session (CLAUDE.md, a plugin hook). */
       autoSkills: AutoSkill[]
       hints: { draft: string; items: { kind: 'skill' | 'connector'; name: string; score: number }[] }

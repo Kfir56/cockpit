@@ -1,5 +1,7 @@
 // @ts-nocheck -- stubs answer only the fields the mod reads; the module itself is fully type-checked.
 import { expect, mock, test } from 'claude-code/testing'
+import { PRESETS, V060_DEFAULTS, applyPreset } from '../hooks/presets'
+import { CHIPS, CHIP_HELP, DEFAULT_PREFS, SETTINGS_GROUPS } from '../hooks/prefs'
 
 const BAND = {
   plugin: 'cockpit',
@@ -26,8 +28,9 @@ const USAGE = {
 }
 
 // Every engine call the mod makes, answered as the engine would.
-function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown; claude?: string; cockpit?: string; latest?: { claude?: string; cockpit?: string }; fetched?: string[]; toasts?: string[]; gets?: string[]; ownClock?: boolean } = {}) {
-  const store: Record<string, unknown> = { ...seed.store }
+function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown; claude?: string; cockpit?: string; latest?: { claude?: string; cockpit?: string }; fetched?: string[]; toasts?: string[]; gets?: string[]; sets?: unknown[]; ownClock?: boolean } = {}) {
+  // The welcome card is off by default so unrelated tests stay unchanged; a test turns it on with `welcomed: undefined`.
+  const store: Record<string, unknown> = { welcomed: true, ...seed.store }
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.usage', () => ({ value: USAGE }))
   on('session.model', () => ({ value: seed.model ?? 'claude-opus-5-5' }))
@@ -71,7 +74,7 @@ function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store
   }))
   on('settings.read', () => ({ value: { 'ponytail@ponytail': true, 'hyperframes@hyperframes': false } }))
   on('store.get', (_, e) => (seed.gets?.push(e.key), { value: store[e.key] }))
-  on('store.set', (_, e) => ((store[e.key] = e.value), { value: undefined }))
+  on('store.set', (_, e) => (e.key === 'prefs' && seed.sets?.push(e.value), (store[e.key] = e.value), { value: undefined }))
   on('command.register', () => ({ value: { command: 'band' } }))
   on('ui.toast', (_, e) => (seed.toasts?.push(e.text), { value: undefined }))
   if (!seed.ownClock) {
@@ -83,7 +86,7 @@ function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store
 }
 
 test('the band shows meters, model, git and counts on every surface', async ($, on) => {
-  stubEngine(on)
+  stubEngine(on, { store: { days: {} } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.tool.call({ tool: 'Edit', file_path: '/a/b.ts', old_string: 'x', new_string: 'y' })
 
@@ -129,7 +132,7 @@ test('/band off git hides only that chip', async ($, on) => {
 })
 
 test('a narrow band puts what does not fit on a second row', async ($, on) => {
-  stubEngine(on)
+  stubEngine(on, { store: { days: {} } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop', props: { ...BAND.props, bodyColumns: 50 } })
@@ -244,9 +247,9 @@ test('the settings pane turns a chip off and the choice is saved', async ($, on)
   stubEngine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const p = await pane($, 'usage-settings')
+  await p.press({ key: 'grp-safety' })
   expect((await p.find({ type: 'Button', key: 'set-chip-git' }))?.props.label).toBe('● Git')
   await p.press({ key: 'set-chip-git' })
-  await p.press({ key: 'grp-alerts' })
   await p.select({ key: 'set-budget', value: '20' })
   await p.unmount()
 
@@ -332,13 +335,14 @@ test('a vague draft gets a tip', async ($, on) => {
 })
 
 test('a pinned skill reaches the system prompt of the next session', async ($, on) => {
-  stubEngine(on)
+  stubEngine(on, { store: { days: {} } })
   on('prompt.compose', () => ({ sections: [{ id: 'intro', text: 'hi', scope: 'shared' }] }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   expect((await $.command.run({ command: 'band', args: 'pin frontend-design' })).text).toMatch(/pinned/)
   const p = await pane($, 'usage-settings')
   await p.press({ key: 'grp-skills' })
   expect((await p.find({ type: 'Button', key: 'unpin-frontend-design' }))?.props.label).toBe('✕')
+  await p.press({ key: 'grp-look' })
   await p.press({ key: 'set-mode-ponytail' })
   await p.unmount()
   const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
@@ -355,6 +359,7 @@ test('settings from an older version and many skills still draw', async ($, on) 
   })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const p = await pane($, 'usage-settings')
+  await p.press({ key: 'grp-safety' })
   expect((await p.find({ type: 'Button', key: 'set-chip-git' }))?.props.label).toBe('○ Git')
   await p.press({ key: 'grp-skills' })
   expect((await p.find({ type: 'Input', key: 'pin-find' }))?.props.label).toBe('Find a skill to pin')
@@ -375,7 +380,7 @@ test('the streak chip shows from the first day when turned on', async ($, on) =>
 test('a mode chip turns its mode off and back on', async ($, on) => {
   const writes: string[] = []
   let flag = 'ponytail=full\n'
-  stubEngine(on, { run: e => {
+  stubEngine(on, { store: { days: {} }, run: e => {
     if (e.argv[0] === 'node' && e.argv[2]?.includes('rmSync')) {
       writes.push(`${e.argv[3]}=${e.argv[4]}`)
       flag = e.argv[4] ? `${e.argv[3]}=${e.argv[4]}\n` : ''
@@ -398,7 +403,6 @@ test('alert percents take any number from 1 to 100, and skills are pinned by sea
   stubEngine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const p = await pane($, 'usage-settings')
-  await p.press({ key: 'grp-alerts' })
   await p.input({ key: 'set-ctx', text: '73' })
   expect((await p.find({ type: 'Input', key: 'set-ctx' }))?.props.value).toBe('73')
   await p.input({ key: 'set-ctx', text: '150' })
@@ -517,8 +521,9 @@ test('Back to defaults needs a second click', async ($, on) => {
   stubEngine(on, { store: { prefs: { off: ['git'] } } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const p = await pane($, 'usage-settings')
+  await p.press({ key: 'grp-safety' })
   await p.press({ key: 'set-defaults' })
-  expect((await p.find({ type: 'Button', key: 'set-defaults' }))?.props.label).toBe('Sure? Reset settings (pins and hidden modes stay)')
+  expect((await p.find({ type: 'Button', key: 'set-defaults' }))?.props.label).toBe('Sure? Back to Balanced (pins and hidden modes stay)')
   expect((await p.find({ type: 'Button', key: 'set-chip-git' }))?.props.label).toBe('○ Git')
   await p.press({ key: 'set-defaults' })
   expect((await p.find({ type: 'Button', key: 'set-chip-git' }))?.props.label).toBe('● Git')
@@ -552,7 +557,7 @@ test('Back to defaults asks again after the pane is closed and reopened', async 
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   let p = await pane($, 'usage-settings')
   await p.press({ key: 'set-defaults' })
-  expect((await p.find({ type: 'Button', key: 'set-defaults' }))?.props.label).toBe('Sure? Reset settings (pins and hidden modes stay)')
+  expect((await p.find({ type: 'Button', key: 'set-defaults' }))?.props.label).toBe('Sure? Back to Balanced (pins and hidden modes stay)')
   await p.unmount()
   await $.command.run({ command: 'band', args: 'settings' })
   p = await pane($, 'usage-settings')
@@ -600,4 +605,198 @@ test('/band stats lists today, week, streak and achievements', async ($, on) => 
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const text = (await $.command.run({ command: 'band', args: 'stats' })).text
   for (const part of ['Today:', 'Last 7 days:', 'Streak:', 'Achievements']) expect(text).toContain(part)
+})
+
+test('a brand-new install starts on Balanced', async ($, on) => {
+  stubEngine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: '$1.50' })).toBe(undefined)
+  expect((await ui.find({ type: 'Text', text: 'main' }))?.text).toBe('main')
+})
+
+test('an existing user who never opened Settings keeps the 0.6.0 band', async ($, on) => {
+  stubEngine(on, { store: { days: { '2026-12-18': { usd: 1, mins: 30 } } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: '$1.50' }))?.text).toBe('$1.50')
+  const p = await pane($, 'usage-settings')
+  expect((await p.find({ type: 'Button', key: 'preset-custom' }))?.props.label).toBe('● Custom')
+})
+
+test('stored prefs keep their values and read as Custom', async ($, on) => {
+  stubEngine(on, { store: { prefs: { off: ['git'] } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const p = await pane($, 'usage-settings')
+  await p.press({ key: 'grp-safety' })
+  expect((await p.find({ type: 'Button', key: 'set-chip-git' }))?.props.label).toBe('○ Git')
+  expect((await p.find({ type: 'Button', key: 'preset-custom' }))?.props.label).toBe('● Custom')
+})
+
+test('picking Minimal then flipping a chip shows Custom', async ($, on) => {
+  stubEngine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const p = await pane($, 'usage-settings')
+  expect((await p.find({ type: 'Button', key: 'preset-balanced' }))?.props.label).toBe('● Balanced')
+  await p.press({ key: 'preset-minimal' })
+  expect((await p.find({ type: 'Button', key: 'preset-minimal' }))?.props.label).toBe('● Minimal')
+  await p.press({ key: 'grp-safety' })
+  await p.press({ key: 'set-chip-git' })
+  expect((await p.find({ type: 'Button', key: 'preset-custom' }))?.props.label).toBe('● Custom')
+})
+
+test('changing the band switch keeps the preset, /band off flips it to Custom', async ($, on) => {
+  stubEngine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const p = await pane($, 'usage-settings')
+  await p.press({ key: 'preset-everything' })
+  await p.press({ key: 'set-shown' })
+  expect((await p.find({ type: 'Button', key: 'preset-everything' }))?.props.label).toBe('● Everything')
+  await $.command.run({ command: 'band', args: 'off cost' })
+  expect((await p.find({ type: 'Button', key: 'preset-custom' }))?.props.label).toBe('● Custom')
+})
+
+test('the default is Balanced and the 0.6.0 defaults stay frozen', async () => {
+  expect(DEFAULT_PREFS).toEqual(applyPreset(DEFAULT_PREFS, 'balanced'))
+  expect(PRESETS.balanced.off).toEqual(['time', 'counts', 'streak', 'cost', 'modes'])
+  expect(V060_DEFAULTS.off).toEqual(['streak', 'counts'])
+  expect(V060_DEFAULTS.preset).toBe('custom')
+})
+
+test('a new user stays on Balanced in the next session; an existing one stays on 0.6.0', async ($, on) => {
+  const sets: unknown[] = []
+  stubEngine(on, { sets })
+  for (let i = 0; i < 2; i++) {
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  }
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: '$1.50' })).toBe(undefined)
+  expect(sets.length).toBe(1)
+  expect((sets[0] as { preset: string }).preset).toBe('balanced')
+})
+
+test('an existing user without prefs is saved once as 0.6.0 and keeps that band', async ($, on) => {
+  const sets: unknown[] = []
+  stubEngine(on, { sets, store: { days: {} } })
+  for (let i = 0; i < 2; i++) await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: '$1.50' }))?.text).toBe('$1.50')
+  expect(sets.length).toBe(1)
+  expect((sets[0] as { preset: string }).preset).toBe('custom')
+})
+
+const NOWELCOME = { welcomed: undefined }
+
+test('the welcome card shows once, and a preset click stores it', async ($, on) => {
+  const sets: unknown[] = []
+  stubEngine(on, { sets, store: NOWELCOME })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  let ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: '👋 Cockpit is on.', match: 'prefix' })).toBeDefined()
+  expect((await ui.find({ type: 'Button', key: 'welcome-balanced' }))?.props.label).toBe('● Balanced')
+  expect(await ui.find({ type: 'Button', key: 'welcome-custom' })).toBe(undefined)
+  expect((await ui.find({ type: 'Text', text: '$1.50' }))).toBe(undefined)
+  await ui.press({ key: 'welcome-everything' })
+  expect(await ui.find({ type: 'Button', key: 'welcome-ok' })).toBe(undefined)
+  expect((await ui.find({ type: 'Text', text: '$1.50' }))?.text).toBe('$1.50')
+  expect((sets.at(-1) as { preset: string }).preset).toBe('everything')
+  await ui.unmount()
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Button', key: 'welcome-ok' })).toBe(undefined)
+  expect((await ui.find({ type: 'Text', text: '$1.50' }))?.text).toBe('$1.50')
+})
+
+test('Got it hides the welcome card for good, and /band welcome brings it back', async ($, on) => {
+  stubEngine(on, { store: NOWELCOME })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  let ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Button', key: 'welcome-ok' }))?.props.label).toBe('Got it ✕')
+  await ui.press({ key: 'welcome-ok' })
+  expect(await ui.find({ type: 'Button', key: 'welcome-ok' })).toBe(undefined)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(await ui.find({ type: 'Button', key: 'welcome-ok' })).toBe(undefined)
+  await $.command.run({ command: 'band', args: 'welcome' })
+  expect((await ui.find({ type: 'Button', key: 'welcome-ok' }))?.props.label).toBe('Got it ✕')
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(await ui.find({ type: 'Button', key: 'welcome-ok' })).toBe(undefined)
+})
+
+test('an existing user sees Custom marked on the welcome card', async ($, on) => {
+  stubEngine(on, { store: { ...NOWELCOME, days: { '2026-12-18': { usd: 1, mins: 30 } } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Button', key: 'welcome-custom' }))?.props.label).toBe('● Custom')
+  await ui.press({ key: 'welcome-custom' })
+  expect((await ui.find({ type: 'Button', key: 'welcome-custom' }))?.props.label).toBe('● Custom')
+  expect((await ui.find({ type: 'Button', key: 'welcome-minimal' }))?.props.label).toBe('○ Minimal')
+  expect((await ui.find({ type: 'Text', text: '$1.50' }))?.text).toBe('$1.50')
+})
+
+test('the welcome card fits a 50-column band', async ($, on) => {
+  stubEngine(on, { store: NOWELCOME })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop', props: { ...BAND.props, bodyColumns: 50 } })
+  expect((await ui.find({ type: 'Text', text: 'Context' }))?.text).toBe('Context')
+  expect(await ui.find({ type: 'Button', key: 'welcome-ok' })).toBeDefined()
+})
+
+test('the welcome card drops its extra buttons on a narrow band and uses the long caption only when it fits', async ($, on) => {
+  stubEngine(on, { store: NOWELCOME })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const at = async (cols: number) => $.ui.mount({ ...BAND, surface: 'desktop', props: { ...BAND.props, bodyColumns: cols } })
+  const narrow = await at(50)
+  expect(await narrow.find({ type: 'Button', key: 'welcome-ok' })).toBeDefined()
+  expect(await narrow.find({ type: 'Button', key: 'welcome-balanced' })).toBeDefined()
+  expect(await narrow.find({ type: 'Button', key: 'welcome-details' })).toBe(undefined)
+  expect(await narrow.find({ type: 'Button', key: 'welcome-settings' })).toBe(undefined)
+  expect((await narrow.find({ type: 'Text', text: 'Context' }))?.text).toBe('Context')
+  const mid = await at(100)
+  expect(await mid.find({ type: 'Text', text: 'tips while you type', match: 'contains' })).toBe(undefined)
+  expect(await mid.find({ type: 'Button', key: 'welcome-details' })).toBeDefined()
+  const wide = await at(130)
+  expect(await wide.find({ type: 'Text', text: 'tips while you type', match: 'contains' })).toBeDefined()
+})
+
+test('every chip has help and sits in one group', async ($, on) => {
+  for (const c of CHIPS) {
+    expect(CHIP_HELP[c].length).toBeGreaterThan(10)
+    expect(SETTINGS_GROUPS.filter(g => g.chips.includes(c)).length).toBe(1)
+  }
+  expect(SETTINGS_GROUPS.flatMap(g => g.chips).length).toBe(CHIPS.length)
+  stubEngine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const p = await pane($, 'usage-settings')
+  // Room left is open by default; the others open on click.
+  expect(await p.find({ type: 'Text', text: CHIP_HELP.cache })).toBeDefined()
+  expect(await p.find({ type: 'Text', text: CHIP_HELP.risk })).toBe(undefined)
+  await p.press({ key: 'grp-safety' })
+  expect(await p.find({ type: 'Text', text: CHIP_HELP.risk })).toBeDefined()
+  await p.unmount()
+})
+
+test('an existing user at 50 columns gets a one-line welcome row', async ($, on) => {
+  stubEngine(on, { store: { ...NOWELCOME, days: { '2026-12-18': { usd: 1, mins: 30 } } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop', props: { ...BAND.props, bodyColumns: 50 } })
+  expect(await ui.find({ type: 'Button', key: 'welcome-ok' })).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: 'welcome-balanced' })).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: 'welcome-custom' })).toBe(undefined)
+  expect(await ui.find({ type: 'Button', key: 'welcome-details' })).toBe(undefined)
+  expect((await ui.find({ type: 'Text', text: 'Context' }))?.text).toBe('Context')
+})
+
+test('/band welcome tells you to show the band when it is hidden; reset replies say Balanced', async ($, on) => {
+  stubEngine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect((await $.command.run({ command: 'band', args: 'welcome' })).text).toBe('Welcome card shown.')
+  await $.command.run({ command: 'band', args: 'hide' })
+  expect((await $.command.run({ command: 'band', args: 'welcome' })).text).toMatch(/\/band show/)
+  expect((await $.command.run({ command: 'band', args: 'reset' })).text).toMatch(/Balanced/)
+  expect((await $.command.run({ command: 'band', args: 'reset all' })).text).toMatch(/Balanced/)
+  expect((await $.command.run({ command: 'band', args: 'help' })).text).toMatch(/\/band reset +settings back to Balanced/)
+})
+
+test('the risk help does not promise every warning clears on the next prompt', async () => {
+  expect(CHIP_HELP.risk).toMatch(/bypass permissions/)
 })
