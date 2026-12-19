@@ -5,7 +5,10 @@ All notable changes to cockpit. Format follows [Keep a Changelog](https://keepac
 ## 0.9.0
 
 ### Added
-- Colour themes: Default, Calm, Mono and Contrast, picked in Settings under Look with a small preview. Red always means danger.
+- Four colour themes: Default, Calm, Mono and Contrast. Pick one in Settings under Look, with a small preview of each. Red always means danger, in every theme.
+
+### Changed
+- Back to defaults and `/band reset` also reset the theme to Default.
 
 ## 0.8.0
 

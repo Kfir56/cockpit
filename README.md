@@ -3,6 +3,8 @@
 A slim band above the Claude Code prompt that keeps the things you would otherwise
 go looking for in one row, and helps you write a better prompt before you send it.
 
+<!-- screenshots of the band and the details card go here -->
+
 Works in the Claude desktop app, the terminal and VS Code. Needs Claude Code 2.1.352 or later.
 
 ## What it solves
@@ -110,26 +112,26 @@ On the band, room-left chips (Context, limits, cache) sit on the left, then safe
 - **Skills in every session**: the skills your CLAUDE.md or a plugin hook already loads, plus skills you pin. Type to find a skill and pin it; Claude loads pinned skills at the start of each new session.
 - **Fun**: streak, time and counts chips, a break reminder and record popups.
 
-Back to defaults and `/band reset` return to Balanced. Pinned skills and hidden modes stay.
+Back to defaults and `/band reset` return to Balanced and reset the theme to Default too. Pinned skills and hidden modes stay.
 
 ## Commands
 
 ```
-/band            show or hide the band
+/band          show or hide the band
 /band hide · /band show   hide or show the band
-/band settings   every option
-/band welcome    show the welcome card again
-/band skills     browse and pin skills
-/band prompts    saved prompts
-/band recap      what this session did, and what is left
-/band changes    what the last turn changed
-/band updates    versions, and how to update
-/band stats      today, week, streak, records, achievements
-/band chips      which chips are on
-/band off <chip> · /band on <chip>
-/band pin <skill> · /band unpin <skill>
-/band reset      settings back to Balanced (keeps pinned skills and hidden modes)
-/band reset all  everything back to Balanced, pins and hidden modes included
+/band stats    today, week, streak, records, achievements
+/band skills   browse every skill, click one to use it
+/band chips    which chips are on
+/band off <chip> · /band on <chip>   (chip names are listed by /band help)
+/band prompts  saved prompts: use, add, delete
+/band changes  what the last turn changed
+/band updates  Claude Code and cockpit versions, and how to update
+/band recap    what this session did, and what is left
+/band settings every option, in a pane
+/band welcome  show the welcome card again
+/band pin <skill> · /band unpin <skill>   load a skill in every session
+/band reset    settings back to Balanced (pinned skills and hidden modes stay)
+/band reset all   settings, pinned skills and hidden modes back to Balanced
 ```
 
 ### Outside the band
