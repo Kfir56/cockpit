@@ -424,7 +424,7 @@ test('the streak chip shows from the first day when turned on', async ($, on) =>
   stubEngine(on, { store: { prefs: { off: [] } } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect((await ui.find({ type: 'Text', text: /^1d$/ }))?.text).toBe('1d')
+  expect((await ui.find({ type: 'Text', text: /^1 day$/ }))?.text).toBe('1 day')
   await ui.unmount()
 })
 
@@ -919,7 +919,8 @@ test('the safety chips sit before model and cost', async ($, on) => {
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   const right = await ui.find({ type: 'Box', key: 'right' })
   // A Text drops its key when drawn, so the risk chip is told apart by its words.
-  const keys = right.children.map(c => c.props?.key ?? (c.children?.[0] === '⚠ force push' ? 'risk' : c.children?.[0] === '$1.50' ? 'cost' : undefined))
+  const textOf = (n): string => (typeof n === 'string' ? n : (n?.children ?? []).map(textOf).join(' '))
+  const keys = right.children.map(c => c.props?.key ?? (c.children?.[0] === '⚠ force push' ? 'risk' : textOf(c).includes('$1.50') ? 'cost' : undefined))
   expect(keys.slice(0, 2)).toEqual(['risk', 'changes'])
   expect(keys.indexOf('model')).toBeGreaterThan(keys.indexOf('changes'))
   expect(keys.indexOf('cost')).toBeGreaterThan(keys.indexOf('model'))
