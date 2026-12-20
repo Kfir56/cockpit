@@ -20,7 +20,7 @@ export const PRESETS: Record<PresetName, Pick<Prefs, PresetKeys>> = {
     modelHint: false,
   },
   balanced: {
-    off: except(['context', 'limits', 'model', 'changes', 'turn', 'cache', 'git', 'risk', 'updates', 'buddy']),
+    off: except(['context', 'limits', 'model', 'changes', 'turn', 'cache', 'git', 'risk', 'updates']),
     rows: 2,
     cardOff: [],
     suggest: true,

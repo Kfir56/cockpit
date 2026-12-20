@@ -578,20 +578,6 @@ async function refillLimits($: EngineInterface) {
   if (u.rateLimits.length) await remember($, toUsage(u, prev?.startedAt ?? u.startedAt))
 }
 
-/**
- * Opens Claude Code's buddy picker the way typing /buddy and Enter does (a mod may not submit a
- * slash command as a prompt, so it runs the command). If that fails, /buddy is typed into the box.
- */
-async function openBuddy($: EngineInterface) {
-  try {
-    const r = await $.command.run({ command: 'buddy' })
-    if (r.text) $.ui.toast(r.text.split('\n')[0]!, { place: 'bar', key: 'usage-buddy' })
-  } catch {
-    await $.prompt.fill({ text: '/buddy' }).catch(() => undefined)
-    $.ui.toast('Press Enter to pick your buddy.', { place: 'bar', key: 'usage-buddy' })
-  }
-}
-
 /** Reads the session's model again: /model, the picker or another client can change it at any time. */
 async function refreshModel($: EngineInterface) {
   const id = await $.session.model().catch(() => undefined)
@@ -1578,10 +1564,7 @@ export const register: Register = on => {
         ])}
 
         {group('fun', 'Fun', [p.celebrate && 'badges on', p.breakReminder && 'break reminder'].filter(Boolean).join(' · ') || 'all off', [
-          <Box key="buddy-row" flexDirection="row" alignItems="center" gap="sm">
-            <Button key="set-buddy-open" plain label="🐾 Pick your buddy" onPress={() => void openBuddy($)} />
-            <Text size="caption" dimColor>opens the buddy picker, same as /buddy</Text>
-          </Box>,
+          note('buddy-help', 'Buddy: type /buddy in the message box and press Enter to pick or hide your Claude Code buddy. Cockpit can\'t open that picker for you.'),
           pills('fun-pills', [
             pill('break', 'Break reminder', p.breakReminder, set({ breakReminder: !p.breakReminder })),
             pill('celebrate', 'Records and badges', p.celebrate, set({ celebrate: !p.celebrate })),
@@ -1648,9 +1631,10 @@ export const register: Register = on => {
       )
     }
 
-    const chip = (key: string, icon: string, value: string, tint?: string) => (
+    // A dim word that says what it is, then the value: the same shape as the meters, no emoji.
+    const chip = (key: string, label: string, value: string, tint?: string) => (
       <Box key={key} flexDirection="row" gap="xs" alignItems="center" flexShrink={0}>
-        <Text size="caption" dimColor>{icon}</Text>
+        <Text size="caption" dimColor>{label}</Text>
         <Text size="caption" weight={strong} tabular color={tint}>{value}</Text>
       </Box>
     )
@@ -1740,10 +1724,6 @@ export const register: Register = on => {
       const label = eff ? `${mdl} · ${eff}` : mdl
       add(2, 5, label, <Button key="model" plain label={label} onPress={() => void update($, picker, v => !v)} />, 'model')
     }
-    if (shows('buddy')) {
-      // Opens Claude Code's own buddy picker; if the command can't run from here, it is typed into the prompt instead.
-      add(2, 5, '🐾 Buddy', <Button key="buddy" plain label="🐾 Buddy" onPress={() => void openBuddy($)} />, 'buddy')
-    }
     if (shows('modes')) {
       for (const m of md.filter(x => !pr.hiddenModes.includes(x.name))) {
         const isOn = m.level !== 'off'
@@ -1776,32 +1756,29 @@ export const register: Register = on => {
     }
     if (shows('turn') && (isRunning || tc.lastMs != null)) {
       // Running: how long this turn has taken. Idle: how long the last one took.
-      const v = isRunning ? clockFmt(t - tc.startedAt!) : `last ${clockFmt(tc.lastMs!)}`
-      add(1, 2, `⏳ ${v}`, chip('turn', '⏳', v, isRunning ? hue('accent') : undefined), 'turn')
+      const label = isRunning ? 'Working' : 'Last reply'
+      const v = clockFmt(isRunning ? t - tc.startedAt! : tc.lastMs!)
+      add(1, 2, `${label} ${v}`, chip('turn', label, v, isRunning ? hue('accent') : undefined), 'turn')
     }
-    if (shows('time')) add(2, 6, `⏱ ${span(hereMins)}`, chip('time', '⏱', span(hereMins)), 'time')
+    if (shows('time')) add(2, 6, `Session ${span(hereMins)}`, chip('time', 'Session', span(hereMins)), 'time')
     if (shows('counts')) {
-      add(2, 7, `💬 ${s.turns}`, chip('turns', '💬', String(s.turns)), 'turns')
-      add(2, 7, `🔧 ${s.tools}`, chip('tools', '🔧', String(s.tools)), 'tools')
-      add(2, 9, `📝 ${s.files.length}`, chip('files', '📝', String(s.files.length)), 'files')
+      // Zeros say nothing, so a count shows once it has one.
+      if (s.turns) add(2, 7, `Prompts ${s.turns}`, chip('turns', 'Prompts', String(s.turns)), 'turns')
+      if (s.tools) add(2, 7, `Tools ${s.tools}`, chip('tools', 'Tools', String(s.tools)), 'tools')
+      if (s.files.length) add(2, 9, `Files ${s.files.length}`, chip('files', 'Files', String(s.files.length)), 'files')
     }
     if (shows('cache') && u.cache) {
       // Warm: replies are cheaper and faster for the minutes shown; orange when it is about to cool.
       const soon = cacheWarm && cacheLeft != null && cacheLeft < 5
-      const text = cacheWarm ? `cache ${cacheLeft != null ? span(cacheLeft) : 'warm'}` : 'cache cold'
-      add(
-        0,
-        soon ? 3 : 10,
-        `⚡ ${text}`,
-        <Text key="cache" size="caption" tabular color={soon ? hue('warn') : cacheWarm ? hue('good') : 'inactive'}>{`⚡ ${text}`}</Text>,
-        'cache',
-      )
+      const text = cacheWarm ? (cacheLeft != null ? span(cacheLeft) : 'warm') : 'cold'
+      add(0, soon ? 3 : 10, `Cache ${text}`, chip('cache', 'Cache', text, soon ? hue('warn') : cacheWarm ? hue('good') : 'inactive'), 'cache')
     }
     if (shows('streak') && l && l.streak >= 1) {
-      add(2, 7, `🔥 ${l.streak}d`, chip('streak', '🔥', `${l.streak}d`), 'streak')
+      const days = `${l.streak} day${l.streak === 1 ? '' : 's'}`
+      add(2, 7, `Streak ${days}`, chip('streak', 'Streak', days), 'streak')
     }
     if (shows('cost')) {
-      add(2, 0, usd(u.usd ?? 0), <Text key="cost" size="caption" weight="semibold" tabular>{usd(u.usd ?? 0)}</Text>, 'cost')
+      add(2, 0, `Cost ${usd(u.usd ?? 0)}`, chip('cost', 'Cost', usd(u.usd ?? 0)), 'cost')
     }
     add(2, 0, '▸', <Button key="toggle" plain dimColor label={open ? '▾' : '▸'} onPress={() => update($, isOpen, v => !v)} />, 'toggle')
 

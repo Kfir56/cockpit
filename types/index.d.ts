@@ -17,7 +17,7 @@ export type Banked = { usd: number; mins: number; tools: number; turns: number }
 export type Activity = { since: number; last: number; isBreakShown: boolean }
 
 /** Chips the row can show; `/band off <chip>` hides one. */
-export type Chip = 'context' | 'limits' | 'model' | 'git' | 'turn' | 'time' | 'counts' | 'cache' | 'streak' | 'cost' | 'modes' | 'changes' | 'risk' | 'updates' | 'buddy'
+export type Chip = 'context' | 'limits' | 'model' | 'git' | 'turn' | 'time' | 'counts' | 'cache' | 'streak' | 'cost' | 'modes' | 'changes' | 'risk' | 'updates'
 /** Something that can be updated: what runs now, the newest seen, and the command that updates it. */
 export type UpdateItem = { name: string; current: string; latest?: string; command: string }
 /** The last update check: each item, and whether Claude Code is older than the band needs. */

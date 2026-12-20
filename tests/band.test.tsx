@@ -1209,29 +1209,14 @@ test('Remind after takes a ready number or your own', async ($, on) => {
   await p.unmount()
 })
 
-test('the buddy button and Settings both run /buddy to open the picker', async ($, on) => {
-  const sent: string[] = []
-  stubEngine(on, { ran: sent })
+test('the band uses words, not emoji, and hides zero counts', async ($, on) => {
+  stubEngine(on, { store: { prefs: { off: [] } } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  await ui.press({ key: 'buddy' })
-  await ui.unmount()
-  const p = await pane($, 'usage-settings')
-  await p.press({ key: 'grp-fun' })
-  await p.press({ key: 'set-buddy-open' })
-  await p.unmount()
-  expect(sent).toHaveLength(2)
-  for (const x of sent) expect(x).toMatch(/^\/buddy\b/)
-})
-
-test('the buddy button shows even when /buddy is not listed, and /band off buddy hides it', async ($, on) => {
-  stubEngine(on)
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  let ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect((await ui.find({ type: 'Button', key: 'buddy' }))?.props.label).toBe('🐾 Buddy')
-  await ui.unmount()
-  await $.command.run({ command: 'band', args: 'off buddy' })
-  ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: 'Session' }))?.text).toBe('Session')
+  expect((await ui.find({ type: 'Text', text: 'Cost' }))?.text).toBe('Cost')
+  expect(await ui.find({ type: 'Text', text: 'Tools' })).toBe(undefined)
+  expect(await ui.find({ type: 'Text', text: /[⏳⏱💬🔧📝⚡🔥]/ })).toBe(undefined)
   expect(await ui.find({ type: 'Button', key: 'buddy' })).toBe(undefined)
   await ui.unmount()
 })
