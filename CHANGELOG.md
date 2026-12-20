@@ -2,6 +2,11 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.10.3
+
+### Fixed
+- 5h and Week limits come back when the band loads in a session that is already running: cockpit now reads them again after each reply and every 30 seconds while it has none, instead of waiting for a window to move.
+
 ## 0.10.2
 
 ### Changed
