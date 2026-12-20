@@ -3,7 +3,7 @@
 
 import type { CardSection, Chip, Prefs } from '../types'
 
-export const CHIPS: Chip[] = ['context', 'limits', 'model', 'git', 'turn', 'time', 'counts', 'cache', 'streak', 'cost', 'modes', 'changes', 'risk', 'updates']
+export const CHIPS: Chip[] = ['context', 'limits', 'model', 'git', 'turn', 'time', 'counts', 'cache', 'streak', 'cost', 'modes', 'changes', 'risk', 'updates', 'buddy']
 
 export const CHIP_SHORT: Record<Chip, string> = {
   context: 'Context',
@@ -20,6 +20,7 @@ export const CHIP_SHORT: Record<Chip, string> = {
   changes: 'Changes',
   risk: 'Risk',
   updates: 'Updates',
+  buddy: 'Buddy',
 }
 
 /** One plain sentence per chip, shown under its Settings group and in the README. */
@@ -37,6 +38,7 @@ export const CHIP_HELP: Record<Chip, string> = {
   modes: 'Modes: modes that plugins add (like caveman). A filled dot is on. Click one to switch it.',
   changes: 'Changes: the files Claude edited in its last turn, and how many lines. Click it to see them.',
   risk: 'Risk: a red warning when Claude does something hard to undo, like a force push or a recursive delete. Most warnings clear on your next prompt; "bypass permissions on" stays while that mode is on. The ✕ hides a warning until a new risky action (for bypass, until the mode changes).',
+  buddy: 'Buddy: opens your Claude Code buddy, the small pet beside the message box. Shows only where /buddy is available (Pro, Max or Ultra).',
   updates: 'Updates: shows when a newer Claude Code or cockpit is out. Red means Claude Code is too old for the band.',
 }
 
@@ -54,11 +56,11 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
   { id: 'look', title: 'Look', chips: ['modes'] },
   { id: 'card', title: 'Details card', chips: [] },
   { id: 'skills', title: 'Skills in every session', chips: [] },
-  { id: 'fun', title: 'Fun', chips: ['streak', 'time', 'counts'] },
+  { id: 'fun', title: 'Fun', chips: ['streak', 'time', 'counts', 'buddy'] },
 ]
 
 /** The chips as Settings lists them at the top: the ones people check most come first. */
-export const CHIP_ORDER: Chip[] = ['context', 'limits', 'model', 'risk', 'changes', 'git', 'turn', 'cache', 'cost', 'updates', 'modes', 'time', 'counts', 'streak']
+export const CHIP_ORDER: Chip[] = ['context', 'limits', 'model', 'risk', 'changes', 'git', 'turn', 'cache', 'cost', 'updates', 'modes', 'buddy', 'time', 'counts', 'streak']
 
 export const CARD_SECTIONS: CardSection[] = ['context', 'limits', 'cache', 'session', 'today', 'streak', 'connected']
 

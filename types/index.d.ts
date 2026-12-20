@@ -17,7 +17,7 @@ export type Banked = { usd: number; mins: number; tools: number; turns: number }
 export type Activity = { since: number; last: number; isBreakShown: boolean }
 
 /** Chips the row can show; `/band off <chip>` hides one. */
-export type Chip = 'context' | 'limits' | 'model' | 'git' | 'turn' | 'time' | 'counts' | 'cache' | 'streak' | 'cost' | 'modes' | 'changes' | 'risk' | 'updates'
+export type Chip = 'context' | 'limits' | 'model' | 'git' | 'turn' | 'time' | 'counts' | 'cache' | 'streak' | 'cost' | 'modes' | 'changes' | 'risk' | 'updates' | 'buddy'
 /** Something that can be updated: what runs now, the newest seen, and the command that updates it. */
 export type UpdateItem = { name: string; current: string; latest?: string; command: string }
 /** The last update check: each item, and whether Claude Code is older than the band needs. */
@@ -28,7 +28,7 @@ export type Mode = { name: string; level: string }
 export type FileChange = { path: string; added?: number; removed?: number }
 export type Connector = { name: string; tools: number }
 export type SkillEntry = { name: string; description: string; plugin?: string }
-export type Env = { connectors: Connector[]; plugins: string[]; skills: SkillEntry[]; commands: number; mode?: string }
+export type Env = { connectors: Connector[]; plugins: string[]; skills: SkillEntry[]; commands: number; hasBuddy?: boolean; mode?: string }
 export type Todo = { content: string; status: string }
 export type Prefs = {
   isHidden: boolean
@@ -135,7 +135,7 @@ declare module 'claude-code' {
       resetArmed: boolean
       /** What the person typed in Settings to find a skill to pin. */
       pinQuery: string
-      /** Which Settings groups are unfolded (ids: room, safety, type, look, card, skills, fun). */
+      /** Which Settings groups are unfolded (ids: room, safety, type, look, card, skills, fun, help; custom-<key> opens a number field). */
       settingsOpen: string[]
       /** Whether the model and effort picker row is open. */
       picker: boolean
