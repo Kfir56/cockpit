@@ -69,7 +69,7 @@ export type Prefs = {
   /** The preset the chips and typing helpers match; 'custom' once changed by hand. */
   preset: 'minimal' | 'balanced' | 'everything' | 'custom'
   /** Colour theme for the whole mod (band, details card, Settings, panes); red always means danger. */
-  theme: 'default' | 'calm' | 'grape' | 'mono' | 'contrast'
+  theme: 'default' | 'calm' | 'grape' | 'mono'
 }
 
 export type ModelPick = { model: 'haiku' | 'sonnet' | 'opus'; effort: 'low' | 'medium' | 'high' | 'xhigh'; why: string }

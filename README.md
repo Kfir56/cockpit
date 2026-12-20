@@ -68,7 +68,7 @@ New installs start on Balanced. If you used cockpit before, your band stays exac
 
 ## Themes
 
-Settings, Look, Colours. A theme colours the whole mod: the band's meters and model, the details card's section titles, Settings (titles and switches) and the other panes. Five choices; red always means danger in all of them.
+Settings, Look, Colours. A theme colours the whole mod: the band's meters and model, the details card's section titles, Settings (titles and switches) and the other panes. Four choices; red always means danger in all of them.
 
 | Theme | Look |
 | --- | --- |
@@ -76,7 +76,6 @@ Settings, Look, Colours. A theme colours the whole mod: the band's meters and mo
 | Ocean | Blue meters and titles. |
 | Grape | Purple meters and titles. |
 | Mono | No colour except red for danger. Line counts keep their diff colours. |
-| Contrast | Claude, in bold, easier to read at a glance. |
 
 A small preview in Settings shows each theme's meter at 30%, 70% and 90%. Themes use your Claude Code colours, so they follow light and dark mode. Presets never change your theme.
 

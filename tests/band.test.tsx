@@ -168,7 +168,7 @@ test('the model chip shows effort, and the suggestion switches the session itsel
 
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect((await ui.find({ type: 'Button', key: 'model' }))?.props.label).toBe('Sonnet 5.5 · medium')
-  expect((await ui.find({ type: 'Text', text: /^🧠 Fits: Opus · xhigh/ }))?.text).toMatch(/Opus/)
+  expect((await ui.find({ type: 'Text', text: /^Fits: Opus · xhigh/ }))?.text).toMatch(/Opus/)
   await ui.press({ key: 'model-use' })
   expect(ran).toEqual(['/model opus', '/effort xhigh'])
 
@@ -1012,7 +1012,7 @@ test('a hidden bypass warning comes back when the mode changes and returns withi
 
 test('every theme keeps red for danger', async () => {
   for (const t of THEME_NAMES) for (const s of ['desktop', 'terminal']) expect(color(t, 'bad', s)).toBe('error')
-  expect(THEME_NAMES).toEqual(['default', 'calm', 'grape', 'mono', 'contrast'])
+  expect(THEME_NAMES).toEqual(['default', 'calm', 'grape', 'mono'])
   // Named keys only, no hex.
   for (const t of THEME_NAMES) for (const v of Object.values(THEMES[t])) expect(v === undefined || /^[A-Za-z]+$/.test(v)).toBe(true)
 })
@@ -1131,6 +1131,8 @@ test('a model switch that has to wait says so instead of naming the old model', 
   await ui.press({ key: 'model' })
   await ui.press({ key: 'pick-model-opus' })
   expect(toasts.at(-1)).toMatch(/Switching to Opus/)
+  // one click: the row closes as the switch starts
+  expect(await ui.find({ type: 'Button', key: 'pick-model-opus' })).toBe(undefined)
   await ui.unmount()
 })
 
