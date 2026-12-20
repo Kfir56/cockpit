@@ -584,7 +584,7 @@ async function refillLimits($: EngineInterface) {
  */
 async function openBuddy($: EngineInterface) {
   try {
-    await $.prompt.submit({ text: '/buddy' })
+    await $.prompt.submit({ text: '/buddy', asUser: true })
   } catch {
     await $.prompt.fill({ text: '/buddy' })
   }
