@@ -1319,10 +1319,10 @@ export const register: Register = on => {
     const flipIn = (list: string[], v: string) => (list.includes(v) ? list.filter(x => x !== v) : [...list, v])
 
     // A switch drawn as a pill: ● on, ○ off. Pills wrap, so a group stays short.
-    // Green means on, red means off, in every theme; the filled or empty dot says it without colour too.
+    // On is green with a filled dot; off is plain and dim with an empty dot.
     const pill = (key: string, label: string, isOn: boolean, flip: () => void) => (
       <Button key={`set-${key}`} plain label={`${isOn ? '●' : '○'} ${label}`} onPress={flip}>
-        <Text size="caption" color={isOn ? 'success' : 'error'}>{`${isOn ? '●' : '○'} ${label}`}</Text>
+        <Text size="caption" color={isOn ? 'success' : undefined} dimColor={!isOn}>{`${isOn ? '●' : '○'} ${label}`}</Text>
       </Button>
     )
     const pills = (key: string, nodes: RenderChildren[]) => (
@@ -1417,7 +1417,7 @@ export const register: Register = on => {
         <Box key="chips" flexDirection="column" gap="xs" paddingTop="sm">
           <Box key="chips-head" flexDirection="row" alignItems="center" gap="sm">
             <Text weight="semibold">On the band</Text>
-            <Text size="caption" dimColor>{`${onBand} of ${CHIP_ORDER.length} on · green is on, red is off`}</Text>
+            <Text size="caption" dimColor>{`${onBand} of ${CHIP_ORDER.length} on`}</Text>
           </Box>
           {pills('chip-pills', CHIP_ORDER.map(c => pill(`chip-${c}`, CHIP_SHORT[c], !p.off.includes(c), set({ off: flipIn(p.off, c) as Prefs['off'] }))))}
           <Button
@@ -1701,7 +1701,7 @@ export const register: Register = on => {
           4,
           label,
           <Button key={`mode-${m.name}`} plain label={label} onPress={() => void toggleMode($, m.name)}>
-            <Text size="caption" color={isOn ? 'success' : 'error'}>{label}</Text>
+            <Text size="caption" color={isOn ? 'success' : undefined} dimColor={!isOn}>{label}</Text>
           </Button>,
           `mode-${m.name}`,
         )
@@ -2003,6 +2003,9 @@ export const register: Register = on => {
         ) : null}
         <Text size="caption" dimColor>{`${u.context.tokens != null ? `${k(Math.max(0, u.context.window - u.context.tokens))} left · ` : ''}conversation memory, compacts near full`}</Text>
       </Box>,
+      has('limits') && !u.limits.length
+        ? line('d-limits-none', 'Limits', 'no reading yet', 'Claude Code has not reported your 5-hour and weekly use in this session. It does after a reply, on a Pro or Max plan.')
+        : null,
       ...(!has('limits') ? [] : u.limits).map(x => {
         const resets = x.resetsAt ? span(minsUntil(Date.parse(x.resetsAt), t)) : undefined
         const eta = x === five ? fiveEta : undefined

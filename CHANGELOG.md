@@ -2,6 +2,14 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.10.1
+
+### Changed
+- Settings: switches that are off are now plain and dim instead of red. On stays green.
+
+### Added
+- The details card says "no reading yet" under Limits when Claude Code has not reported your 5-hour and weekly use.
+
 ## 0.10.0
 
 ### Changed
