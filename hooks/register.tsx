@@ -1722,7 +1722,7 @@ export const register: Register = on => {
     if (shows('model') && mdl) {
       const eff = await read($, effortNow)
       const label = eff ? `${mdl} · ${eff}` : mdl
-      add(2, 5, label, <Button key="model" plain label={label} onPress={() => void update($, picker, v => !v)} />, 'model')
+      add(2, 3, label, <Button key="model" plain label={label} onPress={() => void update($, picker, v => !v)} />, 'model')
     }
     if (shows('modes')) {
       for (const m of md.filter(x => !pr.hiddenModes.includes(x.name))) {
