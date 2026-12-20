@@ -2,6 +2,16 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.10.0
+
+### Changed
+- Settings: every switch is green when on and red when off, and the band's mode chips follow the same rule.
+- Settings: every chip now sits in one list at the top, **On the band**, most checked first. What each chip shows folds open under it. The groups below hold only the finer settings, all folded, most used first (Alerts and budget, Risk warnings, While you type, Look, Details card, Skills, Fun).
+
+### Fixed
+- The model chip now follows a `/model` or `/effort` that lands after the turn ends, instead of showing the old model until the next session. A switch that has to wait says so.
+- The limits chip shows `5h –` before the first reading (and with an API key) instead of vanishing.
+
 ## 0.9.2
 
 ### Changed
