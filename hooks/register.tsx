@@ -540,12 +540,8 @@ async function checkBreak($: EngineInterface, t: number) {
 
 /** Prefs as the current version expects them, whatever an older version left in state. */
 async function getPrefs($: EngineInterface): Promise<Prefs> {
-  if (!(await read($, prefsLoaded))) {
-    const start = startingPrefs(await $.store.get('prefs'), true).prefs
-    await update($, prefs, () => start)
-    await update($, prefsLoaded, () => true)
-    return normalizePrefs(start)
-  }
+  // Read only: this also runs while drawing, which may not write state. boot() and savePrefs() store them.
+  if (!(await read($, prefsLoaded))) return normalizePrefs(startingPrefs(await $.store.get('prefs'), true).prefs)
   return normalizePrefs(await read($, prefs))
 }
 
