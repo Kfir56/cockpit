@@ -1627,8 +1627,12 @@ export const register: Register = on => {
     const u = await read($, usage)
     // Drawing may not write state, so the boot runs just after this draw, on the clock.
     if (u === null && !isBooting) {
-      isBooting = true
-      $.clock.after(0, () => void boot($).catch(() => undefined))
+      try {
+        $.clock.after(0, () => void boot($).catch(() => undefined))
+        isBooting = true
+      } catch {
+        // If the host refuses a timer here, the next session event boots instead.
+      }
     }
     const pr = await getPrefs($)
     if (u === null || !u.context || !u.limits || e.props.hasSurvey || pr.isHidden) return next(e)
