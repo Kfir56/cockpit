@@ -251,6 +251,7 @@ test('the settings pane turns a chip off and the choice is saved', async ($, on)
   await p.press({ key: 'grp-safety' })
   expect((await p.find({ type: 'Button', key: 'set-chip-git' }))?.props.label).toBe('● Git')
   await p.press({ key: 'set-chip-git' })
+  await p.press({ key: 'grp-room' })
   await p.select({ key: 'set-budget', value: '20' })
   await p.unmount()
 
@@ -453,6 +454,7 @@ test('alert percents take any number from 1 to 100, and skills are pinned by sea
   stubEngine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const p = await pane($, 'usage-settings')
+  await p.press({ key: 'grp-room' })
   await p.input({ key: 'set-ctx', text: '73' })
   expect((await p.find({ type: 'Input', key: 'set-ctx' }))?.props.value).toBe('73')
   await p.input({ key: 'set-ctx', text: '150' })
@@ -1040,7 +1042,7 @@ test('picking a theme in Settings saves it', async ($, on) => {
   // preview strip: three meters in the chosen theme
   expect((await p.find({ type: 'Text', text: '30%' }))?.text).toBe('30%')
   expect((await p.find({ type: 'Text', text: '70%' }))?.props.color).toBe(THEMES.calm.warn)
-  expect((await p.find({ type: 'Text', text: '90%' }))?.props.color).toBe('error')
+  expect((await p.find({ type: 'Text', text: /^90%$/ }))?.props.color).toBe('error')
   await p.unmount()
 })
 
