@@ -1249,10 +1249,11 @@ test('a theme colours Settings, the details card and the model chip, not just th
 })
 
 test('after a reload with no session start, the band reads the session itself', async ($, on) => {
-  stubEngine(on)
+  stubEngine(on, { ownClock: true })
+  const clock = mock.clock(on, { now: Date.now() })
   let ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await ui.unmount()
-  await new Promise(r => setTimeout(r, 50))
+  await clock.settle()
   ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect((await ui.find({ type: 'Text', text: '5h' }))?.text).toBe('5h')
   await ui.unmount()
