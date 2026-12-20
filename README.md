@@ -92,13 +92,12 @@ In Mono a 70% value looks the same as 30% (no orange warning); the red at danger
 | Risk | A red warning when Claude does something hard to undo, like a force push or a recursive delete. Most warnings clear on your next prompt; "bypass permissions on" stays while that mode is on. The ✕ hides a warning until a new risky action (for bypass, until the mode changes). |
 | Changes | The files Claude edited in its last turn, and how many lines. Click it to see them. |
 | Git | The branch you are on and how many lines are uncommitted. Hidden outside a git folder. |
-| Timer | How long Claude has worked on this prompt, or how long the last one took. |
+| Timer | "Working" counts up while Claude answers; "Last reply" is how long the last answer took. |
 | Updates | Shows when a newer Claude Code or cockpit is out. Red means Claude Code is too old for the band. |
 | Model | The model and thinking level this session uses. Click it to switch. A switch asked for while Claude is working lands when the turn ends, and the chip follows. |
 | Modes | Modes that plugins add (like caveman). Green with a filled dot is on, plain with an empty dot is off. Click one to switch it. |
-| Buddy | Opens your Claude Code buddy, the small pet beside the message box. Needs a Pro, Max or Ultra plan. |
-| Time | How long this session has been open. |
-| Counts | Prompts sent, tools Claude ran and files it touched in this session. |
+| Time | "Session": how long this session has been open. |
+| Counts | Prompts sent, tools Claude ran and files it touched in this session. A count shows once it is above zero. |
 | Streak | How many days in a row you have used Claude. |
 
 On the band, room-left chips (Context, limits, cache) sit on the left, then safety chips (risk, changes, git, timer), then the rest. Every chip, Context included, can be turned off with `/band off <chip>`. The details card (the ▸ button) shows the rest in full.
@@ -115,7 +114,7 @@ At the top: the Show the band switch, the preset row, and **On the band**, every
 - **Look**: which modes to show, a second row or `+N more`, short labels, meter bars, and the colour theme.
 - **Details card**: which sections to show.
 - **Skills in every session**: the skills your CLAUDE.md or a plugin hook already loads, plus skills you pin. Type to find a skill and pin it; Claude loads pinned skills at the start of each new session.
-- **Fun**: a break reminder, record popups, and Pick your buddy (opens the buddy picker).
+- **Fun**: a break reminder and record popups.
 
 Every number (alert percents, budget, Remind after, how many skills and connectors) offers ready values plus **Custom…**, which opens a field for your own number.
 

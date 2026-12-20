@@ -424,7 +424,7 @@ test('the streak chip shows from the first day when turned on', async ($, on) =>
   stubEngine(on, { store: { prefs: { off: [] } } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect((await ui.find({ type: 'Text', text: /^1d$/ }))?.text).toBe('1d')
+  expect((await ui.find({ type: 'Text', text: /^1 day$/ }))?.text).toBe('1 day')
   await ui.unmount()
 })
 
@@ -919,7 +919,8 @@ test('the safety chips sit before model and cost', async ($, on) => {
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   const right = await ui.find({ type: 'Box', key: 'right' })
   // A Text drops its key when drawn, so the risk chip is told apart by its words.
-  const keys = right.children.map(c => c.props?.key ?? (c.children?.[0] === '⚠ force push' ? 'risk' : c.children?.[0] === '$1.50' ? 'cost' : undefined))
+  const textOf = (n): string => (typeof n === 'string' ? n : (n?.children ?? []).map(textOf).join(' '))
+  const keys = right.children.map(c => c.props?.key ?? (c.children?.[0] === '⚠ force push' ? 'risk' : textOf(c).includes('$1.50') ? 'cost' : undefined))
   expect(keys.slice(0, 2)).toEqual(['risk', 'changes'])
   expect(keys.indexOf('model')).toBeGreaterThan(keys.indexOf('changes'))
   expect(keys.indexOf('cost')).toBeGreaterThan(keys.indexOf('model'))
@@ -1209,29 +1210,14 @@ test('Remind after takes a ready number or your own', async ($, on) => {
   await p.unmount()
 })
 
-test('the buddy button and Settings both run /buddy to open the picker', async ($, on) => {
-  const sent: string[] = []
-  stubEngine(on, { ran: sent })
+test('the band uses words, not emoji, and hides zero counts', async ($, on) => {
+  stubEngine(on, { store: { prefs: { off: [] } } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  await ui.press({ key: 'buddy' })
-  await ui.unmount()
-  const p = await pane($, 'usage-settings')
-  await p.press({ key: 'grp-fun' })
-  await p.press({ key: 'set-buddy-open' })
-  await p.unmount()
-  expect(sent).toHaveLength(2)
-  for (const x of sent) expect(x).toMatch(/^\/buddy\b/)
-})
-
-test('the buddy button shows even when /buddy is not listed, and /band off buddy hides it', async ($, on) => {
-  stubEngine(on)
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  let ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect((await ui.find({ type: 'Button', key: 'buddy' }))?.props.label).toBe('🐾 Buddy')
-  await ui.unmount()
-  await $.command.run({ command: 'band', args: 'off buddy' })
-  ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: 'Session' }))?.text).toBe('Session')
+  expect((await ui.find({ type: 'Text', text: 'Cost' }))?.text).toBe('Cost')
+  expect(await ui.find({ type: 'Text', text: 'Tools' })).toBe(undefined)
+  expect(await ui.find({ type: 'Text', text: /[⏳⏱💬🔧📝⚡🔥]/ })).toBe(undefined)
   expect(await ui.find({ type: 'Button', key: 'buddy' })).toBe(undefined)
   await ui.unmount()
 })

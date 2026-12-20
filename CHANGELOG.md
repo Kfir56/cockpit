@@ -2,6 +2,15 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.12.0
+
+### Changed
+- The band uses short words instead of emoji: Working / Last reply, Session, Prompts, Tools, Files, Cache, Streak and Cost, each a dim word before its value like the meters. Emoji drew at different widths in the desktop app and ran into the numbers next to them.
+- Counts at zero are hidden.
+
+### Removed
+- The Buddy button. Claude Code doesn't let a mod open the buddy picker in the desktop app, so the button couldn't work. Settings, Fun says how: type /buddy and press Enter.
+
 ## 0.11.2
 
 ### Changed
