@@ -4,7 +4,7 @@
 
 import type { ThemeKey } from 'claude-code'
 
-export type ThemeName = 'default' | 'calm' | 'grape' | 'mono' | 'contrast'
+export type ThemeName = 'default' | 'calm' | 'grape' | 'mono'
 /**
  * good: meters under 60%, warm cache, switches that are on. warn: 60-84%, cooling cache, pace warning.
  * bad: 85%+, risk. accent: section titles in every pane, the model chip, running timer, active todo.
@@ -12,7 +12,7 @@ export type ThemeName = 'default' | 'calm' | 'grape' | 'mono' | 'contrast'
  */
 export type Role = 'good' | 'warn' | 'bad' | 'accent' | 'link' | 'track'
 
-export const THEME_NAMES: ThemeName[] = ['default', 'calm', 'grape', 'mono', 'contrast']
+export const THEME_NAMES: ThemeName[] = ['default', 'calm', 'grape', 'mono']
 
 export const THEMES: Record<ThemeName, Record<Role, ThemeKey | undefined>> = {
   // Exactly the colours 0.8.0 drew.
@@ -23,11 +23,9 @@ export const THEMES: Record<ThemeName, Record<Role, ThemeKey | undefined>> = {
   grape: { good: 'autoAccept', warn: 'warning', bad: 'error', accent: 'merged', link: 'merged', track: 'promptBorder' },
   // No colour except red.
   mono: { good: undefined, warn: undefined, bad: 'error', accent: undefined, link: undefined, track: 'promptBorder' },
-  // The usual strong colours, in bold (see isBold).
-  contrast: { good: 'success', warn: 'warning', bad: 'error', accent: 'claude', link: 'suggestion', track: 'promptBorder' },
 }
 
-export const THEME_LABELS: Record<ThemeName, string> = { default: 'Claude', calm: 'Ocean', grape: 'Grape', mono: 'Mono', contrast: 'Contrast' }
+export const THEME_LABELS: Record<ThemeName, string> = { default: 'Claude', calm: 'Ocean', grape: 'Grape', mono: 'Mono' }
 
 /** The empty part of a meter sits on a different layer in the terminal. */
 const TERMINAL_TRACK = 'userMessageBackground'
@@ -37,7 +35,5 @@ export function color(theme: ThemeName, role: Role, surface: string): string | u
   return THEMES[theme][role]
 }
 
-/** Contrast draws values in bold. */
-export const isBold = (theme: ThemeName) => theme === 'contrast'
 
 export const roleFor = (pct: number): Role => (pct >= 85 ? 'bad' : pct >= 60 ? 'warn' : 'good')

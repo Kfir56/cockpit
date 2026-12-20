@@ -2,6 +2,15 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.13.1
+
+### Fixed
+- Picking a model or thinking level takes one click: cockpit looks again a moment after the switch lands, instead of showing the old model until you click again.
+- Today's spend could be counted twice when the band started, which could fire the budget popup early. Spend is now added up one reading at a time.
+
+### Removed
+- The Contrast theme: it looked the same as Claude. A saved Contrast reads as Claude.
+
 ## 0.13.0
 
 ### Changed

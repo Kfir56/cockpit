@@ -3,7 +3,7 @@ import type { EngineInterface, Register, RenderChildren, SessionMeasureInput, Se
 
 import { applyPreset, startingPrefs, withPatch, type PresetName } from './presets'
 import { CARD_LABELS, CARD_SECTIONS, CHIPS, CHIP_HELP, CHIP_ORDER, CHIP_SHORT, DEFAULT_PREFS, RISK_LABELS, normalizePrefs, resetPrefs } from './prefs'
-import { THEME_LABELS, THEME_NAMES, color, isBold, roleFor } from './theme'
+import { THEME_LABELS, THEME_NAMES, color, roleFor } from './theme'
 import type { Role, ThemeName } from './theme'
 import { CONNECTOR_INFO, isBigJob, pickModel, suggest, vagueTip } from './suggest'
 import { CHECK_EVERY_MS, CLAUDE_LATEST_URL, COCKPIT_LATEST_URL, MIN_CLAUDE, buildItems, cmpVersion, isNewer, versionOf } from './updates'
@@ -215,7 +215,15 @@ async function load<T>($: EngineInterface, key: string, fallback: T): Promise<T>
 }
 
 /** Adds what this session did since the last call to the stored totals, then celebrates. */
-async function bank($: EngineInterface) {
+// One bank at a time: two running together (the boot and a reading, say) would both add the same spend.
+let banking: Promise<unknown> = Promise.resolve()
+function bank($: EngineInterface): Promise<void> {
+  const run = banking.then(() => bankNow($))
+  banking = run.catch(() => undefined)
+  return run
+}
+
+async function bankNow($: EngineInterface) {
   const u = await read($, usage)
   if (!u) return
   const s = await read($, stats)
@@ -582,6 +590,12 @@ async function compactNow($: EngineInterface) {
   if (u) await remember($, toUsage(u, prev?.startedAt ?? u.startedAt))
 }
 
+/** A pick in the model row: closes the row at once and switches, so one click does it. */
+async function pickNow($: EngineInterface, pick: { model?: string; effort?: string }) {
+  await update($, picker, () => false)
+  await switchSession($, pick)
+}
+
 /** Reads the session's model again: /model, the picker or another client can change it at any time. */
 async function refreshModel($: EngineInterface) {
   const id = await $.session.model().catch(() => undefined)
@@ -616,11 +630,16 @@ async function switchSession($: EngineInterface, pick: { model?: string; effort?
   const isPending = (pick.model != null && !(id ?? '').toLowerCase().includes(pick.model)) || (pick.effort != null && eff !== pick.effort)
   if (isPending) {
     const want = [pick.model && `${pick.model[0]!.toUpperCase()}${pick.model.slice(1)}`, pick.effort].filter(Boolean).join(' · ')
-    $.ui.toast(`🧠 Switching to ${want} once Claude finishes this turn.`, { place: 'bar', key: 'usage-switch' })
+    const isBusy = (await read($, turn)).startedAt != null
+    $.ui.toast(`Switching to ${want}${isBusy ? ' once Claude finishes this turn' : ''}…`, { place: 'bar', key: 'usage-switch' })
+    // The switch lands a moment after the command returns: look again shortly, so one click is enough.
+    for (const ms of [400, 1500, 4000]) {
+      $.clock.after(ms, () => void Promise.allSettled([refreshModel($), refreshEffort($)]))
+    }
     return
   }
   const now = [id ? modelName(id) : undefined, eff ?? undefined].filter(Boolean).join(' · ')
-  $.ui.toast(`🧠 Now: ${now || 'unknown'}${said.length ? ` — ${said.join(' / ')}` : ''}`, { place: 'bar', key: 'usage-switch' })
+  $.ui.toast(`Now on ${now || 'unknown'}${said.length ? ` — ${said.join(' / ')}` : ''}`, { place: 'bar', key: 'usage-switch' })
 }
 
 /** Skills that CLAUDE.md or a plugin hook asks Claude to use every session. */
@@ -1547,11 +1566,11 @@ export const register: Register = on => {
             {[30, 70, 90].map(v => (
               <Box key={`pv-${v}`} flexDirection="row" gap="xs" alignItems="center">
                 {themedBar(Box, p.theme, e.surface, v)}
-                <Text size="caption" weight={isBold(p.theme) ? 'bold' : 'medium'} tabular color={color(p.theme, roleFor(v), e.surface)}>{`${v}%`}</Text>
+                <Text size="caption" weight="medium" tabular color={color(p.theme, roleFor(v), e.surface)}>{`${v}%`}</Text>
               </Box>
             ))}
           </Box>,
-          note('theme-help', 'A theme colours the whole mod: the band, the details card, Settings and the other panes. Claude is green and orange with Claude orange titles; Ocean is blue; Grape is purple; Mono has no colour but red; Contrast is Claude in bold. Red always means danger.'),
+          note('theme-help', 'A theme colours the whole mod: the band, the details card, Settings and the other panes. Claude is green and orange with Claude orange titles; Ocean is blue; Grape is purple; Mono has no colour but red. Red always means danger.'),
         ])}
 
         {group('card', 'Details card', `${CARD_SECTIONS.length - p.cardOff.length} of ${CARD_SECTIONS.length} sections`, [
@@ -1651,7 +1670,7 @@ export const register: Register = on => {
     // Sizes are text cells on every surface.
     const th: ThemeName = pr.theme
     const hue = (r: Role) => color(th, r, e.surface)
-    const strong = isBold(th) ? ('bold' as const) : ('medium' as const)
+    const strong = 'medium' as const
     const bar = (pct: number, w?: number) => themedBar(Box, th, e.surface, pct, w)
 
     const meter = (key: string, label: string, raw?: number, extra?: string) => {
@@ -1895,7 +1914,7 @@ export const register: Register = on => {
     const pickerOpen = await read($, picker)
     const modelRow = fit && !isFit ? (
       <Box key="hint-model" flexDirection="row" alignItems="center" gap="sm">
-        <Text size="caption" dimColor>{`🧠 Fits: ${fitLabel} (${fit.why})`}</Text>
+        <Text size="caption" dimColor>{`Fits: ${fitLabel} (${fit.why})`}</Text>
         <Button
           key="model-use"
           plain
@@ -1909,13 +1928,13 @@ export const register: Register = on => {
         <Box key="picker-models" flexDirection="row" alignItems="center" gap="sm">
           <Text size="caption" dimColor>Model</Text>
           {MODELS.map(m => (
-            <Button key={`pick-model-${m}`} plain dimColor={!nowModel.startsWith(m)} label={cap(m)} onPress={() => void switchSession($, { model: m })} />
+            <Button key={`pick-model-${m}`} plain dimColor={!nowModel.startsWith(m)} label={cap(m)} onPress={() => void pickNow($, { model: m })} />
           ))}
         </Box>
         <Box key="picker-efforts" flexDirection="row" alignItems="center" gap="sm">
           <Text size="caption" dimColor>Thinking</Text>
           {EFFORTS.map(x => (
-            <Button key={`pick-effort-${x}`} plain dimColor={nowEffort !== x} label={x} onPress={() => void switchSession($, { effort: x })} />
+            <Button key={`pick-effort-${x}`} plain dimColor={nowEffort !== x} label={x} onPress={() => void pickNow($, { effort: x })} />
           ))}
         </Box>
       </Box>
