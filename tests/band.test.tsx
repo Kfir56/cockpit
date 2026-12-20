@@ -1209,10 +1209,9 @@ test('Remind after takes a ready number or your own', async ($, on) => {
   await p.unmount()
 })
 
-test('the buddy button and Settings both send /buddy to open the picker', async ($, on) => {
+test('the buddy button and Settings both run /buddy to open the picker', async ($, on) => {
   const sent: string[] = []
-  stubEngine(on)
-  on('prompt.submit', (_, e) => (sent.push(e.text), { text: e.text }))
+  stubEngine(on, { ran: sent })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await ui.press({ key: 'buddy' })
@@ -1221,7 +1220,7 @@ test('the buddy button and Settings both send /buddy to open the picker', async 
   await p.press({ key: 'grp-fun' })
   await p.press({ key: 'set-buddy-open' })
   await p.unmount()
-  expect(sent).toEqual(['/buddy', '/buddy'])
+  expect(sent.map(x => x.trim())).toEqual(['/buddy', '/buddy'])
 })
 
 test('the buddy button shows even when /buddy is not listed, and /band off buddy hides it', async ($, on) => {

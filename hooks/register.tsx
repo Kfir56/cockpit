@@ -579,14 +579,16 @@ async function refillLimits($: EngineInterface) {
 }
 
 /**
- * Opens Claude Code's buddy picker the way typing /buddy and Enter does. If the prompt can't be
- * sent from here, /buddy is typed into the message box for the person to send.
+ * Opens Claude Code's buddy picker the way typing /buddy and Enter does (a mod may not submit a
+ * slash command as a prompt, so it runs the command). If that fails, /buddy is typed into the box.
  */
 async function openBuddy($: EngineInterface) {
   try {
-    await $.prompt.submit({ text: '/buddy', asUser: true })
+    const r = await $.command.run({ command: 'buddy' })
+    if (r.text) $.ui.toast(r.text.split('\n')[0]!, { place: 'bar', key: 'usage-buddy' })
   } catch {
-    await $.prompt.fill({ text: '/buddy' })
+    await $.prompt.fill({ text: '/buddy' }).catch(() => undefined)
+    $.ui.toast('Press Enter to pick your buddy.', { place: 'bar', key: 'usage-buddy' })
   }
 }
 
