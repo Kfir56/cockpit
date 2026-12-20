@@ -1625,7 +1625,11 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const u = await read($, usage)
-    if (u === null && !isBooting) void boot($).catch(() => undefined)
+    // Drawing may not write state, so the boot runs just after this draw, on the clock.
+    if (u === null && !isBooting) {
+      isBooting = true
+      $.clock.after(0, () => void boot($).catch(() => undefined))
+    }
     const pr = await getPrefs($)
     if (u === null || !u.context || !u.limits || e.props.hasSurvey || pr.isHidden) return next(e)
 
