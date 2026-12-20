@@ -1234,3 +1234,16 @@ test('Custom swaps the list for a field in the same place, and ✕ swaps back', 
   expect(await p.find({ type: 'Select', key: 'set-breakmin' })).toBeDefined()
   await p.unmount()
 })
+
+test('a theme colours Settings, the details card and the model chip, not just the meters', async ($, on) => {
+  stubEngine(on, { store: { prefs: { theme: 'grape' } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const p = await pane($, 'usage-settings')
+  expect((await p.find({ type: 'Text', text: 'On the band' }))?.props.color).toBe(THEMES.grape.accent)
+  expect((await p.find({ type: 'Text', text: '● Context' }))?.props.color).toBe(THEMES.grape.good)
+  await p.unmount()
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /^Opus 5\.5/ }))?.props.color).toBe(THEMES.grape.accent)
+  expect((await ui.find({ type: 'Text', text: '31%' }))?.props.color).toBe(THEMES.grape.good)
+  await ui.unmount()
+})
