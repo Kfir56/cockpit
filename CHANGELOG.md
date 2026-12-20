@@ -2,6 +2,14 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.11.2
+
+### Changed
+- The Buddy button runs /buddy itself, so the buddy picker should open right away instead of waiting for you to press Enter. If it can't, it types /buddy and asks you to press Enter.
+
+### Added
+- Settings, Fun: a "Pick your buddy" button that opens the same picker.
+
 ## 0.11.1
 
 ### Changed

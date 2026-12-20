@@ -1209,20 +1209,19 @@ test('Remind after takes a ready number or your own', async ($, on) => {
   await p.unmount()
 })
 
-test('the buddy button types /buddy in the desktop app and runs it in the terminal', async ($, on) => {
-  const ran: string[] = []
-  const filled: string[] = []
-  stubEngine(on, { ran })
-  on('prompt.fill', (_, e) => (filled.push(e.text), { isFilled: true }))
+test('the buddy button and Settings both run /buddy to open the picker', async ($, on) => {
+  const sent: string[] = []
+  stubEngine(on, { ran: sent })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  let ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await ui.press({ key: 'buddy' })
-  expect(filled).toEqual(['/buddy'])
   await ui.unmount()
-  ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  await ui.press({ key: 'buddy' })
-  expect(ran.at(-1)).toMatch(/^\/buddy/)
-  await ui.unmount()
+  const p = await pane($, 'usage-settings')
+  await p.press({ key: 'grp-fun' })
+  await p.press({ key: 'set-buddy-open' })
+  await p.unmount()
+  expect(sent).toHaveLength(2)
+  for (const x of sent) expect(x).toMatch(/^\/buddy\b/)
 })
 
 test('the buddy button shows even when /buddy is not listed, and /band off buddy hides it', async ($, on) => {

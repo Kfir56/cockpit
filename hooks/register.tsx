@@ -578,6 +578,20 @@ async function refillLimits($: EngineInterface) {
   if (u.rateLimits.length) await remember($, toUsage(u, prev?.startedAt ?? u.startedAt))
 }
 
+/**
+ * Opens Claude Code's buddy picker the way typing /buddy and Enter does (a mod may not submit a
+ * slash command as a prompt, so it runs the command). If that fails, /buddy is typed into the box.
+ */
+async function openBuddy($: EngineInterface) {
+  try {
+    const r = await $.command.run({ command: 'buddy' })
+    if (r.text) $.ui.toast(r.text.split('\n')[0]!, { place: 'bar', key: 'usage-buddy' })
+  } catch {
+    await $.prompt.fill({ text: '/buddy' }).catch(() => undefined)
+    $.ui.toast('Press Enter to pick your buddy.', { place: 'bar', key: 'usage-buddy' })
+  }
+}
+
 /** Reads the session's model again: /model, the picker or another client can change it at any time. */
 async function refreshModel($: EngineInterface) {
   const id = await $.session.model().catch(() => undefined)
@@ -1564,6 +1578,10 @@ export const register: Register = on => {
         ])}
 
         {group('fun', 'Fun', [p.celebrate && 'badges on', p.breakReminder && 'break reminder'].filter(Boolean).join(' · ') || 'all off', [
+          <Box key="buddy-row" flexDirection="row" alignItems="center" gap="sm">
+            <Button key="set-buddy-open" plain label="🐾 Pick your buddy" onPress={() => void openBuddy($)} />
+            <Text size="caption" dimColor>opens the buddy picker, same as /buddy</Text>
+          </Box>,
           pills('fun-pills', [
             pill('break', 'Break reminder', p.breakReminder, set({ breakReminder: !p.breakReminder })),
             pill('celebrate', 'Records and badges', p.celebrate, set({ celebrate: !p.celebrate })),
@@ -1724,18 +1742,7 @@ export const register: Register = on => {
     }
     if (shows('buddy')) {
       // Opens Claude Code's own buddy picker; if the command can't run from here, it is typed into the prompt instead.
-      // The desktop and web apps open their buddy picker from /buddy typed in the message box;
-      // the terminal runs the command (it needs fullscreen, and says so if it is off).
-      const openBuddy = async () => {
-        if (!isTerminal) return void (await $.prompt.fill({ text: '/buddy' }))
-        try {
-          const r = await $.command.run({ command: 'buddy' })
-          if (r.text) $.ui.toast(r.text.split('\n')[0]!, { place: 'bar', key: 'usage-buddy' })
-        } catch {
-          await $.prompt.fill({ text: '/buddy' })
-        }
-      }
-      add(2, 5, '🐾 Buddy', <Button key="buddy" plain label="🐾 Buddy" onPress={() => void openBuddy()} />, 'buddy')
+      add(2, 5, '🐾 Buddy', <Button key="buddy" plain label="🐾 Buddy" onPress={() => void openBuddy($)} />, 'buddy')
     }
     if (shows('modes')) {
       for (const m of md.filter(x => !pr.hiddenModes.includes(x.name))) {
