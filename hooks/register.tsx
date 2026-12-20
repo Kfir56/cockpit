@@ -215,7 +215,15 @@ async function load<T>($: EngineInterface, key: string, fallback: T): Promise<T>
 }
 
 /** Adds what this session did since the last call to the stored totals, then celebrates. */
-async function bank($: EngineInterface) {
+// One bank at a time: two running together (the boot and a reading, say) would both add the same spend.
+let banking: Promise<unknown> = Promise.resolve()
+function bank($: EngineInterface): Promise<void> {
+  const run = banking.then(() => bankNow($))
+  banking = run.catch(() => undefined)
+  return run
+}
+
+async function bankNow($: EngineInterface) {
   const u = await read($, usage)
   if (!u) return
   const s = await read($, stats)
