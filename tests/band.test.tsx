@@ -1166,3 +1166,22 @@ test('the details card says when there is no limit reading yet', async ($, on) =
     USAGE.rateLimits = saved
   }
 })
+
+test('a band loaded mid-session picks up the limits after the next reply', async ($, on) => {
+  const saved = USAGE.rateLimits
+  USAGE.rateLimits = []
+  try {
+    stubEngine(on)
+    on('turn.start', (_, e) => ({ turnId: e.turnId }))
+    on('turn.complete', () => ({ text: '' }))
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    USAGE.rateLimits = saved
+    await $.turn.start({ text: 'hi', turnId: 't1' })
+    await $.turn.complete({ turnId: 't1', durationMs: 1000, reason: 'answer', answer: 'hello', isAborted: false })
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect((await ui.find({ type: 'Text', text: '40%' }))?.text).toBe('40%')
+    await ui.unmount()
+  } finally {
+    USAGE.rateLimits = saved
+  }
+})

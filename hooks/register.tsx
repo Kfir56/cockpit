@@ -567,6 +567,17 @@ async function readEffort($: EngineInterface): Promise<string | null> {
   return typeof v === 'string' && v ? v : null
 }
 
+/**
+ * Reads the 5h and weekly windows again when the band has none. `session.measure` only fires
+ * when a window moves, so a band loaded mid-session could otherwise wait a long time for them.
+ */
+async function refillLimits($: EngineInterface) {
+  const prev = await read($, usage)
+  if (prev && prev.limits.length) return
+  const u = await $.session.usage()
+  if (u.rateLimits.length) await remember($, toUsage(u, prev?.startedAt ?? u.startedAt))
+}
+
 /** Reads the session's model again: /model, the picker or another client can change it at any time. */
 async function refreshModel($: EngineInterface) {
   const id = await $.session.model().catch(() => undefined)
@@ -938,6 +949,7 @@ export const register: Register = on => {
       const t = Date.now()
       await update($, now, () => t)
       await checkBreak($, t)
+      await refillLimits($).catch(() => undefined)
       if (t - lastCheck >= CHECK_EVERY_MS) void checkUpdates($).catch(() => undefined)
       if (new Date(t).getSeconds() < 30) await bank($) // about once a minute
     })
@@ -1012,6 +1024,7 @@ export const register: Register = on => {
       fast?.cancel()
       fast = undefined
       await update($, turn, () => ({ lastMs: e.durationMs }))
+      await refillLimits($).catch(() => undefined)
       const edited = await read($, turnFiles)
       await update($, lastTurn, () => [])
       if (edited.length) {
