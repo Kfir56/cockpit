@@ -86,7 +86,7 @@ In Mono a 70% value looks the same as 30% (no orange warning); the red at danger
 | Chip | What it tells you |
 | --- | --- |
 | Context | How full the conversation is. Green is fine, orange from 60%, red from 85%. From 80% a Compact button appears: it shrinks the conversation to make room. |
-| Limits (5h and week) | How much of your 5-hour and weekly usage is spent. Orange from 60%, red from 85%, with a warning if the 5-hour limit will run out at your pace. Shows – until Claude's first reply, and stays – with an API key, which has no such limits. |
+| Limits (5h and week) | How much of your 5-hour and weekly usage is spent. Orange from 60%, red from 85%, with a warning if the 5-hour limit will run out at your pace. Shows – until Claude first replies, and stays – with an API key, which has no such limits. |
 | Cache | Replies are cheaper and faster while it's warm. Orange means it's about to cool. |
 | Cost | What this session has cost so far, in dollars. |
 | Risk | A red warning when Claude does something hard to undo, like a force push or a recursive delete. Most warnings clear on your next prompt; "bypass permissions on" stays while that mode is on. The ✕ hides a warning until a new risky action (for bypass, until the mode changes). |

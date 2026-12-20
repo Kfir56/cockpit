@@ -25,7 +25,7 @@ export const CHIP_SHORT: Record<Chip, string> = {
 /** One plain sentence per chip, shown under its Settings group and in the README. */
 export const CHIP_HELP: Record<Chip, string> = {
   context: 'Context: how full the conversation is. Green is fine, orange from 60%, red from 85%. From 80% a Compact button appears: it shrinks the conversation to make room.',
-  limits: 'Limits: how much of your 5-hour and weekly usage is spent. Orange from 60%, red from 85%, with a warning if the 5-hour limit will run out at your pace. It shows – until Claude's first reply, and stays – with an API key, which has no such limits.',
+  limits: 'Limits: how much of your 5-hour and weekly usage is spent. Orange from 60%, red from 85%, with a warning if the 5-hour limit will run out at your pace. It shows – until Claude first replies, and stays – with an API key, which has no such limits.',
   model: 'Model: the model and thinking level this session uses. Click it to switch.',
   git: 'Git: the branch you are on and how many lines are uncommitted. Hidden outside a git folder.',
   turn: 'Timer: how long Claude has worked on this prompt, or how long the last one took.',
