@@ -86,7 +86,7 @@ In Mono a 70% value looks the same as 30% (no orange warning); the red at danger
 | Chip | What it tells you |
 | --- | --- |
 | Context | How full the conversation is. Green is fine, orange from 60%, red from 85%. From 80% a Compact button appears: it shrinks the conversation to make room. |
-| Limits (5h and week) | How much of your 5-hour and weekly usage is spent. Orange from 60%, red from 85%, with a warning if the 5-hour limit will run out at your pace. |
+| Limits (5h and week) | How much of your 5-hour and weekly usage is spent. Orange from 60%, red from 85%, with a warning if the 5-hour limit will run out at your pace. Shows – until Claude's first reply, and stays – with an API key, which has no such limits. |
 | Cache | Replies are cheaper and faster while it's warm. Orange means it's about to cool. |
 | Cost | What this session has cost so far, in dollars. |
 | Risk | A red warning when Claude does something hard to undo, like a force push or a recursive delete. Most warnings clear on your next prompt; "bypass permissions on" stays while that mode is on. The ✕ hides a warning until a new risky action (for bypass, until the mode changes). |
@@ -94,8 +94,8 @@ In Mono a 70% value looks the same as 30% (no orange warning); the red at danger
 | Git | The branch you are on and how many lines are uncommitted. Hidden outside a git folder. |
 | Timer | How long Claude has worked on this prompt, or how long the last one took. |
 | Updates | Shows when a newer Claude Code or cockpit is out. Red means Claude Code is too old for the band. |
-| Model | The model and thinking level this session uses. Click it to switch. |
-| Modes | Modes that plugins add (like caveman). A filled dot is on. Click one to switch it. |
+| Model | The model and thinking level this session uses. Click it to switch. A switch asked for while Claude is working lands when the turn ends, and the chip follows. |
+| Modes | Modes that plugins add (like caveman). Green with a filled dot is on, red with an empty dot is off. Click one to switch it. |
 | Time | How long this session has been open. |
 | Counts | Prompts sent, tools Claude ran and files it touched in this session. |
 | Streak | How many days in a row you have used Claude. |
@@ -104,15 +104,17 @@ On the band, room-left chips (Context, limits, cache) sit on the left, then safe
 
 ## Settings
 
-`/band settings`, or ⚙ Settings in the details card. Changes save as you click and stay between sessions. At the top: the preset row and the Show the band switch. Each group names the question it answers, shows its chips and says in one line what each chip means.
+`/band settings`, or ⚙ Settings in the details card. Changes save as you click and stay between sessions. Every switch is green when on and red when off.
 
-- **Room left**: Context, limits, cache and cost chips (on the band, Cost sits with the other chips on the right), popups at any percent you type (1 to 100), and a daily budget.
-- **Safety**: risk, changes, git, timer and updates chips, and which risky actions to watch.
-- **While you type**: the model chip, suggestions, vague-prompt tips, model and thinking suggestions, and how many to show.
-- **Look**: the modes chip and which modes to show, a second row or `+N more`, short labels, meter bars, and the colour theme.
+At the top: the Show the band switch, the preset row, and **On the band**, every chip in one place with the ones people check most first (Context, Limits, Model, Risk, Changes…). "What each chip shows" folds open a sentence for each. Below that, folded groups for the finer settings, most used first:
+
+- **Alerts and budget**: popups at any percent you type (1 to 100), and a daily budget.
+- **Risk warnings**: which risky actions to watch.
+- **While you type**: suggestions, vague-prompt tips, model and thinking suggestions, and how many to show.
+- **Look**: which modes to show, a second row or `+N more`, short labels, meter bars, and the colour theme.
 - **Details card**: which sections to show.
 - **Skills in every session**: the skills your CLAUDE.md or a plugin hook already loads, plus skills you pin. Type to find a skill and pin it; Claude loads pinned skills at the start of each new session.
-- **Fun**: streak, time and counts chips, a break reminder and record popups.
+- **Fun**: a break reminder and record popups.
 
 Back to defaults and `/band reset` return to Balanced and reset the theme to Default too. Pinned skills and hidden modes stay.
 

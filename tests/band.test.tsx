@@ -1,7 +1,7 @@
 // @ts-nocheck -- stubs answer only the fields the mod reads; the module itself is fully type-checked.
 import { expect, mock, test } from 'claude-code/testing'
 import { PRESETS, V060_DEFAULTS, applyPreset } from '../hooks/presets'
-import { CHIPS, CHIP_HELP, DEFAULT_PREFS, SETTINGS_GROUPS, normalizePrefs } from '../hooks/prefs'
+import { CHIPS, CHIP_HELP, CHIP_ORDER, DEFAULT_PREFS, SETTINGS_GROUPS, normalizePrefs } from '../hooks/prefs'
 import { THEMES, THEME_NAMES, color } from '../hooks/theme'
 
 const BAND = {
@@ -817,11 +817,25 @@ test('every chip has help and sits in one group', async ($, on) => {
   stubEngine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const p = await pane($, 'usage-settings')
-  // Room left is open by default; the others open on click.
-  expect(await p.find({ type: 'Text', text: CHIP_HELP.cache })).toBeDefined()
+  // Every chip switch sits on top, most checked first; what each shows folds open.
+  expect(await p.find({ type: 'Button', key: 'set-chip-risk' })).toBeDefined()
   expect(await p.find({ type: 'Text', text: CHIP_HELP.risk })).toBe(undefined)
-  await p.press({ key: 'grp-safety' })
-  expect(await p.find({ type: 'Text', text: CHIP_HELP.risk })).toBeDefined()
+  await p.press({ key: 'grp-help' })
+  for (const c of CHIPS) expect(await p.find({ type: 'Text', text: CHIP_HELP[c] })).toBeDefined()
+  await p.unmount()
+})
+
+test('settings list every chip once, Context and Limits first', () => {
+  expect([...CHIP_ORDER].sort()).toEqual([...CHIPS].sort())
+  expect(CHIP_ORDER.slice(0, 3)).toEqual(['context', 'limits', 'model'])
+})
+
+test('a chip switch reads on when on and off when off', async ($, on) => {
+  stubEngine(on, { store: { prefs: { off: ['git'] } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const p = await pane($, 'usage-settings')
+  expect((await p.find({ type: 'Button', key: 'set-chip-context' }))?.props.label).toBe('● Context')
+  expect((await p.find({ type: 'Button', key: 'set-chip-git' }))?.props.label).toBe('○ Git')
   await p.unmount()
 })
 
@@ -1087,4 +1101,50 @@ test('the default theme draws exactly the colours 0.8.0 drew', async ($, on) => 
   } finally {
     USAGE.rateLimits = saved
   }
+})
+
+test('the model chip follows a /model that lands later', async ($, on) => {
+  const seed = { model: 'claude-sonnet-5-5' }
+  stubEngine(on, seed)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  seed.model = 'claude-opus-5-5'
+  await $.session.measure({ ...USAGE, changed: [] })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Button', key: 'model' }))?.props.label).toMatch(/^Opus 5\.5/)
+  await ui.unmount()
+})
+
+test('a model switch that has to wait says so instead of naming the old model', async ($, on) => {
+  const toasts: string[] = []
+  stubEngine(on, { model: 'claude-sonnet-5-5', toasts })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'model' })
+  await ui.press({ key: 'pick-model-opus' })
+  expect(toasts.at(-1)).toMatch(/Switching to Opus/)
+  await ui.unmount()
+})
+
+test('the limits chip shows a dash before the first reading', async ($, on) => {
+  const saved = USAGE.rateLimits
+  USAGE.rateLimits = []
+  try {
+    stubEngine(on)
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect((await ui.find({ type: 'Text', text: '5h' }))?.text).toBe('5h')
+    expect((await ui.find({ type: 'Text', text: '–' }))?.text).toBe('–')
+    await ui.unmount()
+  } finally {
+    USAGE.rateLimits = saved
+  }
+})
+
+test('settings switches are green when on and red when off', async ($, on) => {
+  stubEngine(on, { store: { prefs: { off: ['git'] } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const p = await pane($, 'usage-settings')
+  expect((await p.find({ type: 'Text', text: '● Context' }))?.props.color).toBe('success')
+  expect((await p.find({ type: 'Text', text: '○ Git' }))?.props.color).toBe('error')
+  await p.unmount()
 })
