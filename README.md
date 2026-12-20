@@ -115,7 +115,7 @@ At the top: the Show the band switch, the preset row, and **On the band**, every
 - **Look**: which modes to show, a second row or `+N more`, short labels, meter bars, and the colour theme.
 - **Details card**: which sections to show.
 - **Skills in every session**: the skills your CLAUDE.md or a plugin hook already loads, plus skills you pin. Type to find a skill and pin it; Claude loads pinned skills at the start of each new session.
-- **Fun**: a break reminder and record popups.
+- **Fun**: a break reminder, record popups, and Pick your buddy (opens the buddy picker).
 
 Every number (alert percents, budget, Remind after, how many skills and connectors) offers ready values plus **Custom…**, which opens a field for your own number.
 
