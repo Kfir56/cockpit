@@ -28,7 +28,7 @@ export type Mode = { name: string; level: string }
 export type FileChange = { path: string; added?: number; removed?: number }
 export type Connector = { name: string; tools: number }
 export type SkillEntry = { name: string; description: string; plugin?: string }
-export type Env = { connectors: Connector[]; plugins: string[]; skills: SkillEntry[]; commands: number; hasBuddy?: boolean; mode?: string }
+export type Env = { connectors: Connector[]; plugins: string[]; skills: SkillEntry[]; commands: number; mode?: string }
 export type Todo = { content: string; status: string }
 export type Prefs = {
   isHidden: boolean

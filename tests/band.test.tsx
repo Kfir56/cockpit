@@ -464,7 +464,7 @@ test('alert percents take any number from 1 to 100, and skills are pinned by sea
   expect(await p.find({ type: 'Input', key: 'set-ctx-custom' })).toBe(undefined)
   await p.select({ key: 'set-ctx', value: 'custom' })
   await p.input({ key: 'set-ctx-custom', text: '150' })
-  expect((await p.find({ type: 'Select', key: 'set-ctx' }))?.props.value).toBe('73')
+  expect((await p.find({ type: 'Input', key: 'set-ctx-custom' }))?.props.value).toBe('73')
 
   await p.press({ key: 'grp-skills' })
   await p.input({ key: 'pin-find', text: 'front', kind: 'change' })
@@ -1219,10 +1219,27 @@ test('the buddy button shows only where /buddy exists, and opens it', async ($, 
   await ui.unmount()
 })
 
-test('no buddy button without /buddy', async ($, on) => {
+test('the buddy button shows even when /buddy is not listed, and /band off buddy hides it', async ($, on) => {
   stubEngine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  let ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Button', key: 'buddy' }))?.props.label).toBe('🐾 Buddy')
+  await ui.unmount()
+  await $.command.run({ command: 'band', args: 'off buddy' })
+  ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect(await ui.find({ type: 'Button', key: 'buddy' })).toBe(undefined)
   await ui.unmount()
+})
+
+test('Custom swaps the list for a field in the same place, and ✕ swaps back', async ($, on) => {
+  stubEngine(on, { store: { prefs: { breakReminder: true } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const p = await pane($, 'usage-settings')
+  await p.press({ key: 'grp-fun' })
+  await p.select({ key: 'set-breakmin', value: 'custom' })
+  expect(await p.find({ type: 'Select', key: 'set-breakmin' })).toBe(undefined)
+  expect(await p.find({ type: 'Input', key: 'set-breakmin-custom' })).toBeDefined()
+  await p.press({ key: 'set-breakmin-cancel' })
+  expect(await p.find({ type: 'Select', key: 'set-breakmin' })).toBeDefined()
+  await p.unmount()
 })
