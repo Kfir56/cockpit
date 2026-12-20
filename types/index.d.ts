@@ -143,6 +143,8 @@ declare module 'claude-code' {
       welcome: boolean
       /** Skills something else loads every session (CLAUDE.md, a plugin hook). */
       autoSkills: AutoSkill[]
+      /** Skills turned on or off for this session only, from Settings. */
+      sessionSkills: { on: string[]; off: string[]; told: boolean; wasTold: boolean }
       hints: { draft: string; items: { kind: 'skill' | 'connector'; name: string; score: number }[] }
       prefs: Shaped<Prefs>
       /** Whether prefs were read from the store this load; false after a hot reload. */

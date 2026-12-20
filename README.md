@@ -113,7 +113,7 @@ At the top: the Show the band switch, the preset row, and **On the band**, every
 - **While you type**: suggestions, vague-prompt tips, model and thinking suggestions, and how many to show.
 - **Look**: which modes to show, a second row or `+N more`, short labels, meter bars, and the colour theme.
 - **Details card**: which sections to show.
-- **Skills in every session**: the skills your CLAUDE.md or a plugin hook already loads, plus skills you pin. Type to find a skill and pin it; Claude loads pinned skills at the start of each new session.
+- **Skills**: one list, each skill once, with where it comes from (your setup, or pinned by you). Each skill has three choices: **Every session** (pinned: loaded at the start of each new session), **This session** (Claude reads it with your next message) or **Off**. A skill your CLAUDE.md or a plugin loads can be turned off for this session only; to stop it for good, change your CLAUDE.md or that plugin. Type in **Add a skill** to find more.
 - **Fun**: a break reminder and record popups.
 
 Every number (alert percents, budget, Remind after, how many skills and connectors) offers ready values plus **Custom…**, which opens a field for your own number.

@@ -392,7 +392,7 @@ test('a pinned skill reaches the system prompt of the next session', async ($, o
   expect((await $.command.run({ command: 'band', args: 'pin frontend-design' })).text).toMatch(/pinned/)
   const p = await pane($, 'usage-settings')
   await p.press({ key: 'grp-skills' })
-  expect((await p.find({ type: 'Button', key: 'unpin-frontend-design' }))?.props.label).toBe('✕')
+  expect((await p.find({ type: 'Button', key: 'sk-frontend-design-all' }))?.props.label).toBe('● Every session')
   await p.press({ key: 'grp-look' })
   await p.press({ key: 'set-mode-ponytail' })
   await p.unmount()
@@ -413,7 +413,7 @@ test('settings from an older version and many skills still draw', async ($, on) 
   await p.press({ key: 'grp-safety' })
   expect((await p.find({ type: 'Button', key: 'set-chip-git' }))?.props.label).toBe('○ Git')
   await p.press({ key: 'grp-skills' })
-  expect((await p.find({ type: 'Input', key: 'pin-find' }))?.props.label).toBe('Find a skill to pin')
+  expect((await p.find({ type: 'Input', key: 'pin-find' }))?.props.label).toBe('Add a skill')
   await p.unmount()
   const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect(await band.find({ type: 'Text', text: 'Context' })).not.toBe(undefined)
@@ -468,11 +468,59 @@ test('alert percents take any number from 1 to 100, and skills are pinned by sea
 
   await p.press({ key: 'grp-skills' })
   await p.input({ key: 'pin-find', text: 'front', kind: 'change' })
-  await p.press({ key: 'pin-frontend-design' })
-  expect((await p.find({ type: 'Button', key: 'unpin-frontend-design' }))?.props.label).toBe('✕')
-  await p.press({ key: 'unpin-frontend-design' })
-  expect(await p.find({ type: 'Button', key: 'unpin-frontend-design' })).toBe(undefined)
+  await p.press({ key: 'sk-frontend-design-all' })
+  expect((await p.find({ type: 'Button', key: 'sk-frontend-design-all' }))?.props.label).toBe('● Every session')
+  await p.input({ key: 'pin-find', text: '', kind: 'change' })
+  await p.press({ key: 'sk-frontend-design-off' })
+  expect((await p.find({ type: 'Button', key: 'sk-frontend-design-off' }))?.props.label).toBe('● Off')
+  expect((await p.find({ type: 'Button', key: 'sk-frontend-design-all' }))?.props.label).toBe('Every session')
   await p.unmount()
+})
+
+// The node script that reads CLAUDE.md answers that caveman is loaded by your setup.
+function setupRun(e: { argv: string[] }) {
+  if (e.argv[0] === 'node' && e.argv[2]?.includes('CLAUDE_CONFIG_DIR'))
+    return { value: { exitCode: 0, stdout: JSON.stringify([{ src: 'CLAUDE.md', text: 'Always use the caveman skill.' }]), stderr: '' } }
+  return { value: { exitCode: 0, stdout: e.argv[0] === 'node' ? '' : 'main\n', stderr: '' } }
+}
+const SETUP_SKILLS = [
+  { name: 'help', description: '', source: 'builtin' },
+  { name: 'caveman:caveman', description: 'talk short', source: 'plugin', plugin: 'caveman' },
+  { name: 'frontend-design', description: 'pages', source: 'plugin', plugin: 'frontend-design' },
+]
+
+test('a skill your setup loads and you pinned shows once in Settings', async ($, on) => {
+  stubEngine(on, { store: { prefs: { pinned: ['caveman:caveman', 'frontend-design'] } }, commands: SETUP_SKILLS, run: setupRun })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const p = await pane($, 'usage-settings')
+  expect(await p.find({ type: 'Text', text: '2 every session' })).not.toBe(undefined)
+  await p.press({ key: 'grp-skills' })
+  expect((await p.findAll({ type: 'Box', key: 'skill-caveman:caveman' })).length).toBe(1)
+  expect(await p.find({ type: 'Text', text: /your setup \(CLAUDE\.md\)/ })).not.toBe(undefined)
+  expect((await p.find({ type: 'Button', key: 'sk-caveman:caveman-all' }))?.props.label).toBe('● Every session')
+  await p.unmount()
+})
+
+test('this session and off reach Claude with the next message only', async ($, on) => {
+  const seen: (readonly string[] | undefined)[] = []
+  stubEngine(on, { commands: SETUP_SKILLS, run: setupRun })
+  on('prompt.submit', (_, e) => (seen.push(e.context), {}) as never)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const p = await pane($, 'usage-settings')
+  await p.press({ key: 'grp-skills' })
+  await p.input({ key: 'pin-find', text: 'front', kind: 'change' })
+  await p.press({ key: 'sk-frontend-design-this' })
+  await p.press({ key: 'sk-caveman:caveman-off' })
+  expect((await p.find({ type: 'Button', key: 'sk-caveman:caveman-off' }))?.props.label).toBe('● Off')
+  await p.unmount()
+  await $.prompt.submit({ text: 'go' })
+  const note = (seen.at(-1) ?? []).join('\n')
+  expect(note).toMatch(/this session only[\s\S]*- frontend-design/)
+  expect(note).toMatch(/turned these skills off[\s\S]*- caveman:caveman/)
+  await $.prompt.submit({ text: 'again' })
+  expect(seen.at(-1)?.length ?? 0).toBe(0)
+  // Not saved: pinned stays empty.
+  expect((await $.command.run({ command: 'band', args: 'pin' })).text).toContain('No pinned skills')
 })
 
 const NPM = 'https://registry.npmjs.org/@anthropic-ai/claude-code/latest'

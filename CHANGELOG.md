@@ -2,6 +2,14 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.14.0
+
+### Changed
+- Settings › Skills is one list: each skill shows once, even when your setup loads it and you pinned it too, with a tag saying where it comes from.
+- Each skill has three choices: Every session (pinned), This session only, or Off. This session and Off reach Claude with your next message, so they work right away; nothing about them is saved for new sessions.
+- A skill your CLAUDE.md or a plugin loads can be turned off for this session; to stop it for good, change your CLAUDE.md or that plugin.
+- The search box is now called Add a skill, and its results use the same three choices.
+
 ## 0.13.1
 
 ### Fixed
