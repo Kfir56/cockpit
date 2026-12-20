@@ -61,6 +61,9 @@ const picker = atom({ plugin: 'cockpit', key: 'picker' } as const, false)
 // The welcome card. `welcomed` in $.store is what keeps it gone; this atom is only whether it shows now.
 const welcome = atom({ plugin: 'cockpit', key: 'welcome' } as const, false)
 const autoSkills = atom({ plugin: 'cockpit', key: 'autoSkills' } as const, [])
+// Skills turned on or off for this session only, from Settings. Not saved: a new session starts clean.
+// `told` is whether Claude has read the latest choice; it rides along with the next message.
+const sessionSkills = atom({ plugin: 'cockpit', key: 'sessionSkills' } as const, { on: [], off: [], told: true, wasTold: false })
 const hints = atom({ plugin: 'cockpit', key: 'hints' } as const, { draft: '', items: [] })
 // Shape tag: prefs from before the settings pane are read again from $.store.
 const prefs = atom({ plugin: 'cockpit', key: 'prefs' } as const, DEFAULT_PREFS, { shape: 'prefs-6' })
@@ -689,6 +692,58 @@ async function togglePin($: EngineInterface, name: string) {
   )
 }
 
+export type SkillUse = 'all' | 'this' | 'off'
+
+/**
+ * Sets where a skill runs: every session (pinned), this session only, or off
+ * here. A skill your setup loads can't be unpinned, only turned off here.
+ */
+async function setSkill($: EngineInterface, name: string, want: SkillUse) {
+  const p = await getPrefs($)
+  const isAuto = (await read($, autoSkills)).some(a => a.name === name)
+  const pinned = want === 'all' ? (p.pinned.includes(name) || isAuto ? p.pinned : [...p.pinned, name]) : p.pinned.filter(x => x !== name)
+  if (pinned.length !== p.pinned.length || pinned.some((x, i) => x !== p.pinned[i])) await savePrefs($, { ...p, pinned })
+  const wasOn = p.pinned.includes(name) || isAuto
+  await update($, sessionSkills, s => ({
+    ...s,
+    told: false,
+    on: want === 'this' && !wasOn ? [...s.on.filter(x => x !== name), name] : s.on.filter(x => x !== name),
+    // Off only needs saying for a skill that is loaded or was asked for this session.
+    off: want === 'off' && (wasOn || s.on.includes(name)) ? [...s.off.filter(x => x !== name), name] : s.off.filter(x => x !== name),
+  }))
+  const msg =
+    want === 'all'
+      ? isAuto
+        ? `/${name} is on again. Your setup loads it in every session.`
+        : `/${name} pinned: Claude loads it in every session, starting with the next one.`
+      : want === 'this'
+        ? `/${name} is on for this session only. Claude reads that with your next message.`
+        : isAuto
+          ? `/${name} is off for this session, from your next message. Your setup still loads it in new sessions.`
+          : `/${name} is off${wasOn ? ', from your next message' : ''}.`
+  $.ui.toast(msg, { place: 'bar', key: 'usage-pin' })
+}
+
+/** Where a skill runs now, as the Settings list shows it. */
+function skillUse(name: string, pinned: string[], auto: string[], s: { on: string[]; off: string[] }): SkillUse {
+  if (s.off.includes(name)) return 'off'
+  if (pinned.includes(name) || auto.includes(name)) return 'all'
+  return s.on.includes(name) ? 'this' : 'off'
+}
+
+/** The note sent with the next message after a skill is set for this session. */
+function sessionSkillNote(s: { on: string[]; off: string[] }) {
+  if (!s.on.length && !s.off.length) return 'The user cleared their skill choices for this session: use skills as your setup and pinned skills say.'
+  return [
+    ...(s.on.length
+      ? ['For this session only, the user also wants these skills:', ...s.on.map(n => `- ${n}`), 'Load each one with the Skill tool before you answer, then follow it wherever it applies.']
+      : []),
+    ...(s.off.length
+      ? ['The user turned these skills off for this session:', ...s.off.map(n => `- ${n}`), 'Stop following them and do not load them again in this session, even where other instructions ask you to.']
+      : []),
+  ].join('\n')
+}
+
 /** The system-prompt section that asks Claude to load the pinned skills. */
 function pinnedSection(names: string[]) {
   return [
@@ -1048,7 +1103,12 @@ export const register: Register = on => {
     await update($, activity, a =>
       !a || t - a.last > IDLE_GAP_MIN * 60000 ? { since: t, last: t, isBreakShown: false } : { ...a, last: t },
     )
-    return next(e)
+    // Skills set for this session ride along with the next message, unseen by
+    // the person: the system prompt is cached, so a change there would wait.
+    const here = await read($, sessionSkills)
+    if (here.told || (!here.wasTold && !here.on.length && !here.off.length)) return next(e)
+    await update($, sessionSkills, s => ({ ...s, told: true, wasTold: true }))
+    return next({ ...e, context: [...(e.context ?? []), sessionSkillNote(here)] })
   }).catch(($, e, next) => next(e)) // a counter never blocks a prompt
 
   on('turn.start', async ($, e, next) => {
@@ -1443,6 +1503,36 @@ export const register: Register = on => {
       )
     }
     const note = (key: string, text: string) => <Text key={key} size="caption" dimColor>{text}</Text>
+    // Skills: one list, each skill once, with where it runs now.
+    const here = await read($, sessionSkills)
+    const autoNames = auto.map(a => a.name)
+    const listed = [...new Set([...autoNames, ...p.pinned, ...here.on, ...here.off])]
+    const useOf = (name: string) => skillUse(name, p.pinned, autoNames, here)
+    const sourceOf = (name: string) => {
+      const a = auto.find(x => x.name === name)
+      return a ? `your setup (${a.source})` : p.pinned.includes(name) ? 'pinned' : ''
+    }
+    const everyN = listed.filter(n => useOf(n) === 'all').length
+    const thisN = listed.filter(n => useOf(n) === 'this').length
+    const skillSummary = [everyN && `${everyN} every session`, thisN && `${thisN} this session`].filter(Boolean).join(' · ') || 'none yet'
+    const skillRow = (name: string, sub: string) => {
+      const use = useOf(name)
+      const opt = (v: SkillUse, label: string) => (
+        <Button key={`sk-${name}-${v}`} plain label={use === v ? `● ${label}` : label} onPress={() => void setSkill($, name, v)}>
+          <Text size="caption" weight={use === v ? 'medium' : 'regular'} color={use === v ? sTint('good') : undefined} dimColor={use !== v}>{use === v ? `● ${label}` : label}</Text>
+        </Button>
+      )
+      return (
+        <Box key={`skill-${name}`} flexDirection="column">
+          <Text wrap="truncate">{`/${name}  `}<Text size="caption" dimColor>{sub}</Text></Text>
+          <Box key={`skill-${name}-use`} flexDirection="row" columnGap="md">
+            {opt('all', 'Every session')}
+            {opt('this', 'This session')}
+            {opt('off', 'Off')}
+          </Box>
+        </Box>
+      )
+    }
     // A group folds open and shut; its header says what is inside at a glance.
     const group = (id: string, title: string, summary: string, body: RenderChildren[]) => {
       const isOpenGroup = openGroups.includes(id)
@@ -1577,21 +1667,12 @@ export const register: Register = on => {
           pills('card-pills', CARD_SECTIONS.map(c => pill(`card-${c}`, CARD_LABELS[c], !p.cardOff.includes(c), set({ cardOff: flipIn(p.cardOff, c) as Prefs['cardOff'] })))),
         ])}
 
-        {group('skills', 'Skills in every session', `${auto.length + p.pinned.length} loaded`, [
-          auto.length ? note('auto-head', 'Already loaded by your setup:') : null,
-          ...auto.map(a => (
-            <Text key={`auto-${a.name}`}>{`✓ /${a.name}  `}<Text size="caption" dimColor>{a.source}</Text></Text>
-          )),
-          note('pin-head', p.pinned.length ? 'Pinned here (loaded at the start of each new session):' : 'Pin a skill and Claude loads it at the start of each new session.'),
-          ...p.pinned.map(name => (
-            <Box key={`pinned-${name}`} flexDirection="row" gap="sm" alignItems="center">
-              <Text>{`📌 /${name}`}</Text>
-              <Button key={`unpin-${name}`} plain dimColor label="✕" onPress={() => void togglePin($, name)} />
-            </Box>
-          )),
+        {group('skills', 'Skills', skillSummary, [
+          note('skills-help', 'Pick where each skill runs: every session, this session only, or off.'),
+          ...listed.map(name => skillRow(name, sourceOf(name))),
           <Input
             key="pin-find"
-            label="Find a skill to pin"
+            label="Add a skill"
             placeholder="type part of its name"
             value={query}
             submitLabel="Search"
@@ -1600,14 +1681,9 @@ export const register: Register = on => {
           />,
           ...(query
             ? (ev?.skills ?? [])
-                .filter(sk => !p.pinned.includes(sk.name) && `${sk.name} ${sk.description}`.toLowerCase().includes(query))
+                .filter(sk => !listed.includes(sk.name) && `${sk.name} ${sk.description}`.toLowerCase().includes(query))
                 .slice(0, 6)
-                .map(sk => (
-                  <Box key={`find-${sk.name}`} flexDirection="row" gap="sm" alignItems="center">
-                    <Button key={`pin-${sk.name}`} plain label={`📌 Pin /${sk.name}`} onPress={() => void togglePin($, sk.name)} />
-                    <Text size="caption" dimColor wrap="truncate">{sk.description}</Text>
-                  </Box>
-                ))
+                .map(sk => skillRow(sk.name, sk.description))
             : []),
         ])}
 
