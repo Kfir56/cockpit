@@ -2,6 +2,11 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.10.2
+
+### Changed
+- Details card: the empty Limits line is now one short line ("– no reading yet: shows after Claude replies") instead of a squeezed column and a note that ran off the edge.
+
 ## 0.10.1
 
 ### Changed
