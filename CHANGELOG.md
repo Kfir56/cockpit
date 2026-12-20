@@ -2,6 +2,14 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.11.1
+
+### Changed
+- Custom… now swaps the list for a number field in the same spot (✕ swaps back), instead of opening a second row.
+
+### Fixed
+- The Buddy button shows on the band again. The Windows app doesn't list `/buddy` to mods, so the button no longer waits for it.
+
 ## 0.11.0
 
 ### Added

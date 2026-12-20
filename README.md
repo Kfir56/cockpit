@@ -96,7 +96,7 @@ In Mono a 70% value looks the same as 30% (no orange warning); the red at danger
 | Updates | Shows when a newer Claude Code or cockpit is out. Red means Claude Code is too old for the band. |
 | Model | The model and thinking level this session uses. Click it to switch. A switch asked for while Claude is working lands when the turn ends, and the chip follows. |
 | Modes | Modes that plugins add (like caveman). Green with a filled dot is on, plain with an empty dot is off. Click one to switch it. |
-| Buddy | Opens your Claude Code buddy, the small pet beside the message box. Shows only where `/buddy` is available (Pro, Max or Ultra). |
+| Buddy | Opens your Claude Code buddy, the small pet beside the message box. Needs a Pro, Max or Ultra plan. |
 | Time | How long this session has been open. |
 | Counts | Prompts sent, tools Claude ran and files it touched in this session. |
 | Streak | How many days in a row you have used Claude. |

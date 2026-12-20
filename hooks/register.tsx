@@ -502,7 +502,6 @@ async function refreshEnv($: EngineInterface) {
       .map(c => ({ name: c.name, description: c.description, plugin: c.plugin }))
       .sort((a, b) => a.name.localeCompare(b.name)),
     commands: commands.length,
-    hasBuddy: commands.some(c => c.name === 'buddy'),
     mode: modeNow,
   }))
   // A hidden "bypass permissions on" comes back once the mode has changed.
@@ -1361,38 +1360,39 @@ export const register: Register = on => {
         ...(values.includes(value) ? [] : [{ value: String(value), label: `${fmt(value)} (custom)` }]),
         { value: 'custom', label: 'Custom…' },
       ]
-      return (
-        <Box key={`set-${key}-box`} flexDirection="column" gap="xs">
-          <Select
-            key={`set-${key}`}
-            label={label}
+      const close = () => void update($, settingsOpen, xs => xs.filter(x => x !== customId))
+      // Custom swaps the list for a number field in the same row; ✕ swaps back.
+      return isCustomOpen ? (
+        <Box key={`set-${key}-box`} flexDirection="row" alignItems="center" gap="sm">
+          <Input
+            key={`set-${key}-custom`}
+            label={`${label} (${range.min} to ${range.max})`}
             value={String(value)}
-            options={options}
-            onSelect={v => {
-              if (v === 'custom') return void update($, settingsOpen, xs => (xs.includes(customId) ? xs : [...xs, customId]))
-              void update($, settingsOpen, xs => xs.filter(x => x !== customId))
-              void savePrefs($, withPatch(p, apply(Number(v))))
+            submitLabel="Set"
+            onSubmit={v => {
+              const n = Math.round(Number(String(v).replace(/[%$]|min/g, '').trim()))
+              if (!Number.isFinite(n) || n < range.min || n > range.max) {
+                $.ui.toast(`Type a number from ${range.min} to ${range.max}.`, { place: 'bar', key: 'usage-custom' })
+                return
+              }
+              close()
+              void savePrefs($, withPatch(p, apply(n)))
+              $.ui.toast(`${label}: ${fmt(n)}`, { place: 'bar', key: 'usage-custom' })
             }}
           />
-          {isCustomOpen ? (
-            <Input
-              key={`set-${key}-custom`}
-              label={`${label}: your own number (${range.min} to ${range.max})`}
-              value={String(value)}
-              submitLabel="Set"
-              onSubmit={v => {
-                const n = Math.round(Number(String(v).replace(/[%$]|min/g, '').trim()))
-                if (!Number.isFinite(n) || n < range.min || n > range.max) {
-                  $.ui.toast(`Type a number from ${range.min} to ${range.max}.`, { place: 'bar', key: 'usage-custom' })
-                  return
-                }
-                void update($, settingsOpen, xs => xs.filter(x => x !== customId))
-                void savePrefs($, withPatch(p, apply(n)))
-                $.ui.toast(`${label}: ${fmt(n)}`, { place: 'bar', key: 'usage-custom' })
-              }}
-            />
-          ) : null}
+          <Button key={`set-${key}-cancel`} plain dimColor label="✕" onPress={close} />
         </Box>
+      ) : (
+        <Select
+          key={`set-${key}`}
+          label={label}
+          value={String(value)}
+          options={options}
+          onSelect={v => {
+            if (v === 'custom') return void update($, settingsOpen, xs => (xs.includes(customId) ? xs : [...xs, customId]))
+            void savePrefs($, withPatch(p, apply(Number(v))))
+          }}
+        />
       )
     }
     const note = (key: string, text: string) => <Text key={key} size="caption" dimColor>{text}</Text>
@@ -1722,12 +1722,15 @@ export const register: Register = on => {
       const label = eff ? `${mdl} · ${eff}` : mdl
       add(2, 5, label, <Button key="model" plain label={label} onPress={() => void update($, picker, v => !v)} />, 'model')
     }
-    const envNow = await read($, env)
-    if (shows('buddy') && envNow?.hasBuddy) {
+    if (shows('buddy')) {
       // Opens Claude Code's own buddy picker; if the command can't run from here, it is typed into the prompt instead.
+      // The desktop and web apps open their buddy picker from /buddy typed in the message box;
+      // the terminal runs the command (it needs fullscreen, and says so if it is off).
       const openBuddy = async () => {
+        if (!isTerminal) return void (await $.prompt.fill({ text: '/buddy' }))
         try {
-          await $.command.run({ command: 'buddy' })
+          const r = await $.command.run({ command: 'buddy' })
+          if (r.text) $.ui.toast(r.text.split('\n')[0]!, { place: 'bar', key: 'usage-buddy' })
         } catch {
           await $.prompt.fill({ text: '/buddy' })
         }
