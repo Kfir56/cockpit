@@ -9,6 +9,9 @@ All notable changes to cockpit. Format follows [Keep a Changelog](https://keepac
 - Clearer themes: Default is now called Claude, Calm is now Ocean (blue), and there is a new Grape (purple). Your saved theme carries over.
 - In Settings, each theme name is drawn in its own colour.
 
+### Fixed
+- Nothing waits for the next reply any more. After cockpit reloads (an update, a saved file), the band reads the session the moment it draws, instead of staying blank or stale until Claude answers. Every 30 seconds it also picks up a /model or /effort you typed, a commit made elsewhere, and modes another plugin switched. The model is re-read before each answer, and the Context meter drops right after Compact.
+
 ## 0.12.0
 
 ### Changed

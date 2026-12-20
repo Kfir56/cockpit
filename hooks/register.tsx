@@ -578,6 +578,14 @@ async function refillLimits($: EngineInterface) {
   if (u.rateLimits.length) await remember($, toUsage(u, prev?.startedAt ?? u.startedAt))
 }
 
+/** Compacts, then reads the context fill again so the meter drops right away. */
+async function compactNow($: EngineInterface) {
+  await $.session.compact()
+  const u = await $.session.usage().catch(() => undefined)
+  const prev = await read($, usage)
+  if (u) await remember($, toUsage(u, prev?.startedAt ?? u.startedAt))
+}
+
 /** Reads the session's model again: /model, the picker or another client can change it at any time. */
 async function refreshModel($: EngineInterface) {
   const id = await $.session.model().catch(() => undefined)
@@ -908,9 +916,16 @@ function suggestAfterPause($: EngineInterface, text: string) {
 export const register: Register = on => {
   let tick: Timer | undefined
   let fast: Timer | undefined
+  // Whether this load of the module has read the session yet. A reload (saving a file, a git pull)
+  // brings no session.start, so the first band draw boots instead of waiting for the next reply.
+  let isBooted = false
 
-  on('session.start', async ($, e, next) => {
-    const r = await next(e)
+  /**
+   * Everything the band needs, read fresh: usage and limits, prefs, model and effort, git, modes,
+   * skills and connectors, updates. Also starts the 30-second tick.
+   */
+  async function boot($: EngineInterface) {
+    isBooted = true
     $.ui.status(undefined)
     const u = await $.session.usage()
     await remember($, toUsage(u, u.startedAt))
@@ -950,6 +965,7 @@ export const register: Register = on => {
       await update($, now, () => t)
       await checkBreak($, t)
       await refillLimits($).catch(() => undefined)
+      await Promise.allSettled([refreshModel($), refreshEffort($), refreshGit($), refreshModes($)])
       if (t - lastCheck >= CHECK_EVERY_MS) void checkUpdates($).catch(() => undefined)
       if (new Date(t).getSeconds() < 30) await bank($) // about once a minute
     })
@@ -957,6 +973,11 @@ export const register: Register = on => {
     await Promise.allSettled([refreshGit($), refreshModes($), refreshEnv($), bank($), checkUpdates($)])
     await refreshAutoSkills($).catch(() => undefined)
     await refreshEffort($).catch(() => undefined)
+  }
+
+  on('session.start', async ($, e, next) => {
+    const r = await next(e)
+    await boot($)
     return r
   })
 
@@ -1000,6 +1021,7 @@ export const register: Register = on => {
     const sent = (e as unknown as { text?: unknown }).text
     if (typeof sent === 'string' && sent.trim()) await update($, promptLog, xs => [...xs, sent.trim()].slice(-40))
     await update($, stats, s => ({ ...s, turns: s.turns + 1 }))
+    await refreshModel($).catch(() => undefined)
     await update($, activity, a =>
       !a || t - a.last > IDLE_GAP_MIN * 60000 ? { since: t, last: t, isBreakShown: false } : { ...a, last: t },
     )
@@ -1036,7 +1058,7 @@ export const register: Register = on => {
         refreshGit($),
         refreshModes($),
         refreshEnv($),
-        $.session.model().then(id => update($, model, () => modelName(id))),
+        refreshModel($),
         refreshEffort($),
       ])
     }
@@ -1594,6 +1616,7 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    if (!isBooted) void boot($).catch(() => undefined)
     const u = await read($, usage)
     const pr = await getPrefs($)
     if (u === null || !u.context || !u.limits || e.props.hasSurvey || pr.isHidden) return next(e)
@@ -1662,7 +1685,7 @@ export const register: Register = on => {
     const short = (full: string) => (pr.compact || isNarrow ? (SHORT[full] ?? full) : full)
     if (shows('context')) add(0, 0, `${short('Context')} ▬▬▬▬▬ 100%`, meter('ctx', short('Context'), u.context.percent), 'ctx')
     if (shows('context') && ctxPct != null && ctxPct >= 80) {
-      add(0, 1, 'Compact', <Button key="compact" plain label="Compact" onPress={() => void $.session.compact()} />, 'compact')
+      add(0, 1, 'Compact', <Button key="compact" plain label="Compact" onPress={() => void compactNow($)} />, 'compact')
     }
     if (shows('limits') && !u.limits.length) {
       // No reading yet (before Claude's first reply), or an API key with no subscription limits.

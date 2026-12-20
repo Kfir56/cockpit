@@ -1079,7 +1079,7 @@ test('a reload without a new session keeps saved settings when a pin is saved', 
   expect(saved.pinned).toContain('frontend-design')
 })
 
-test('the default theme draws exactly the colours 0.8.0 drew', async ($, on) => {
+test('the default theme draws green, orange and red values', async ($, on) => {
   stubEngine(on, { latest: { claude: '2.1.360' } })
   on('prompt.submit', (_, e) => ({ text: e.text }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
@@ -1094,7 +1094,7 @@ test('the default theme draws exactly the colours 0.8.0 drew', async ($, on) => 
     for (const surface of ['desktop', 'terminal'] as const) {
       const track = surface === 'terminal' ? 'userMessageBackground' : 'promptBorder'
       const ui = await $.ui.mount({ ...BAND, surface })
-      expect((await ui.find({ type: 'Text', text: '30%' }))?.props.color).toBe(undefined)
+      expect((await ui.find({ type: 'Text', text: '30%' }))?.props.color).toBe('success')
       expect((await ui.find({ type: 'Text', text: '70%' }))?.props.color).toBe('warning')
       expect((await ui.find({ type: 'Text', text: '90%' }))?.props.color).toBe('error')
       const fills = (await ui.findAll({ type: 'Box' })).map(b => b.props?.backgroundColor).filter(Boolean)
@@ -1245,5 +1245,15 @@ test('a theme colours Settings, the details card and the model chip, not just th
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect((await ui.find({ type: 'Text', text: /^Opus 5\.5/ }))?.props.color).toBe(THEMES.grape.accent)
   expect((await ui.find({ type: 'Text', text: '31%' }))?.props.color).toBe(THEMES.grape.good)
+  await ui.unmount()
+})
+
+test('after a reload with no session start, the band reads the session itself', async ($, on) => {
+  stubEngine(on)
+  let ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.unmount()
+  await new Promise(r => setTimeout(r, 50))
+  ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: '5h' }))?.text).toBe('5h')
   await ui.unmount()
 })
