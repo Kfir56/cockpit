@@ -147,6 +147,6 @@ export function normalizePrefs(raw: unknown, d: Prefs = DEFAULT_PREFS): Prefs {
     rows: r.rows === 1 ? 1 : 2,
     modelHint: bool(r.modelHint, d.modelHint),
     preset: r.preset === 'minimal' || r.preset === 'balanced' || r.preset === 'everything' ? r.preset : 'custom',
-    theme: r.theme === 'calm' || r.theme === 'mono' || r.theme === 'contrast' ? r.theme : 'default',
+    theme: r.theme === 'calm' || r.theme === 'grape' || r.theme === 'mono' || r.theme === 'contrast' ? r.theme : 'default',
   }
 }

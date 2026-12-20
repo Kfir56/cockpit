@@ -1012,7 +1012,7 @@ test('a hidden bypass warning comes back when the mode changes and returns withi
 
 test('every theme keeps red for danger', async () => {
   for (const t of THEME_NAMES) for (const s of ['desktop', 'terminal']) expect(color(t, 'bad', s)).toBe('error')
-  expect(THEME_NAMES).toEqual(['default', 'calm', 'mono', 'contrast'])
+  expect(THEME_NAMES).toEqual(['default', 'calm', 'grape', 'mono', 'contrast'])
   // Named keys only, no hex.
   for (const t of THEME_NAMES) for (const v of Object.values(THEMES[t])) expect(v === undefined || /^[A-Za-z]+$/.test(v)).toBe(true)
 })
@@ -1037,15 +1037,15 @@ test('picking a theme in Settings saves it', async ($, on) => {
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   let p = await pane($, 'usage-settings')
   await p.press({ key: 'grp-look' })
-  expect((await p.find({ type: 'Button', key: 'theme-calm' }))?.props.label).toBe('○ Calm')
-  expect((await p.find({ type: 'Button', key: 'theme-default' }))?.props.label).toBe('● Default')
+  expect((await p.find({ type: 'Button', key: 'theme-calm' }))?.props.label).toBe('○ Ocean')
+  expect((await p.find({ type: 'Button', key: 'theme-default' }))?.props.label).toBe('● Claude')
   await p.press({ key: 'theme-calm' })
   expect(sets.at(-1)?.theme).toBe('calm')
   await p.unmount()
   p = await pane($, 'usage-settings')
-  expect((await p.find({ type: 'Button', key: 'theme-calm' }))?.props.label).toBe('● Calm')
+  expect((await p.find({ type: 'Button', key: 'theme-calm' }))?.props.label).toBe('● Ocean')
   // the folded Look header names the theme, so it can be found without unfolding
-  expect(await p.find({ type: 'Text', text: 'theme: Calm, two rows, full labels' })).not.toBe(undefined)
+  expect(await p.find({ type: 'Text', text: 'theme: Ocean, two rows, full labels' })).not.toBe(undefined)
   // preview strip: three meters in the chosen theme
   expect((await p.find({ type: 'Text', text: '30%' }))?.text).toBe('30%')
   expect((await p.find({ type: 'Text', text: '70%' }))?.props.color).toBe(THEMES.calm.warn)
@@ -1058,7 +1058,7 @@ test('presets and a bad stored theme never change the theme', async ($, on) => {
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const p = await pane($, 'usage-settings')
   await p.press({ key: 'grp-look' })
-  expect((await p.find({ type: 'Button', key: 'theme-default' }))?.props.label).toBe('● Default')
+  expect((await p.find({ type: 'Button', key: 'theme-default' }))?.props.label).toBe('● Claude')
   expect(applyPreset({ ...DEFAULT_PREFS, theme: 'mono' }, 'everything').theme).toBe('mono')
   expect(V060_DEFAULTS.theme).toBe('default')
   expect(DEFAULT_PREFS.theme).toBe('default')

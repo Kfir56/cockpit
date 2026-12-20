@@ -1099,6 +1099,7 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'Pane', requestId: SKILLS_PANE }, async ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e)
+    const skTh = (await getPrefs($)).theme
     const ev = await read($, env)
     const usedNames = (await read($, skillsUsed)).map(x => x.split(':').pop() ?? x)
     if (!ev) return <Text dimColor>Loading skills…</Text>
@@ -1132,13 +1133,13 @@ export const register: Register = on => {
         <Text size="caption" dimColor>Click a skill to put it in your prompt. Pin one to have Claude load it in every session.</Text>
         {usedNames.length ? (
           <Box key="g-used" flexDirection="column" gap="xs">
-            <Text weight="semibold">Used this session</Text>
+            <Text weight="semibold" color={color(skTh, 'accent', e.surface)}>Used this session</Text>
             {ev.skills.filter(sk => usedNames.includes(sk.name)).map(sk => row(sk, 'used-'))}
           </Box>
         ) : null}
         {[...groups].sort((a, b) => a[0].localeCompare(b[0])).map(([g, list]) => (
           <Box key={`g-${g}`} flexDirection="column" gap="xs">
-            <Text weight="semibold">{`${g} · ${list.length}`}</Text>
+            <Text weight="semibold" color={color(skTh, 'accent', e.surface)}>{`${g} · ${list.length}`}</Text>
             {list.map(sk => row(sk))}
           </Box>
         ))}
@@ -1157,7 +1158,7 @@ export const register: Register = on => {
     const th = (await getPrefs($)).theme
     const head = (title: string) => (
       <Box key={`rh-${title}`} paddingTop="sm">
-        <Text weight="semibold">{title}</Text>
+        <Text weight="semibold" color={color(th, 'accent', e.surface)}>{title}</Text>
       </Box>
     )
     const short = (x: string) => (x.length > 90 ? `${x.slice(0, 87)}…` : x).replace(/\s+/g, ' ')
@@ -1325,6 +1326,7 @@ export const register: Register = on => {
     const ev = await read($, env)
     const auto = await read($, autoSkills)
     const openGroups = await read($, settingsOpen)
+    const sTint = (r: Role) => color(p.theme, r, e.surface)
     const armed = await read($, resetArmed)
     const query = (await read($, pinQuery)).trim().toLowerCase()
     const { Input } = $.ui.resolve(e)
@@ -1335,7 +1337,7 @@ export const register: Register = on => {
     // On is green with a filled dot; off is plain and dim with an empty dot.
     const pill = (key: string, label: string, isOn: boolean, flip: () => void) => (
       <Button key={`set-${key}`} plain label={`${isOn ? '●' : '○'} ${label}`} onPress={flip}>
-        <Text size="caption" color={isOn ? 'success' : undefined} dimColor={!isOn}>{`${isOn ? '●' : '○'} ${label}`}</Text>
+        <Text size="caption" weight={isOn ? 'medium' : 'regular'} color={isOn ? sTint('good') : undefined} dimColor={!isOn}>{`${isOn ? '●' : '○'} ${label}`}</Text>
       </Button>
     )
     const pills = (key: string, nodes: RenderChildren[]) => (
@@ -1402,12 +1404,9 @@ export const register: Register = on => {
       return (
         <Box key={`g-${id}`} flexDirection="column" gap="xs" paddingTop="sm">
           <Box key={`gh-${id}`} flexDirection="row" alignItems="center" gap="sm">
-            <Button
-              key={`grp-${id}`}
-              plain
-              label={`${isOpenGroup ? '▾' : '▸'} ${title}`}
-              onPress={() => void update($, settingsOpen, xs => flipIn(xs, id))}
-            />
+            <Button key={`grp-${id}`} plain label={`${isOpenGroup ? '▾' : '▸'} ${title}`} onPress={() => void update($, settingsOpen, xs => flipIn(xs, id))}>
+              <Text weight="semibold" color={sTint('accent')}>{`${isOpenGroup ? '▾' : '▸'} ${title}`}</Text>
+            </Button>
             <Text size="caption" dimColor>{summary}</Text>
           </Box>
           {isOpenGroup ? (
@@ -1446,7 +1445,7 @@ export const register: Register = on => {
 
         <Box key="chips" flexDirection="column" gap="xs" paddingTop="sm">
           <Box key="chips-head" flexDirection="row" alignItems="center" gap="sm">
-            <Text weight="semibold">On the band</Text>
+            <Text weight="semibold" color={sTint('accent')}>On the band</Text>
             <Text size="caption" dimColor>{`${onBand} of ${CHIP_ORDER.length} on`}</Text>
           </Box>
           {pills('chip-pills', CHIP_ORDER.map(c => pill(`chip-${c}`, CHIP_SHORT[c], !p.off.includes(c), set({ off: flipIn(p.off, c) as Prefs['off'] }))))}
@@ -1508,21 +1507,25 @@ export const register: Register = on => {
               <Button
                 key={`theme-${n}`}
                 plain
-                dimColor={p.theme !== n}
                 label={`${p.theme === n ? '●' : '○'} ${THEME_LABELS[n]}`}
                 onPress={() => void savePrefs($, withPatch(p, { theme: n }))}
-              />
+              >
+                {/* Each name is drawn in its own theme's title colour, so the row is a set of swatches. */}
+                <Text size="caption" weight={p.theme === n ? 'semibold' : 'regular'} color={color(n, 'accent', e.surface)}>
+                  {`${p.theme === n ? '●' : '○'} ${THEME_LABELS[n]}`}
+                </Text>
+              </Button>
             ))}
           </Box>,
           <Box key="theme-preview" flexDirection="row" columnGap="md" alignItems="center">
             {[30, 70, 90].map(v => (
               <Box key={`pv-${v}`} flexDirection="row" gap="xs" alignItems="center">
                 {themedBar(Box, p.theme, e.surface, v)}
-                <Text size="caption" weight={isBold(p.theme) ? 'bold' : 'medium'} tabular color={v < 60 ? undefined : color(p.theme, roleFor(v), e.surface)}>{`${v}%`}</Text>
+                <Text size="caption" weight={isBold(p.theme) ? 'bold' : 'medium'} tabular color={color(p.theme, roleFor(v), e.surface)}>{`${v}%`}</Text>
               </Box>
             ))}
           </Box>,
-          note('theme-help', 'Red always means danger. Mono has no green or orange, only danger is red; line counts keep their diff colours; Contrast is bold; Calm is quieter.'),
+          note('theme-help', 'A theme colours the whole mod: the band, the details card, Settings and the other panes. Claude is green and orange with Claude orange titles; Ocean is blue; Grape is purple; Mono has no colour but red; Contrast is Claude in bold. Red always means danger.'),
         ])}
 
         {group('card', 'Details card', `${CARD_SECTIONS.length - p.cardOff.length} of ${CARD_SECTIONS.length} sections`, [
@@ -1623,7 +1626,7 @@ export const register: Register = on => {
         <Box key={key} flexDirection="row" gap="xs" alignItems="center" flexShrink={0}>
           <Text size="caption" dimColor>{label}</Text>
           {pct == null || !showBar ? null : bar(pct)}
-          <Text size="caption" weight={strong} tabular color={pct == null || pct < 60 ? undefined : hue(roleFor(pct))}>
+          <Text size="caption" weight={strong} tabular color={pct == null ? undefined : hue(roleFor(pct))}>
             {pct == null ? '–' : `${pct}%`}
           </Text>
           {extra ? <Text size="caption" color={hue('warn')} tabular>{extra}</Text> : null}
@@ -1722,7 +1725,15 @@ export const register: Register = on => {
     if (shows('model') && mdl) {
       const eff = await read($, effortNow)
       const label = eff ? `${mdl} · ${eff}` : mdl
-      add(2, 3, label, <Button key="model" plain label={label} onPress={() => void update($, picker, v => !v)} />, 'model')
+      add(
+        2,
+        3,
+        label,
+        <Button key="model" plain label={label} onPress={() => void update($, picker, v => !v)}>
+          <Text size="caption" weight={strong} color={hue('accent')}>{label}</Text>
+        </Button>,
+        'model',
+      )
     }
     if (shows('modes')) {
       for (const m of md.filter(x => !pr.hiddenModes.includes(x.name))) {
@@ -1999,7 +2010,7 @@ export const register: Register = on => {
     const has = (c: CardSection) => !pr.cardOff.includes(c)
     const head = (key: string, text: string) => (
       <Box key={key} paddingTop="xs">
-        <Text size="caption" weight="semibold" dimColor>{text}</Text>
+        <Text size="caption" weight="semibold" color={hue('accent')}>{text}</Text>
       </Box>
     )
     const group = (key: string, text: string, rows: RenderChildren[]) => {

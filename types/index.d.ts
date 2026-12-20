@@ -68,8 +68,8 @@ export type Prefs = {
   modelHint: boolean
   /** The preset the chips and typing helpers match; 'custom' once changed by hand. */
   preset: 'minimal' | 'balanced' | 'everything' | 'custom'
-  /** Colour theme for the band; red always means danger. */
-  theme: 'default' | 'calm' | 'mono' | 'contrast'
+  /** Colour theme for the whole mod (band, details card, Settings, panes); red always means danger. */
+  theme: 'default' | 'calm' | 'grape' | 'mono' | 'contrast'
 }
 
 export type ModelPick = { model: 'haiku' | 'sonnet' | 'opus'; effort: 'low' | 'medium' | 'high' | 'xhigh'; why: string }
