@@ -96,6 +96,7 @@ In Mono a 70% value looks the same as 30% (no orange warning); the red at danger
 | Updates | Shows when a newer Claude Code or cockpit is out. Red means Claude Code is too old for the band. |
 | Model | The model and thinking level this session uses. Click it to switch. A switch asked for while Claude is working lands when the turn ends, and the chip follows. |
 | Modes | Modes that plugins add (like caveman). Green with a filled dot is on, plain with an empty dot is off. Click one to switch it. |
+| Buddy | Opens your Claude Code buddy, the small pet beside the message box. Shows only where `/buddy` is available (Pro, Max or Ultra). |
 | Time | How long this session has been open. |
 | Counts | Prompts sent, tools Claude ran and files it touched in this session. |
 | Streak | How many days in a row you have used Claude. |
@@ -108,13 +109,15 @@ On the band, room-left chips (Context, limits, cache) sit on the left, then safe
 
 At the top: the Show the band switch, the preset row, and **On the band**, every chip in one place with the ones people check most first (Context, Limits, Model, Risk, Changes…). "What each chip shows" folds open a sentence for each. Below that, folded groups for the finer settings, most used first:
 
-- **Alerts and budget**: popups at any percent you type (1 to 100), and a daily budget.
+- **Alerts and budget**: popups at a percent you pick, and a daily budget.
 - **Risk warnings**: which risky actions to watch.
 - **While you type**: suggestions, vague-prompt tips, model and thinking suggestions, and how many to show.
 - **Look**: which modes to show, a second row or `+N more`, short labels, meter bars, and the colour theme.
 - **Details card**: which sections to show.
 - **Skills in every session**: the skills your CLAUDE.md or a plugin hook already loads, plus skills you pin. Type to find a skill and pin it; Claude loads pinned skills at the start of each new session.
 - **Fun**: a break reminder and record popups.
+
+Every number (alert percents, budget, Remind after, how many skills and connectors) offers ready values plus **Custom…**, which opens a field for your own number.
 
 Back to defaults and `/band reset` return to Balanced and reset the theme to Default too. Pinned skills and hidden modes stay.
 

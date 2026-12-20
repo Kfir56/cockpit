@@ -502,6 +502,7 @@ async function refreshEnv($: EngineInterface) {
       .map(c => ({ name: c.name, description: c.description, plugin: c.plugin }))
       .sort((a, b) => a.name.localeCompare(b.name)),
     commands: commands.length,
+    hasBuddy: commands.some(c => c.name === 'buddy'),
     mode: modeNow,
   }))
   // A hidden "bypass permissions on" comes back once the mode has changed.
@@ -1343,6 +1344,7 @@ export const register: Register = on => {
         {nodes}
       </Box>
     )
+    // A list of ready numbers plus "Custom…", which opens a field for any number from min to max.
     const choose = (
       key: string,
       label: string,
@@ -1350,35 +1352,50 @@ export const register: Register = on => {
       values: number[],
       fmt: (v: number) => string,
       apply: (v: number) => Partial<Prefs>,
-    ) => (
-      <Select
-        key={`set-${key}`}
-        label={label}
-        value={String(value)}
-        options={values.map(v => ({ value: String(v), label: fmt(v) }))}
-        onSelect={v => void savePrefs($, withPatch(p, apply(Number(v))))}
-      />
-    )
+      range: { min: number; max: number },
+    ) => {
+      const customId = `custom-${key}`
+      const isCustomOpen = openGroups.includes(customId)
+      const options = [
+        ...values.map(v => ({ value: String(v), label: fmt(v) })),
+        ...(values.includes(value) ? [] : [{ value: String(value), label: `${fmt(value)} (custom)` }]),
+        { value: 'custom', label: 'Custom…' },
+      ]
+      return (
+        <Box key={`set-${key}-box`} flexDirection="column" gap="xs">
+          <Select
+            key={`set-${key}`}
+            label={label}
+            value={String(value)}
+            options={options}
+            onSelect={v => {
+              if (v === 'custom') return void update($, settingsOpen, xs => (xs.includes(customId) ? xs : [...xs, customId]))
+              void update($, settingsOpen, xs => xs.filter(x => x !== customId))
+              void savePrefs($, withPatch(p, apply(Number(v))))
+            }}
+          />
+          {isCustomOpen ? (
+            <Input
+              key={`set-${key}-custom`}
+              label={`${label}: your own number (${range.min} to ${range.max})`}
+              value={String(value)}
+              submitLabel="Set"
+              onSubmit={v => {
+                const n = Math.round(Number(String(v).replace(/[%$]|min/g, '').trim()))
+                if (!Number.isFinite(n) || n < range.min || n > range.max) {
+                  $.ui.toast(`Type a number from ${range.min} to ${range.max}.`, { place: 'bar', key: 'usage-custom' })
+                  return
+                }
+                void update($, settingsOpen, xs => xs.filter(x => x !== customId))
+                void savePrefs($, withPatch(p, apply(n)))
+                $.ui.toast(`${label}: ${fmt(n)}`, { place: 'bar', key: 'usage-custom' })
+              }}
+            />
+          ) : null}
+        </Box>
+      )
+    }
     const note = (key: string, text: string) => <Text key={key} size="caption" dimColor>{text}</Text>
-    // A percent the person types, 1 to 100.
-    const percent = (key: string, label: string, value: number, apply: (v: number) => Partial<Prefs>) => (
-      <Input
-        key={`set-${key}`}
-        label={label}
-        value={String(value)}
-        submitLabel="Set"
-        onSubmit={v => {
-          const n = Math.round(Number(String(v).replace('%', '').trim()))
-          if (!Number.isFinite(n) || n < 1 || n > 100) {
-            $.ui.toast('Type a number from 1 to 100.', { place: 'bar', key: 'usage-pct' })
-            return
-          }
-          void savePrefs($, withPatch(p, apply(n)))
-          $.ui.toast(`${label}: ${n}%`, { place: 'bar', key: 'usage-pct' })
-        }}
-      />
-    )
-
     // A group folds open and shut; its header says what is inside at a glance.
     const group = (id: string, title: string, summary: string, body: RenderChildren[]) => {
       const isOpenGroup = openGroups.includes(id)
@@ -1449,9 +1466,9 @@ export const register: Register = on => {
 
         {group('room', 'Alerts and budget', [p.alerts ? `popups at ${p.ctxAlert}% context, ${p.limitAlert}% limits` : 'popups off', p.budget ? `$${p.budget} a day` : ''].filter(Boolean).join(' · '), [
           pills('alert-pills', [pill('alerts', 'Context and limits popups', p.alerts, set({ alerts: !p.alerts }))]),
-          p.alerts ? percent('ctx', 'Context alert at (%)', p.ctxAlert, v => ({ ctxAlert: v })) : null,
-          p.alerts ? percent('limit', '5h and weekly alert at (%)', p.limitAlert, v => ({ limitAlert: v })) : null,
-          choose('budget', 'Daily budget', p.budget, [0, 5, 10, 20, 50, 100], v => (v ? `$${v}` : 'Off'), v => ({ budget: v })),
+          p.alerts ? choose('ctx', 'Context alert at', p.ctxAlert, [50, 60, 70, 80, 85, 90, 95], v => `${v}%`, v => ({ ctxAlert: v }), { min: 1, max: 100 }) : null,
+          p.alerts ? choose('limit', '5h and weekly alert at', p.limitAlert, [50, 60, 70, 80, 85, 90, 95], v => `${v}%`, v => ({ limitAlert: v }), { min: 1, max: 100 }) : null,
+          choose('budget', 'Daily budget', p.budget, [0, 5, 10, 20, 50, 100], v => (v ? `$${v}` : 'Off'), v => ({ budget: v }), { min: 0, max: 10000 }),
         ])}
 
         {group('safety', 'Risk warnings', p.off.includes('risk') ? 'Risk chip off' : `${RISK_LABELS.filter(r => !p.riskOff.includes(r)).length} of ${RISK_LABELS.length} on`, [
@@ -1465,8 +1482,8 @@ export const register: Register = on => {
             pill('hints', 'Vague-prompt tips', p.promptHints, set({ promptHints: !p.promptHints })),
             pill('modelhint', 'Model and thinking', p.modelHint, set({ modelHint: !p.modelHint })),
           ]),
-          p.suggest ? choose('maxskills', 'Skills shown', p.maxSkills, [1, 2, 3, 4, 5], v => String(v), v => ({ maxSkills: v })) : null,
-          p.suggest ? choose('maxconn', 'Connectors shown', p.maxConnectors, [0, 1, 2, 3], v => String(v), v => ({ maxConnectors: v })) : null,
+          p.suggest ? choose('maxskills', 'Skills shown', p.maxSkills, [1, 2, 3, 4, 5], v => String(v), v => ({ maxSkills: v }), { min: 1, max: 10 }) : null,
+          p.suggest ? choose('maxconn', 'Connectors shown', p.maxConnectors, [0, 1, 2, 3], v => String(v), v => ({ maxConnectors: v }), { min: 0, max: 10 }) : null,
         ])}
 
         {group('look', 'Look', `theme: ${THEME_LABELS[p.theme]}, ${p.rows >= 2 ? 'two rows' : 'one row'}, ${p.compact ? 'short' : 'full'} labels`, [
@@ -1551,7 +1568,7 @@ export const register: Register = on => {
             pill('break', 'Break reminder', p.breakReminder, set({ breakReminder: !p.breakReminder })),
             pill('celebrate', 'Records and badges', p.celebrate, set({ celebrate: !p.celebrate })),
           ]),
-          p.breakReminder ? choose('breakmin', 'Remind after', p.breakMinutes, [45, 60, 90, 120], v => `${v} min`, v => ({ breakMinutes: v })) : null,
+          p.breakReminder ? choose('breakmin', 'Remind after', p.breakMinutes, [45, 60, 90, 120], v => `${v} min`, v => ({ breakMinutes: v }), { min: 5, max: 600 }) : null,
         ])}
 
         <Box key="defaults" paddingTop="sm" flexDirection="row" gap="sm" alignItems="center">
@@ -1704,6 +1721,18 @@ export const register: Register = on => {
       const eff = await read($, effortNow)
       const label = eff ? `${mdl} · ${eff}` : mdl
       add(2, 5, label, <Button key="model" plain label={label} onPress={() => void update($, picker, v => !v)} />, 'model')
+    }
+    const envNow = await read($, env)
+    if (shows('buddy') && envNow?.hasBuddy) {
+      // Opens Claude Code's own buddy picker; if the command can't run from here, it is typed into the prompt instead.
+      const openBuddy = async () => {
+        try {
+          await $.command.run({ command: 'buddy' })
+        } catch {
+          await $.prompt.fill({ text: '/buddy' })
+        }
+      }
+      add(2, 5, '🐾 Buddy', <Button key="buddy" plain label="🐾 Buddy" onPress={() => void openBuddy()} />, 'buddy')
     }
     if (shows('modes')) {
       for (const m of md.filter(x => !pr.hiddenModes.includes(x.name))) {

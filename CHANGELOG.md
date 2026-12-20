@@ -2,6 +2,12 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.11.0
+
+### Added
+- Buddy button on the band (🐾 Buddy): opens your Claude Code buddy. It shows only where `/buddy` is available, and can be turned off like any chip.
+- Every number in Settings (alert percents, daily budget, Remind after, skills and connectors shown) offers ready values plus Custom…, which opens a field for your own number.
+
 ## 0.10.3
 
 ### Fixed

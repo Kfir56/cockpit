@@ -455,10 +455,16 @@ test('alert percents take any number from 1 to 100, and skills are pinned by sea
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const p = await pane($, 'usage-settings')
   await p.press({ key: 'grp-room' })
-  await p.input({ key: 'set-ctx', text: '73' })
-  expect((await p.find({ type: 'Input', key: 'set-ctx' }))?.props.value).toBe('73')
-  await p.input({ key: 'set-ctx', text: '150' })
-  expect((await p.find({ type: 'Input', key: 'set-ctx' }))?.props.value).toBe('73')
+  await p.select({ key: 'set-ctx', value: '70' })
+  expect((await p.find({ type: 'Select', key: 'set-ctx' }))?.props.value).toBe('70')
+  expect(await p.find({ type: 'Input', key: 'set-ctx-custom' })).toBe(undefined)
+  await p.select({ key: 'set-ctx', value: 'custom' })
+  await p.input({ key: 'set-ctx-custom', text: '73' })
+  expect((await p.find({ type: 'Select', key: 'set-ctx' }))?.props.value).toBe('73')
+  expect(await p.find({ type: 'Input', key: 'set-ctx-custom' })).toBe(undefined)
+  await p.select({ key: 'set-ctx', value: 'custom' })
+  await p.input({ key: 'set-ctx-custom', text: '150' })
+  expect((await p.find({ type: 'Select', key: 'set-ctx' }))?.props.value).toBe('73')
 
   await p.press({ key: 'grp-skills' })
   await p.input({ key: 'pin-find', text: 'front', kind: 'change' })
@@ -1184,4 +1190,39 @@ test('a band loaded mid-session picks up the limits after the next reply', async
   } finally {
     USAGE.rateLimits = saved
   }
+})
+
+test('Remind after takes a ready number or your own', async ($, on) => {
+  const sets: unknown[] = []
+  stubEngine(on, { store: { prefs: { breakReminder: true } }, sets })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const p = await pane($, 'usage-settings')
+  await p.press({ key: 'grp-fun' })
+  await p.select({ key: 'set-breakmin', value: '60' })
+  expect(sets.at(-1)?.breakMinutes).toBe(60)
+  await p.select({ key: 'set-breakmin', value: 'custom' })
+  await p.input({ key: 'set-breakmin-custom', text: '25' })
+  expect(sets.at(-1)?.breakMinutes).toBe(25)
+  const options = (await p.find({ type: 'Select', key: 'set-breakmin' }))?.props.options.map(o => o.label)
+  expect(options).toContain('25 min (custom)')
+  expect(options).toContain('Custom…')
+  await p.unmount()
+})
+
+test('the buddy button shows only where /buddy exists, and opens it', async ($, on) => {
+  const ran: string[] = []
+  stubEngine(on, { ran, commands: [{ name: 'buddy', description: '', source: 'builtin' }] })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'buddy' })
+  expect(ran.at(-1)).toMatch(/^\/buddy/)
+  await ui.unmount()
+})
+
+test('no buddy button without /buddy', async ($, on) => {
+  stubEngine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Button', key: 'buddy' })).toBe(undefined)
+  await ui.unmount()
 })
