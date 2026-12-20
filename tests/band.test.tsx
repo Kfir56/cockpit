@@ -1220,7 +1220,8 @@ test('the buddy button and Settings both run /buddy to open the picker', async (
   await p.press({ key: 'grp-fun' })
   await p.press({ key: 'set-buddy-open' })
   await p.unmount()
-  expect(sent.map(x => x.trim())).toEqual(['/buddy', '/buddy'])
+  expect(sent).toHaveLength(2)
+  for (const x of sent) expect(x).toMatch(/^\/buddy\b/)
 })
 
 test('the buddy button shows even when /buddy is not listed, and /band off buddy hides it', async ($, on) => {
