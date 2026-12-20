@@ -504,7 +504,7 @@ test('a skill your setup loads and you pinned shows once in Settings', async ($,
 test('this session and off reach Claude with the next message only', async ($, on) => {
   const seen: (readonly string[] | undefined)[] = []
   stubEngine(on, { commands: SETUP_SKILLS, run: setupRun })
-  on('prompt.submit', (_, e) => (seen.push(e.context), {}) as never)
+  on('prompt.submit', (_, e) => (seen.push(e.context), { text: e.text }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const p = await pane($, 'usage-settings')
   await p.press({ key: 'grp-skills' })
