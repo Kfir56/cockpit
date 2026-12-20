@@ -913,68 +913,76 @@ function suggestAfterPause($: EngineInterface, text: string) {
   typing = $.clock.after(400, () => void rehint($, text))
 }
 
-export const register: Register = on => {
-  let tick: Timer | undefined
-  let fast: Timer | undefined
-  // Whether this load of the module has read the session yet. A reload (saving a file, a git pull)
-  // brings no session.start, so the first band draw boots instead of waiting for the next reply.
-  let isBooted = false
+// A reload (saving a file, a git pull) brings no session.start and starts with empty state,
+// so a band draw with no usage yet boots instead of waiting for the next reply.
+let isBooting = false
+let tick: Timer | undefined
 
-  /**
-   * Everything the band needs, read fresh: usage and limits, prefs, model and effort, git, modes,
-   * skills and connectors, updates. Also starts the 30-second tick.
-   */
-  async function boot($: EngineInterface) {
-    isBooted = true
-    $.ui.status(undefined)
-    const u = await $.session.usage()
-    await remember($, toUsage(u, u.startedAt))
-    await update($, now, () => Date.now())
-    const storedPrefs = await $.store.get('prefs')
-    let hasHistory = false
-    for (const k of ['days', 'lifetime', 'records', 'saved', 'unlocked', 'updatesSeen', 'knownModes', 'picks']) {
-      if ((await $.store.get(k)) != null) hasHistory = true
-    }
-    if (storedPrefs != null) hasHistory = true
-    const start = startingPrefs(storedPrefs, hasHistory)
-    await update($, prefs, () => start.prefs)
-    await update($, prefsLoaded, () => true)
-    // Saved once, for new and existing users alike: the first session writes cockpit data, so a later start would otherwise
-    // read a new user as an existing one and hand them the 0.6.0 look.
-    if (start.isNew) await $.store.set('prefs', start.prefs)
-    const welcomed = Boolean(await $.store.get('welcomed'))
-    await update($, welcome, () => !welcomed)
-    await loadSaved($)
-    await update($, model, () => null)
-    try {
-      const id = await $.session.model()
-      await update($, model, () => modelName(id))
-    } catch {}
-    try {
-      await $.command.register({
-        name: 'band',
-        description: 'Band: show/hide, stats, or turn chips on and off',
-        argumentHint: '[settings | welcome | skills | prompts | recap | changes | updates | stats | chips | on <chip> | off <chip> | pin <skill> | unpin <skill> | hide | show | reset [all]]',
-      })
-    } catch {
-      // A refused name must not stop the band from starting.
-    }
-    tick?.cancel()
-    tick = $.clock.every(30_000, async () => {
-      const t = Date.now()
-      await update($, now, () => t)
-      await checkBreak($, t)
-      await refillLimits($).catch(() => undefined)
-      await Promise.allSettled([refreshModel($), refreshEffort($), refreshGit($), refreshModes($)])
-      if (t - lastCheck >= CHECK_EVERY_MS) void checkUpdates($).catch(() => undefined)
-      if (new Date(t).getSeconds() < 30) await bank($) // about once a minute
-    })
-    // Slow work last, each on its own: none of them can hold up or break the band.
-    await Promise.allSettled([refreshGit($), refreshModes($), refreshEnv($), bank($), checkUpdates($)])
-    await refreshAutoSkills($).catch(() => undefined)
-    await refreshEffort($).catch(() => undefined)
+/**
+ * Everything the band needs, read fresh: usage and limits, prefs, model and effort, git, modes,
+ * skills and connectors, updates. Also starts the 30-second tick.
+ */
+async function boot($: EngineInterface) {
+  isBooting = true
+  try {
+    await bootNow($)
+  } finally {
+    isBooting = false
   }
+}
 
+async function bootNow($: EngineInterface) {
+  $.ui.status(undefined)
+  const u = await $.session.usage()
+  await remember($, toUsage(u, u.startedAt))
+  await update($, now, () => Date.now())
+  const storedPrefs = await $.store.get('prefs')
+  let hasHistory = false
+  for (const k of ['days', 'lifetime', 'records', 'saved', 'unlocked', 'updatesSeen', 'knownModes', 'picks']) {
+    if ((await $.store.get(k)) != null) hasHistory = true
+  }
+  if (storedPrefs != null) hasHistory = true
+  const start = startingPrefs(storedPrefs, hasHistory)
+  await update($, prefs, () => start.prefs)
+  await update($, prefsLoaded, () => true)
+  // Saved once, for new and existing users alike: the first session writes cockpit data, so a later start would otherwise
+  // read a new user as an existing one and hand them the 0.6.0 look.
+  if (start.isNew) await $.store.set('prefs', start.prefs)
+  const welcomed = Boolean(await $.store.get('welcomed'))
+  await update($, welcome, () => !welcomed)
+  await loadSaved($)
+  await update($, model, () => null)
+  try {
+    const id = await $.session.model()
+    await update($, model, () => modelName(id))
+  } catch {}
+  try {
+    await $.command.register({
+      name: 'band',
+      description: 'Band: show/hide, stats, or turn chips on and off',
+      argumentHint: '[settings | welcome | skills | prompts | recap | changes | updates | stats | chips | on <chip> | off <chip> | pin <skill> | unpin <skill> | hide | show | reset [all]]',
+    })
+  } catch {
+    // A refused name must not stop the band from starting.
+  }
+  tick?.cancel()
+  tick = $.clock.every(30_000, async () => {
+    const t = Date.now()
+    await update($, now, () => t)
+    await checkBreak($, t)
+    await refillLimits($).catch(() => undefined)
+    await Promise.allSettled([refreshModel($), refreshEffort($), refreshGit($), refreshModes($)])
+    if (t - lastCheck >= CHECK_EVERY_MS) void checkUpdates($).catch(() => undefined)
+    if (new Date(t).getSeconds() < 30) await bank($) // about once a minute
+  })
+  // Slow work last, each on its own: none of them can hold up or break the band.
+  await Promise.allSettled([refreshGit($), refreshModes($), refreshEnv($), bank($), checkUpdates($)])
+  await refreshAutoSkills($).catch(() => undefined)
+  await refreshEffort($).catch(() => undefined)
+}
+
+export const register: Register = on => {
+  let fast: Timer | undefined
   on('session.start', async ($, e, next) => {
     const r = await next(e)
     await boot($)
@@ -1616,8 +1624,8 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    if (!isBooted) void boot($).catch(() => undefined)
     const u = await read($, usage)
+    if (u === null && !isBooting) void boot($).catch(() => undefined)
     const pr = await getPrefs($)
     if (u === null || !u.context || !u.limits || e.props.hasSurvey || pr.isHidden) return next(e)
 
