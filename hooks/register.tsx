@@ -1724,9 +1724,13 @@ export const register: Register = on => {
     }
     if (shows('buddy')) {
       // Opens Claude Code's own buddy picker; if the command can't run from here, it is typed into the prompt instead.
+      // The desktop and web apps open their buddy picker from /buddy typed in the message box;
+      // the terminal runs the command (it needs fullscreen, and says so if it is off).
       const openBuddy = async () => {
+        if (!isTerminal) return void (await $.prompt.fill({ text: '/buddy' }))
         try {
-          await $.command.run({ command: 'buddy' })
+          const r = await $.command.run({ command: 'buddy' })
+          if (r.text) $.ui.toast(r.text.split('\n')[0]!, { place: 'bar', key: 'usage-buddy' })
         } catch {
           await $.prompt.fill({ text: '/buddy' })
         }

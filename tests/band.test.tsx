@@ -1209,11 +1209,17 @@ test('Remind after takes a ready number or your own', async ($, on) => {
   await p.unmount()
 })
 
-test('the buddy button shows only where /buddy exists, and opens it', async ($, on) => {
+test('the buddy button types /buddy in the desktop app and runs it in the terminal', async ($, on) => {
   const ran: string[] = []
-  stubEngine(on, { ran, commands: [{ name: 'buddy', description: '', source: 'builtin' }] })
+  const filled: string[] = []
+  stubEngine(on, { ran })
+  on('prompt.fill', (_, e) => (filled.push(e.text), { isFilled: true }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  let ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'buddy' })
+  expect(filled).toEqual(['/buddy'])
+  await ui.unmount()
+  ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   await ui.press({ key: 'buddy' })
   expect(ran.at(-1)).toMatch(/^\/buddy/)
   await ui.unmount()
