@@ -2,6 +2,16 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.13.0
+
+### Changed
+- Themes now colour the whole mod, not just the band's meters: section titles in the details card, Settings and the other panes, switches that are on, and the model chip all take the theme's colours. Meter values are coloured at every level, not only from 60%.
+- Clearer themes: Default is now called Claude, Calm is now Ocean (blue), and there is a new Grape (purple). Your saved theme carries over.
+- In Settings, each theme name is drawn in its own colour.
+
+### Fixed
+- Nothing waits for the next reply any more. After cockpit reloads (an update, a saved file), the band reads the session the moment it draws, instead of staying blank or stale until Claude answers. Every 30 seconds it also picks up a /model or /effort you typed, a commit made elsewhere, and modes another plugin switched. The model is re-read before each answer, and the Context meter drops right after Compact.
+
 ## 0.12.0
 
 ### Changed
