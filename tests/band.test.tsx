@@ -1142,11 +1142,27 @@ test('the limits chip shows a dash before the first reading', async ($, on) => {
   }
 })
 
-test('settings switches are green when on and red when off', async ($, on) => {
+test('settings switches are green when on and plain when off', async ($, on) => {
   stubEngine(on, { store: { prefs: { off: ['git'] } } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const p = await pane($, 'usage-settings')
   expect((await p.find({ type: 'Text', text: '● Context' }))?.props.color).toBe('success')
-  expect((await p.find({ type: 'Text', text: '○ Git' }))?.props.color).toBe('error')
+  expect((await p.find({ type: 'Text', text: '○ Git' }))?.props.color).toBe(undefined)
+  expect((await p.find({ type: 'Text', text: '○ Git' }))?.props.dimColor).toBe(true)
   await p.unmount()
+})
+
+test('the details card says when there is no limit reading yet', async ($, on) => {
+  const saved = USAGE.rateLimits
+  USAGE.rateLimits = []
+  try {
+    stubEngine(on)
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await ui.press({ key: 'toggle' })
+    expect(await ui.find({ type: 'Text', text: 'no reading yet', match: 'contains' })).toBeDefined()
+    await ui.unmount()
+  } finally {
+    USAGE.rateLimits = saved
+  }
 })

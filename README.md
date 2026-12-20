@@ -95,7 +95,7 @@ In Mono a 70% value looks the same as 30% (no orange warning); the red at danger
 | Timer | How long Claude has worked on this prompt, or how long the last one took. |
 | Updates | Shows when a newer Claude Code or cockpit is out. Red means Claude Code is too old for the band. |
 | Model | The model and thinking level this session uses. Click it to switch. A switch asked for while Claude is working lands when the turn ends, and the chip follows. |
-| Modes | Modes that plugins add (like caveman). Green with a filled dot is on, red with an empty dot is off. Click one to switch it. |
+| Modes | Modes that plugins add (like caveman). Green with a filled dot is on, plain with an empty dot is off. Click one to switch it. |
 | Time | How long this session has been open. |
 | Counts | Prompts sent, tools Claude ran and files it touched in this session. |
 | Streak | How many days in a row you have used Claude. |
@@ -104,7 +104,7 @@ On the band, room-left chips (Context, limits, cache) sit on the left, then safe
 
 ## Settings
 
-`/band settings`, or ⚙ Settings in the details card. Changes save as you click and stay between sessions. Every switch is green when on and red when off.
+`/band settings`, or ⚙ Settings in the details card. Changes save as you click and stay between sessions. Every switch is green when on and plain when off.
 
 At the top: the Show the band switch, the preset row, and **On the band**, every chip in one place with the ones people check most first (Context, Limits, Model, Risk, Changes…). "What each chip shows" folds open a sentence for each. Below that, folded groups for the finer settings, most used first:
 
