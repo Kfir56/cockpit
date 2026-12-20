@@ -2004,7 +2004,7 @@ export const register: Register = on => {
         <Text size="caption" dimColor>{`${u.context.tokens != null ? `${k(Math.max(0, u.context.window - u.context.tokens))} left · ` : ''}conversation memory, compacts near full`}</Text>
       </Box>,
       has('limits') && !u.limits.length
-        ? line('d-limits-none', 'Limits', 'no reading yet', 'Claude Code has not reported your 5-hour and weekly use in this session. It does after a reply, on a Pro or Max plan.')
+        ? line('d-limits-none', 'Limits', '–', 'no reading yet: shows after Claude replies')
         : null,
       ...(!has('limits') ? [] : u.limits).map(x => {
         const resets = x.resetsAt ? span(minsUntil(Date.parse(x.resetsAt), t)) : undefined
