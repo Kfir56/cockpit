@@ -6,7 +6,7 @@ import { CARD_LABELS, CARD_SECTIONS, CHIPS, CHIP_HELP, CHIP_ORDER, CHIP_SHORT, D
 import { THEME_LABELS, THEME_NAMES, color, roleFor } from './theme'
 import type { Role, ThemeName } from './theme'
 import { IMPROVE_MAX_CHARS, improveRequest } from './improve'
-import { weekForecast } from './pace'
+import { aheadOfClock, weekForecast } from './pace'
 import { risksOf } from './risk'
 import { adviceFor } from './advice'
 import { isBigJob, pickModel } from './fit'
@@ -582,6 +582,12 @@ async function refillLimits($: EngineInterface) {
   if (prev && prev.limits.length) return
   const u = await $.session.usage()
   if (u.rateLimits.length) await remember($, toUsage(u, prev?.startedAt ?? u.startedAt))
+}
+
+/** The session's cost so far; undefined when the host keeps none. */
+async function costNow($: EngineInterface) {
+  const u = await $.session.usage().catch(() => undefined)
+  return u?.cost?.usd
 }
 
 /** Compacts, then reads the context fill again so the meter drops right away. */
@@ -1164,7 +1170,8 @@ export const register: Register = on => {
   on('turn.start', async ($, e, next) => {
     if (!e.agentId) {
       const t = Date.now()
-      await update($, turn, x => ({ ...x, startedAt: t }))
+      const fromUsd = await costNow($)
+      await update($, turn, x => ({ ...x, startedAt: t, fromUsd }))
       await update($, turnFiles, () => [])
       await update($, now, () => t)
       fast?.cancel()
@@ -1178,7 +1185,11 @@ export const register: Register = on => {
     if (!e.agentId) {
       fast?.cancel()
       fast = undefined
-      await update($, turn, () => ({ lastMs: e.durationMs }))
+      const usdNow = await costNow($)
+      await update($, turn, x => ({
+        lastMs: e.durationMs,
+        lastUsd: usdNow != null && x.fromUsd != null ? Math.max(0, usdNow - x.fromUsd) : undefined,
+      }))
       await refillLimits($).catch(() => undefined)
       const edited = await read($, turnFiles)
       await update($, lastTurn, () => [])
@@ -1789,6 +1800,8 @@ export const register: Register = on => {
     const isTerminal = e.surface === 'terminal'
     // A phone, or a very thin window: short labels, notes under their values, footer buttons that wrap.
     const isNarrow = (e.props.bodyColumns ?? 120) < 46
+    // Extras beside a value (reset time, last prompt's cost) only where they push no chip out.
+    const isWide = (e.props.bodyColumns ?? 120) >= 100
     const shows = (c: Chip) => !pr.off.includes(c)
 
     // Sizes are text cells on every surface.
@@ -1797,7 +1810,7 @@ export const register: Register = on => {
     const strong = 'medium' as const
     const bar = (pct: number, w?: number) => themedBar(Box, th, e.surface, pct, w)
 
-    const meter = (key: string, label: string, raw?: number, extra?: string) => {
+    const meter = (key: string, label: string, raw?: number, extra?: string, quiet?: string) => {
       const pct = raw == null ? undefined : clamp(raw)
       const showBar = pr.meters === 'bar'
       return (
@@ -1807,6 +1820,7 @@ export const register: Register = on => {
           <Text size="caption" weight={strong} tabular color={pct == null ? undefined : hue(roleFor(pct))}>
             {pct == null ? '–' : `${pct}%`}
           </Text>
+          {quiet ? <Text size="caption" dimColor tabular>{quiet}</Text> : null}
           {extra ? <Text size="caption" color={hue('warn')} tabular>{extra}</Text> : null}
         </Box>
       )
@@ -1828,6 +1842,8 @@ export const register: Register = on => {
     const cacheWarm = !!u.cache?.isWarm && (cacheLeft == null || cacheLeft > 0)
     const ctxPct = u.context.percent == null ? undefined : clamp(u.context.percent)
     const isRunning = tc.startedAt != null
+    // Under a cent says nothing.
+    const lastUsd = tc.lastUsd != null && tc.lastUsd >= 0.005 ? tc.lastUsd : undefined
 
     // One row, never wrapped: each item has a priority and an estimated width in
     // cells; the lowest-priority items drop out first when the row runs short.
@@ -1850,9 +1866,12 @@ export const register: Register = on => {
     if (shows('limits')) {
       for (const x of u.limits) {
         const mins = etaOf(x)
-        const eta = mins != null ? `⚠ ~${span(mins)}` : undefined
+        const ahead = aheadOfClock(x, t)
+        const warn = mins != null ? `⚠ full in ~${span(mins)}` : ahead != null ? `${ahead}% ahead` : undefined
+        // Short labels and thinner windows keep the reset time in the details card.
+        const resets = x.resetsAt && !pr.compact && isWide ? `resets ${span(minsUntil(Date.parse(x.resetsAt), t))}` : undefined
         const label = short(LABELS[x.kind] ?? x.kind)
-        add(0, x === five ? 1 : 4, `${label} ▬▬▬▬▬ 100% ${eta ?? ''}`, meter(x.kind, label, x.percent, eta), x.kind)
+        add(0, x === five ? 1 : 4, `${label} ▬▬▬▬▬ 100% ${resets ?? ''} ${warn ?? ''}`, meter(x.kind, label, x.percent, warn, resets), x.kind)
       }
     }
     const { shown: riskLabels, mode: evMode } = await riskState($, pr.riskOff)
@@ -1965,7 +1984,7 @@ export const register: Register = on => {
     if (shows('cache') && u.cache) {
       // Warm: replies are cheaper and faster for the minutes shown; orange when it is about to cool.
       const soon = cacheWarm && cacheLeft != null && cacheLeft < 5
-      const text = cacheWarm ? (cacheLeft != null ? span(cacheLeft) : 'warm') : 'cold'
+      const text = cacheWarm ? (cacheLeft != null ? span(cacheLeft) : 'warm') : u.context.tokens ? `cold, rereads ${k(u.context.tokens)}` : 'cold'
       add(0, soon ? 3 : 10, `Cache ${text}`, chip('cache', 'Cache', text, soon ? hue('warn') : cacheWarm ? hue('good') : 'inactive'), 'cache')
     }
     if (shows('streak') && l && l.streak >= 1) {
@@ -1973,7 +1992,8 @@ export const register: Register = on => {
       add(2, 7, `Streak ${days}`, chip('streak', 'Streak', days), 'streak')
     }
     if (shows('cost')) {
-      add(2, 0, `Cost ${usd(u.usd ?? 0)}`, chip('cost', 'Cost', usd(u.usd ?? 0)), 'cost')
+      const text = `${usd(u.usd ?? 0)}${lastUsd != null && isWide ? ` · last ${usd(lastUsd)}` : ''}`
+      add(2, 0, `Cost ${text}`, chip('cost', 'Cost', text), 'cost')
     }
     add(2, 0, '▸', <Button key="toggle" plain dimColor label={open ? '▾' : '▸'} onPress={() => update($, isOpen, v => !v)} />, 'toggle')
 
@@ -2264,12 +2284,13 @@ export const register: Register = on => {
       ...(!has('limits') ? [] : u.limits).map(x => {
         const resets = x.resetsAt ? span(minsUntil(Date.parse(x.resetsAt), t)) : undefined
         const eta = etaOf(x)
+        const ahead = aheadOfClock(x, t)
         return line(
           `d-${x.kind}`,
           LABELS[x.kind] ?? x.kind,
           `${clamp(x.percent)}% used${resets ? ` · resets in ${resets}` : ''}`,
-          eta != null ? `at this pace full in ~${span(eta)}` : undefined,
-          eta != null ? hue('warn') : undefined,
+          eta != null ? `at this pace full in ~${span(eta)}` : ahead != null ? `${ahead}% ahead of an even pace` : undefined,
+          eta != null || ahead != null ? hue('warn') : undefined,
         )
       }),
       u.cache && has('cache')
@@ -2277,7 +2298,7 @@ export const register: Register = on => {
             'd-cache',
             'Cache',
             cacheWarm ? `warm${cacheLeft != null ? ` for ${span(cacheLeft)}` : ''}` : 'cold',
-            cacheWarm ? 'reply before it cools and the reply is cheaper and faster' : 'the next reply rereads the whole conversation',
+            cacheWarm ? 'reply before it cools and the reply is cheaper and faster' : `the next reply rereads the whole conversation${u.context.tokens ? ` (${k(u.context.tokens)} tokens)` : ''}`,
           )
         : null,
       ]),
@@ -2286,7 +2307,7 @@ export const register: Register = on => {
         'd-session',
         'Session',
         `${span(hereMins)} · ${s.turns} prompts · ${s.tools} tool calls${topTools.length ? ` (mostly ${topTools.slice(0, 3).map(([n]) => n).join(', ')})` : ''}`,
-        [perHour != null && `${usd(perHour)}/h`, perPrompt != null && `${usd(perPrompt)}/prompt`].filter(Boolean).join(' · ') || undefined,
+        [lastUsd != null && `last prompt ${usd(lastUsd)}`, perHour != null && `${usd(perHour)}/h`, perPrompt != null && `${usd(perPrompt)}/prompt`].filter(Boolean).join(' · ') || undefined,
       ),
         changesLine,
       ]),

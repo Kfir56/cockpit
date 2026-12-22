@@ -2,6 +2,17 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.20.0
+
+### Added
+- **When each limit resets**, on the band next to its percent. Short labels and windows under 100 columns keep it in the details card.
+- **Ahead of pace**: `12% ahead` when a limit is used faster than an even pace, before the run-out warning is due.
+- **What a cold cache costs**: `cold, rereads 245k` is how many tokens the next reply reads again.
+- **Last prompt's cost**, on the Cost chip and in the details card.
+
+### Changed
+- The run-out warning reads `full in ~40m`, so it is not mistaken for the reset time.
+
 ## 0.19.0
 
 ### Added

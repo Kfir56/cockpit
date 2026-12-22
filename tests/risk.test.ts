@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { expect, test } from 'claude-code/testing'
 import { risksOf } from '../hooks/risk'
-import { weekForecast } from '../hooks/pace'
+import { aheadOfClock, weekForecast } from '../hooks/pace'
 import { RISK_LABELS } from '../hooks/prefs'
 
 const CASES: [string, string[]][] = [
@@ -143,4 +143,16 @@ test('the weekly limit warns from its average pace, and not too early', () => {
   expect(at(100, 5)).toBe(undefined) // already full
   expect(weekForecast({ kind: 'seven_day', percent: 90 }, t)).toBe(undefined)
   expect(weekForecast({ kind: 'seven_day', percent: 90, resetsAt: 'soon' }, t)).toBe(undefined)
+})
+
+test('ahead of the clock: only from 10 points, after the first tenth of the window', () => {
+  const t = Date.parse('2026-12-22T12:00:00Z')
+  const five = (percent: number, goneMin: number) => ({ kind: 'five_hour', percent, resetsAt: new Date(t + (300 - goneMin) * 60000).toISOString() })
+  expect(aheadOfClock(five(40, 90), t)).toBe(10)
+  expect(aheadOfClock(five(38, 90), t)).toBe(undefined)
+  expect(aheadOfClock(five(30, 20), t)).toBe(undefined)
+  expect(aheadOfClock(five(100, 90), t)).toBe(undefined)
+  expect(aheadOfClock({ kind: 'seven_day', percent: 50, resetsAt: new Date(t + 5 * 1440 * 60000).toISOString() }, t)).toBe(21)
+  expect(aheadOfClock({ kind: 'five_hour', percent: 90 }, t)).toBe(undefined)
+  expect(aheadOfClock({ kind: 'spend_limit', percent: 90, resetsAt: new Date(t + 60000).toISOString() }, t)).toBe(undefined)
 })
