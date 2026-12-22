@@ -2,6 +2,25 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.22.0
+
+### Added
+- **Undo in Settings**: takes back your changes one click at a time, a preset or Back to defaults included.
+- **Custom remembers your setup**: try a preset, then click Custom to get your own chips and layout back, even days later.
+- **Chips with nothing to show**: a line under the chips names the ones that are on but empty right now, so a missing chip is not a puzzle.
+- `/band settings risk` (or `alerts`, `type`, `look`, `skills`) opens Settings at that group.
+
+### Changed
+- Settings groups: **Risky commands** has its own group, and all popups (limits, breaks, records) sit together under **Alerts**. Fun is gone; its two switches moved there. The note about /buddy is gone too.
+- Look starts with the themes. The switches in While you type and Look now say what they do.
+- Back to defaults says that it resets everything except pinned skills and hidden modes.
+
+### Fixed
+- Two quick clicks in Settings could lose the first one.
+- The skill search dropped a space as you typed it, and showed nothing at all when no skill matched.
+- An empty custom number could turn the daily budget off.
+- A daily budget you raised after reaching it did not warn again that day.
+
 ## 0.21.0
 
 ### Added

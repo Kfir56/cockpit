@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderChildren, SessionMeasureInput, SessionUsage, Timer } from 'claude-code'
 
-import { applyPreset, startingPrefs, withPatch, type PresetName } from './presets'
+import { applyCustom, applyPreset, startingPrefs, withPatch, type PresetName } from './presets'
 import { CARD_LABELS, CARD_SECTIONS, CHIPS, CHIP_HELP, CHIP_ORDER, CHIP_SHORT, DEFAULT_PREFS, RISK_LABELS, normalizePrefs, resetPrefs } from './prefs'
 import { THEME_LABELS, THEME_NAMES, color, roleFor } from './theme'
 import type { Role, ThemeName } from './theme'
@@ -60,6 +60,7 @@ const todos = atom({ plugin: 'cockpit', key: 'todos' } as const, [])
 const effortNow = atom({ plugin: 'cockpit', key: 'effortNow' } as const, null)
 const moreOpen = atom({ plugin: 'cockpit', key: 'moreOpen' } as const, false)
 const resetArmed = atom({ plugin: 'cockpit', key: 'resetArmed' } as const, false)
+const undo = atom({ plugin: 'cockpit', key: 'undo' } as const, [])
 const pinQuery = atom({ plugin: 'cockpit', key: 'pinQuery' } as const, '')
 const settingsOpen = atom({ plugin: 'cockpit', key: 'settingsOpen' } as const, [] as string[])
 const switching = atom({ plugin: 'cockpit', key: 'switching' } as const, null)
@@ -310,7 +311,8 @@ async function bankNow($: EngineInterface) {
   if (budget > 0) {
     const spent = summary.todayUsd
     const level = spent >= budget ? 100 : spent >= budget * 0.8 ? 80 : 0
-    const key = `budget:${level}:${today}`
+    // The amount is in the key, so a new budget warns again on the same day.
+    const key = `budget:${budget}:${level}:${today}`
     if (level && !(await read($, alerted)).includes(key)) {
       $.ui.toast(
         level === 100 ? `💸 Daily budget reached: ${usd(spent)} of ${usd(budget)}` : `💸 80% of today's budget: ${usd(spent)} of ${usd(budget)}`,
@@ -563,6 +565,26 @@ async function savePrefs($: EngineInterface, next: Prefs) {
   await $.store.set('prefs', next)
 }
 
+/**
+ * One change made in Settings. It starts from the settings as they are at the click,
+ * not as last drawn, so two quick clicks both count. Undo gets the values it replaced.
+ */
+async function changePrefs($: EngineInterface, f: (p: Prefs) => Prefs) {
+  const p = await getPrefs($)
+  const next = f(p)
+  const before = Object.fromEntries(Object.entries(p).filter(([key, v]) => JSON.stringify(v) !== JSON.stringify(next[key as keyof Prefs]))) as Partial<Prefs>
+  if (!Object.keys(before).length) return
+  await update($, undo, xs => [...xs, before].slice(-20))
+  await savePrefs($, next)
+}
+
+async function undoPrefs($: EngineInterface) {
+  const last = (await read($, undo)).at(-1)
+  if (!last) return
+  await update($, undo, xs => xs.slice(0, -1))
+  await savePrefs($, { ...(await getPrefs($)), ...last })
+}
+
 /** The session's effort level: the /config row, else the setting, else unknown. */
 async function readEffort($: EngineInterface): Promise<string | null> {
   try {
@@ -759,8 +781,28 @@ async function togglePin($: EngineInterface, name: string) {
   )
 }
 
+/** Chips that are on but have nothing to show yet, so Settings can say why the band lacks them. */
+async function idleChips($: EngineInterface, p: Prefs): Promise<Chip[]> {
+  const s = await read($, stats)
+  const up = await read($, updates)
+  const clock = await read($, turn)
+  const empty: Partial<Record<Chip, boolean>> = {
+    risk: !(await riskState($, p.riskOff)).shown.length,
+    changes: !(await read($, lastTurn)).length,
+    agents: !(await read($, agents)).length,
+    git: !(await read($, git)),
+    turn: clock.startedAt == null && clock.lastMs == null,
+    cache: !(await read($, usage))?.cache,
+    updates: !up?.isBelowMinimum && !up?.items.some(x => isNewer(x.latest, x.current)),
+    modes: !(await read($, modes)).some(m => !p.hiddenModes.includes(m.name)),
+    counts: !s.turns && !s.tools && !s.files.length,
+    streak: !(await read($, life))?.streak,
+  }
+  return CHIP_ORDER.filter(c => !p.off.includes(c) && empty[c])
+}
+
 /** The folding groups in Settings. One is open at a time. */
-const SETTINGS_GROUPS = ['alerts', 'type', 'look', 'skills', 'fun']
+const SETTINGS_GROUPS = ['alerts', 'risk', 'type', 'look', 'skills']
 
 /** Opens a group and closes the others, or closes it. Chip help and Custom… fields share the list and stay as they are. */
 function toggleGroup(open: string[], id: string) {
@@ -882,6 +924,8 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
       return verb === 'pin' ? `/${name} pinned: Claude loads it in every session, starting with the next one.` : `/${name} unpinned.`
     }
     case 'settings':
+      if (chip && !SETTINGS_GROUPS.includes(chip)) return `Name a group: ${SETTINGS_GROUPS.join(', ')}.`
+      if (chip) await update($, settingsOpen, xs => (xs.includes(chip) ? xs : toggleGroup(xs, chip)))
       await $.ui.open({ id: SETTINGS_PANE, title: 'Band settings' })
       return 'Settings pane opened.'
     case 'welcome':
@@ -921,6 +965,7 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
         '/band updates  Claude Code and cockpit versions, and how to update',
         '/band recap    what this session did, and what is left',
         '/band settings every option, in a pane',
+        `/band settings <group>   open it at one group (${SETTINGS_GROUPS.join(', ')})`,
         '/band welcome  show the welcome card again',
         '/band pin <skill> · /band unpin <skill>   load a skill in every session',
         '/band reset    settings back to Balanced (pinned skills and hidden modes stay)',
@@ -1155,9 +1200,11 @@ export const register: Register = on => {
     return next(e)
   }).catch(($, e, next) => next(e))
 
-  // A fresh settings pane asks again before "Back to defaults" resets.
+  // A fresh settings pane asks again before "Back to defaults" resets, and starts with nothing to undo or search.
   on('ui.open', { id: SETTINGS_PANE }, async ($, e, next) => {
     await update($, resetArmed, () => false)
+    await update($, undo, () => [])
+    await update($, pinQuery, () => '')
     return next(e)
   }).catch(($, e, next) => next(e))
 
@@ -1239,7 +1286,7 @@ export const register: Register = on => {
     const p = await getPrefs($)
     if (!p.riskAsk) return r
     const found = risksOf(e.tool, (e.input ?? {}) as Record<string, unknown>).filter(x => !p.riskOff.includes(x))
-    return found.length ? { decision: 'ask' as const, reason: `cockpit: ${found.join(', ')}. Ask first is on in /band settings.` } : r
+    return found.length ? { decision: 'ask' as const, reason: `cockpit: ${found.join(', ')}. Ask first is on in /band settings risk.` } : r
   }).catch(($, e, next) => next(e))
 
   // Pinned skills: one short section at the end of the system prompt. It is
@@ -1545,9 +1592,12 @@ export const register: Register = on => {
     const sTint = (r: Role) => color(p.theme, r, e.surface)
     const armed = await read($, resetArmed)
     const isNarrow = (e.props.bodyColumns ?? 60) < 50
-    const query = (await read($, pinQuery)).trim().toLowerCase()
+    const typed = await read($, pinQuery)
+    const query = typed.trim().toLowerCase()
+    const canUndo = (await read($, undo)).length > 0
+    const idle = await idleChips($, p)
     const { Input } = $.ui.resolve(e)
-    const set = (patch: Partial<Prefs>) => () => void savePrefs($, withPatch(p, patch))
+    const set = (patch: (q: Prefs) => Partial<Prefs>) => () => void changePrefs($, q => withPatch(q, patch(q)))
     const flipIn = (list: string[], v: string) => (list.includes(v) ? list.filter(x => x !== v) : [...list, v])
 
     // A switch drawn as a pill: ● on, ○ off. Pills wrap, so a group stays short.
@@ -1589,13 +1639,14 @@ export const register: Register = on => {
             value={String(value)}
             submitLabel="Set"
             onSubmit={v => {
-              const n = Math.round(Number(String(v).replace(/[%$]|min/g, '').trim()))
-              if (!Number.isFinite(n) || n < range.min || n > range.max) {
+              const raw = String(v).replace(/[%$]|min/g, '').trim()
+              const n = Math.round(Number(raw))
+              if (!raw || !Number.isFinite(n) || n < range.min || n > range.max) {
                 $.ui.toast(`Type a number from ${range.min} to ${range.max}.`, { place: 'bar', key: 'usage-custom' })
                 return
               }
               close()
-              void savePrefs($, withPatch(p, apply(n)))
+              void changePrefs($, q => withPatch(q, apply(n)))
               $.ui.toast(`${label}: ${fmt(n)}`, { place: 'bar', key: 'usage-custom' })
             }}
           />
@@ -1609,7 +1660,7 @@ export const register: Register = on => {
           options={options}
           onSelect={v => {
             if (v === 'custom') return void update($, settingsOpen, xs => (xs.includes(customId) ? xs : [...xs, customId]))
-            void savePrefs($, withPatch(p, apply(Number(v))))
+            void changePrefs($, q => withPatch(q, apply(Number(v))))
           }}
         />
       )
@@ -1666,11 +1717,18 @@ export const register: Register = on => {
     }
 
     const alertSummary = [
-      p.alerts ? `popups at ${p.ctxAlert}% context, ${p.limitAlert}% limits` : 'popups off',
+      p.alerts ? `popups at ${p.ctxAlert}% context, ${p.limitAlert}% limits` : 'no context or limits popups',
       p.budget ? `$${p.budget} a day` : '',
-      p.off.includes('risk') ? 'Risk chip off' : `${RISK_LABELS.filter(x => !p.riskOff.includes(x)).length} of ${RISK_LABELS.length} risks`,
+      p.breakReminder ? `break after ${p.breakMinutes} min` : '',
+      p.celebrate ? 'records' : '',
+    ].filter(Boolean).join(' · ')
+    const isRiskOff = p.off.includes('risk')
+    const riskSummary = [
+      isRiskOff ? 'Risk chip off' : `warns about ${RISK_LABELS.filter(x => !p.riskOff.includes(x)).length} of ${RISK_LABELS.length}`,
       p.riskAsk ? 'asks first' : '',
     ].filter(Boolean).join(' · ')
+    const helps = [p.suggest && `up to ${p.maxSkills} skills, ${p.maxConnectors} connectors`, p.promptHints && 'tips', p.modelHint && 'model'].filter(Boolean).join(' · ')
+    const matches = query ? (ev?.skills ?? []).filter(sk => !listed.includes(sk.name) && `${sk.name} ${sk.description}`.toLowerCase().includes(query)) : []
 
     const onBand = CHIP_ORDER.filter(c => !p.off.includes(c)).length
     // Every chip in one place, most checked first; what each one shows folds open below.
@@ -1679,8 +1737,13 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column" gap="xs">
         <Box key="top" flexDirection="row" flexWrap="wrap" alignItems="center" gap="md">
-          {pill('shown', 'Show the band', !p.isHidden, set({ isHidden: !p.isHidden }))}
+          {pill('shown', 'Show the band', !p.isHidden, set(q => ({ isHidden: !q.isHidden })))}
           <Text size="caption" dimColor>Changes save as you click.</Text>
+          {canUndo ? (
+            <Button key="undo" plain label="↶ Undo" onPress={() => void undoPrefs($)}>
+              <Text size="caption" weight="medium" color={sTint('link')}>↶ Undo</Text>
+            </Button>
+          ) : null}
         </Box>
 
         <Box key="presets" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap="md" rowGap="xs">
@@ -1691,10 +1754,12 @@ export const register: Register = on => {
               plain
               dimColor={p.preset !== n}
               label={`${p.preset === n ? '●' : '○'} ${n[0]!.toUpperCase()}${n.slice(1)}`}
-              onPress={() => void savePrefs($, applyPreset(p, n))}
+              onPress={() => void changePrefs($, q => applyPreset(q, n))}
             />
           ))}
-          <Button key="preset-custom" plain dimColor={p.preset !== 'custom'} label={`${p.preset === 'custom' ? '●' : '○'} Custom`} onPress={() => {}} />
+          {p.preset === 'custom' || p.custom ? (
+            <Button key="preset-custom" plain dimColor={p.preset !== 'custom'} label={`${p.preset === 'custom' ? '●' : '○'} Custom`} onPress={() => void changePrefs($, applyCustom)} />
+          ) : null}
         </Box>
 
         <Box key="chips" flexDirection="column" gap="xs" paddingTop="sm">
@@ -1702,7 +1767,8 @@ export const register: Register = on => {
             <Text weight="semibold" color={sTint('accent')}>On the band</Text>
             <Text size="caption" dimColor>{`${onBand} of ${CHIP_ORDER.length} on`}</Text>
           </Box>
-          {pills('chip-pills', CHIP_ORDER.map(c => pill(`chip-${c}`, CHIP_SHORT[c], !p.off.includes(c), set({ off: flipIn(p.off, c) as Prefs['off'] }))))}
+          {pills('chip-pills', CHIP_ORDER.map(c => pill(`chip-${c}`, CHIP_SHORT[c], !p.off.includes(c), set(q => ({ off: flipIn(q.off, c) as Prefs['off'] })))))}
+          {idle.length ? note('chips-idle', `On, but nothing to show right now: ${idle.map(c => CHIP_SHORT[c]).join(', ')}.`) : null}
           <Button
             key="grp-help"
             plain
@@ -1717,48 +1783,44 @@ export const register: Register = on => {
           ) : null}
         </Box>
 
-        {group('alerts', 'Alerts and warnings', alertSummary, [
-          pills('alert-pills', [pill('alerts', 'Context and limits popups', p.alerts, set({ alerts: !p.alerts }))]),
+        {group('alerts', 'Alerts', alertSummary, [
+          note('alert-help', 'A short popup above the message box when:'),
+          pills('alert-pills', [
+            pill('alerts', 'Context or limits run high', p.alerts, set(q => ({ alerts: !q.alerts }))),
+            pill('break', 'Time for a break', p.breakReminder, set(q => ({ breakReminder: !q.breakReminder }))),
+            pill('celebrate', 'New record or badge', p.celebrate, set(q => ({ celebrate: !q.celebrate }))),
+          ]),
           p.alerts ? choose('ctx', 'Context alert at', p.ctxAlert, [50, 60, 70, 80, 85, 90, 95], v => `${v}%`, v => ({ ctxAlert: v }), { min: 1, max: 100 }) : null,
           p.alerts ? choose('limit', '5h and weekly alert at', p.limitAlert, [50, 60, 70, 80, 85, 90, 95], v => `${v}%`, v => ({ limitAlert: v }), { min: 1, max: 100 }) : null,
+          p.breakReminder ? choose('breakmin', 'Break after', p.breakMinutes, [45, 60, 90, 120], v => `${v} min`, v => ({ breakMinutes: v }), { min: 5, max: 600 }) : null,
           choose('budget', 'Daily budget', p.budget, [0, 5, 10, 20, 50, 100], v => (v ? `$${v}` : 'Off'), v => ({ budget: v }), { min: 0, max: 10000 }),
-          note('risk-help', p.off.includes('risk') ? 'The Risk chip is off, so no risk warnings show. Turn it on above.' : 'Warn when Claude does any of these:'),
-          pills('risk-pills', RISK_LABELS.map(r => pill(`risk-${r}`, r, !p.riskOff.includes(r), set({ riskOff: flipIn(p.riskOff, r) })))),
-          pills('ask-pills', [pill('ask', 'Ask me before these run', p.riskAsk, set({ riskAsk: !p.riskAsk }))]),
-          note('ask-help', 'When on, Claude waits for your OK before it runs one of the risks that are on, even in modes that skip permissions.'),
+          p.budget ? note('budget-help', 'Pops up at 80% and at 100% of the budget. It never stops Claude.') : null,
         ])}
 
-        {group('type', 'While you type', p.suggest ? `suggesting up to ${p.maxSkills} skills, ${p.maxConnectors} connectors` : 'suggestions off', [
+        {group('risk', 'Risky commands', riskSummary, [
+          pills('ask-pills', [pill('ask', 'Ask me before these run', p.riskAsk, set(q => ({ riskAsk: !q.riskAsk })))]),
+          note('ask-help', 'When on, Claude waits for your OK before it runs one of the risks below that are on, even in modes that skip permissions.'),
+          note('risk-help', isRiskOff ? 'The Risk chip is off, so the band shows no warnings. Turn it on above. The list still sets what to ask about:' : 'Warn on the band when Claude does any of these:'),
+          pills('risk-pills', RISK_LABELS.map(r => pill(`risk-${r}`, r, !p.riskOff.includes(r), set(q => ({ riskOff: flipIn(q.riskOff, r) }))))),
+        ])}
+
+        {group('type', 'While you type', helps || 'all off', [
           pills('type-pills', [
-            pill('suggest', 'Skills and connectors', p.suggest, set({ suggest: !p.suggest })),
-            pill('hints', 'Prompt tips', p.promptHints, set({ promptHints: !p.promptHints })),
-            pill('modelhint', 'Model and thinking', p.modelHint, set({ modelHint: !p.modelHint })),
+            pill('suggest', 'Skills and connectors', p.suggest, set(q => ({ suggest: !q.suggest }))),
+            pill('hints', 'Prompt tips', p.promptHints, set(q => ({ promptHints: !q.promptHints }))),
+            pill('modelhint', 'Model and thinking', p.modelHint, set(q => ({ modelHint: !q.modelHint }))),
           ]),
+          note('type-help', 'Skills and connectors: ones that fit your prompt, one click to use. Prompt tips: one tip for the kind of task. Model and thinking: the level that fits, and the Improve button.'),
           p.suggest ? choose('maxskills', 'Skills shown', p.maxSkills, [1, 2, 3, 4, 5], v => String(v), v => ({ maxSkills: v }), { min: 1, max: 10 }) : null,
           p.suggest ? choose('maxconn', 'Connectors shown', p.maxConnectors, [0, 1, 2, 3], v => String(v), v => ({ maxConnectors: v }), { min: 0, max: 10 }) : null,
         ])}
 
         {group('look', 'Look', `theme: ${THEME_LABELS[p.theme]}, ${p.rows >= 2 ? 'two rows' : 'one row'}, ${p.compact ? 'short' : 'full'} labels`, [
-          !p.off.includes('modes') && md.length
-            ? note('modes-head', 'Modes in the band (a mode chip turns its mode on or off when clicked):')
-            : null,
-          !p.off.includes('modes') && md.length
-            ? pills('modes', md.map(m => pill(`mode-${m.name}`, m.name, !p.hiddenModes.includes(m.name), set({ hiddenModes: flipIn(p.hiddenModes, m.name) }))))
-            : null,
-          !p.off.includes('modes') && !md.length
-            ? note('modes-none', 'Modes show here once a plugin turns one on (like caveman or ponytail).')
-            : null,
-          pills('look', [
-            pill('rows', 'Second row', p.rows >= 2, set({ rows: p.rows >= 2 ? 1 : 2 })),
-            pill('compact', 'Short labels', p.compact, set({ compact: !p.compact })),
-            pill('meters', 'Meter bars', p.meters === 'bar', set({ meters: p.meters === 'bar' ? 'number' : 'bar' })),
-          ]),
-          note('look-help', 'No second row: chips that do not fit fold behind “+N more”.'),
           <Box key="themes" flexDirection="column" gap="xs">
             {THEME_NAMES.map(n => (
               <Box key={`theme-line-${n}`} flexDirection="row" flexWrap="wrap" columnGap="md" alignItems="center">
                 <Box width={10} flexShrink={0}>
-                  <Button key={`theme-${n}`} plain label={`${p.theme === n ? '●' : '○'} ${THEME_LABELS[n]}`} onPress={set({ theme: n })}>
+                  <Button key={`theme-${n}`} plain label={`${p.theme === n ? '●' : '○'} ${THEME_LABELS[n]}`} onPress={set(() => ({ theme: n }))}>
                     <Text size="caption" weight={p.theme === n ? 'semibold' : 'regular'} color={color(n, 'accent', e.surface)}>
                       {`${p.theme === n ? '●' : '○'} ${THEME_LABELS[n]}`}
                     </Text>
@@ -1775,8 +1837,23 @@ export const register: Register = on => {
             ))}
           </Box>,
           note('theme-help', 'Click a theme to use it everywhere in cockpit. Red always means danger.'),
+          pills('look', [
+            pill('rows', 'Second row', p.rows >= 2, set(q => ({ rows: q.rows >= 2 ? 1 : 2 }))),
+            pill('compact', 'Short labels', p.compact, set(q => ({ compact: !q.compact }))),
+            pill('meters', 'Meter bars', p.meters === 'bar', set(q => ({ meters: q.meters === 'bar' ? 'number' : 'bar' }))),
+          ]),
+          note('look-help', 'Second row: chips that do not fit go on a second line; when off, they fold behind “+N more”. Short labels: Ctx and Wk, without reset times. Meter bars: when off, only the percent shows.'),
           note('card-help', 'Show in the details card:'),
-          pills('card-pills', CARD_SECTIONS.map(c => pill(`card-${c}`, CARD_LABELS[c], !p.cardOff.includes(c), set({ cardOff: flipIn(p.cardOff, c) as Prefs['cardOff'] })))),
+          pills('card-pills', CARD_SECTIONS.map(c => pill(`card-${c}`, CARD_LABELS[c], !p.cardOff.includes(c), set(q => ({ cardOff: flipIn(q.cardOff, c) as Prefs['cardOff'] }))))),
+          !p.off.includes('modes') && md.length
+            ? note('modes-head', 'Modes in the band (a mode chip turns its mode on or off when clicked):')
+            : null,
+          !p.off.includes('modes') && md.length
+            ? pills('modes', md.map(m => pill(`mode-${m.name}`, m.name, !p.hiddenModes.includes(m.name), set(q => ({ hiddenModes: flipIn(q.hiddenModes, m.name) })))))
+            : null,
+          !p.off.includes('modes') && !md.length
+            ? note('modes-none', 'Modes show here once a plugin turns one on (like caveman or ponytail).')
+            : null,
         ])}
 
         {group('skills', 'Skills', skillSummary, [
@@ -1786,26 +1863,14 @@ export const register: Register = on => {
             key="pin-find"
             label="Add a skill"
             placeholder="type part of its name"
-            value={query}
+            value={typed}
             submitLabel="Search"
             onInput={v => void update($, pinQuery, () => v)}
             onSubmit={v => void update($, pinQuery, () => v)}
           />,
-          ...(query
-            ? (ev?.skills ?? [])
-                .filter(sk => !listed.includes(sk.name) && `${sk.name} ${sk.description}`.toLowerCase().includes(query))
-                .slice(0, 6)
-                .map(sk => skillRow(sk.name, sk.description))
-            : []),
-        ])}
-
-        {group('fun', 'Fun', [p.celebrate && 'badges on', p.breakReminder && 'break reminder'].filter(Boolean).join(' · ') || 'all off', [
-          note('buddy-help', 'Buddy: type /buddy in the message box and press Enter to pick or hide your Claude Code buddy. Cockpit can\'t open that picker for you.'),
-          pills('fun-pills', [
-            pill('break', 'Break reminder', p.breakReminder, set({ breakReminder: !p.breakReminder })),
-            pill('celebrate', 'Records and badges', p.celebrate, set({ celebrate: !p.celebrate })),
-          ]),
-          p.breakReminder ? choose('breakmin', 'Remind after', p.breakMinutes, [45, 60, 90, 120], v => `${v} min`, v => ({ breakMinutes: v }), { min: 5, max: 600 }) : null,
+          ...matches.slice(0, 6).map(sk => skillRow(sk.name, sk.description)),
+          query && !matches.length ? note('pin-none', `No other skill matches “${query}”.`) : null,
+          matches.length > 6 ? note('pin-more', `${matches.length - 6} more match. Type more of the name to narrow it down.`) : null,
         ])}
 
         <Box key="defaults" paddingTop="sm" flexDirection="row" flexWrap="wrap" gap="sm" alignItems="center">
@@ -1813,11 +1878,11 @@ export const register: Register = on => {
             key="set-defaults"
             plain
             dimColor={!armed}
-            label={armed ? 'Sure? Back to Balanced (pins and hidden modes stay)' : 'Back to defaults'}
+            label={armed ? 'Sure? Resets all but pinned skills and hidden modes' : 'Back to defaults'}
             onPress={() => {
               if (!armed) return void update($, resetArmed, () => true)
               void update($, resetArmed, () => false)
-              void savePrefs($, resetPrefs(p, false))
+              void changePrefs($, q => resetPrefs(q, false))
             }}
           />
           <Text size="caption" dimColor>Saved on this computer, kept between sessions.</Text>

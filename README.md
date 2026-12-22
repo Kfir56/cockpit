@@ -59,7 +59,7 @@ with nothing to say stays hidden.
 
 ## Presets
 
-Pick a starting look with one click, in Settings or on the welcome card the first time you run cockpit. You can change anything afterwards; the preset then reads Custom.
+Pick a starting look with one click, in Settings or on the welcome card the first time you run cockpit. You can change anything afterwards; the preset then reads Custom. If you then try a preset, cockpit keeps your own arrangement, and clicking Custom brings it back.
 
 | Preset | Chips shown | While you type |
 | --- | --- | --- |
@@ -71,7 +71,7 @@ New installs start on Balanced. If you used cockpit before, your band stays exac
 
 ## Themes
 
-Settings, Look, Colours. A theme colours the whole mod: the band's meters and model, the details card's section titles, Settings (titles and switches) and the other panes. Four choices; red always means danger in all of them.
+Settings, Look. A theme colours the whole mod: the band's meters and model, the details card's section titles, Settings (titles and switches) and the other panes. Four choices; red always means danger in all of them.
 
 | Theme | Look |
 | --- | --- |
@@ -110,15 +110,19 @@ On the band, room-left chips (Context, limits, cache) sit on the left, then safe
 
 `/band settings`, or ⚙ Settings in the details card. Changes save as you click and stay between sessions. Every switch is green when on and plain when off.
 
-At the top: the Show the band switch, the preset row, and **On the band**, every chip in one place with the ones people check most first (Context, Limits, Model, Risk, Changes…). "What each chip shows" folds open a sentence for each. Below that, five folded groups for the finer settings. One is open at a time:
+At the top: the Show the band switch, the preset row, and **On the band**, every chip in one place with the ones people check most first (Context, Limits, Model, Risk, Changes…). A line under them names the chips that are on but have nothing to show right now, such as Agents when none are working. "What each chip shows" folds open a sentence for each.
 
-- **Alerts and warnings**: popups at a percent you pick, a daily budget, and which risky actions to watch. **Ask me before these run** (off by default) makes Claude wait for your OK before a risky command runs, even in modes that skip permissions. In runs with nobody to ask, such as `claude -p`, the command is refused. It is a safety net, not a wall: a command written to hide what it does can get past it.
+**↶ Undo** appears after your first change and takes back one change per click, a preset or Back to defaults included. It covers changes made since you opened Settings, except skill choices.
+
+Below that, five folded groups for the finer settings. One is open at a time, and `/band settings risk` (or `alerts`, `type`, `look`, `skills`) opens Settings at that group:
+
+- **Alerts**: popups when context or limits pass a percent you pick, after a long stretch without a break, or for a new record, and a daily budget.
+- **Risky commands**: which risky actions to warn about. **Ask me before these run** (off by default) makes Claude wait for your OK before a risky command runs, even in modes that skip permissions. In runs with nobody to ask, such as `claude -p`, the command is refused. It is a safety net, not a wall: a command written to hide what it does can get past it.
 - **While you type**: suggestions, prompt tips, model and thinking suggestions, and how many to show.
-- **Look**: which modes to show, a second row or `+N more`, short labels, meter bars, the colour theme, and which sections the details card shows.
+- **Look**: the colour theme, a second row or `+N more`, short labels, meter bars, which sections the details card shows, and which modes to show.
 - **Skills**: one list, each skill once, with where it comes from (your setup, or pinned by you). Each skill has three choices: **Every session** (pinned: loaded at the start of each new session), **This session** (Claude reads it with your next message) or **Off**. A skill your CLAUDE.md or a plugin loads can be turned off for this session only; to stop it for good, change your CLAUDE.md or that plugin. Type in **Add a skill** to find more.
-- **Fun**: a break reminder and record popups.
 
-Every number (alert percents, budget, Remind after, how many skills and connectors) offers ready values plus **Custom…**, which opens a field for your own number.
+Every number (alert percents, budget, Break after, how many skills and connectors) offers ready values plus **Custom…**, which opens a field for your own number.
 
 Back to defaults and `/band reset` return to Balanced and reset the theme to Default too. Pinned skills and hidden modes stay.
 
@@ -137,6 +141,7 @@ Back to defaults and `/band reset` return to Balanced and reset the theme to Def
 /band updates  Claude Code and cockpit versions, and how to update
 /band recap    what this session did, and what is left
 /band settings every option, in a pane
+/band settings <group>   open it at one group (alerts, risk, type, look, skills)
 /band welcome  show the welcome card again
 /band pin <skill> · /band unpin <skill>   load a skill in every session
 /band reset    settings back to Balanced (pinned skills and hidden modes stay)

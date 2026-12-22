@@ -58,11 +58,19 @@ export const V060_DEFAULTS: Prefs = Object.freeze({
   modelHint: true,
   preset: 'custom',
   theme: 'default',
+  custom: null,
 })
 
 export function applyPreset(p: Prefs, name: PresetName): Prefs {
   const v = PRESETS[name]
-  return { ...p, off: [...v.off], rows: v.rows, cardOff: [...v.cardOff], suggest: v.suggest, promptHints: v.promptHints, modelHint: v.modelHint, preset: name }
+  const { off, rows, cardOff, suggest, promptHints, modelHint } = p
+  const custom = p.preset === 'custom' ? { off, rows, cardOff, suggest, promptHints, modelHint } : p.custom
+  return { ...p, off: [...v.off], rows: v.rows, cardOff: [...v.cardOff], suggest: v.suggest, promptHints: v.promptHints, modelHint: v.modelHint, preset: name, custom }
+}
+
+/** Back to the arrangement a preset replaced. */
+export function applyCustom(p: Prefs): Prefs {
+  return p.preset === 'custom' || !p.custom ? p : { ...p, ...p.custom, preset: 'custom' }
 }
 
 /** Merges a change. Touching a preset setting by hand makes the preset Custom. */
