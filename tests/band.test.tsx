@@ -1124,10 +1124,10 @@ test('picking a theme in Settings saves it', async ($, on) => {
   // the folded Look header names the theme, so it can be found without unfolding
   expect(await p.find({ type: 'Text', text: 'theme: Ocean, two rows, full labels' })).not.toBe(undefined)
   // one line per theme, each in its own colours
-  const colours = async (v: string) => (await p.findAll({ type: 'Text', text: v })).map(x => x.props.color)
-  expect(await colours('30%')).toEqual(THEME_NAMES.map(n => THEMES[n].good))
-  expect(await colours('70%')).toEqual(THEME_NAMES.map(n => THEMES[n].warn))
-  expect(await colours('90%')).toEqual(THEME_NAMES.map(() => 'error'))
+  const colours = async (v: RegExp) => (await p.findAll({ type: 'Text', text: v })).map(x => x.props.color)
+  expect(await colours(/^30%$/)).toEqual(THEME_NAMES.map(n => THEMES[n].good))
+  expect(await colours(/^70%$/)).toEqual(THEME_NAMES.map(n => THEMES[n].warn))
+  expect(await colours(/^90%$/)).toEqual(THEME_NAMES.map(() => 'error'))
   await p.unmount()
 })
 
