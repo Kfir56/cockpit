@@ -1211,6 +1211,19 @@ test('a model switch that has to wait says so instead of naming the old model', 
   expect(toasts.at(-1)).toMatch(/Switching to Opus/)
   // one click: the row closes as the switch starts
   expect(await ui.find({ type: 'Button', key: 'pick-model-opus' })).toBe(undefined)
+  // and the chip shows the pick right away
+  expect((await ui.find({ type: 'Button', key: 'model' }))?.props.label).toMatch(/^Opus.*…$/)
+  await ui.unmount()
+})
+
+test('a refused model switch leaves the chip on the real model', async ($, on) => {
+  stubEngine(on, { model: 'claude-sonnet-5-5' })
+  on('command.run', () => { throw new Error('no access') })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'model' })
+  await ui.press({ key: 'pick-model-fable' })
+  expect((await ui.find({ type: 'Button', key: 'model' }))?.props.label).toMatch(/^Sonnet 5\.5(?!.*…)/)
   await ui.unmount()
 })
 
