@@ -1550,6 +1550,62 @@ test('settings switches are green when on and plain when off', async ($, on) => 
   await p.unmount()
 })
 
+test('a new session shows the context estimate and the last limits before any reply', async ($, on) => {
+  const saved = USAGE.rateLimits
+  USAGE.rateLimits = []
+  try {
+    const lastLimits = [
+      { kind: 'five_hour', percent: 63, resetsAt: new Date(Date.now() - 60_000).toISOString() },
+      { kind: 'seven_day', percent: 44, resetsAt: new Date(Date.now() + 86_400_000).toISOString() },
+    ]
+    const context = { window: 200000, breakdown: { rawMaxTokens: 200000, totalTokens: 24000 } }
+    stubEngine(on, { store: { lastLimits }, context })
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    const shown = (await ui.findAll({ type: 'Text', text: /^\d+%$/ })).map(x => x.text)
+    // The 5h window has reset since, so it starts at 0.
+    expect(shown).toEqual(['12%', '0%', '44%'])
+    await ui.press({ key: 'toggle' })
+    expect(await ui.find({ type: 'Text', text: /^Limits from your last session/ })).toBeDefined()
+    // The first reply brings the real ones.
+    USAGE.rateLimits = saved
+    await $.session.measure({ ...USAGE, changed: [] })
+    expect(await ui.find({ type: 'Text', text: '40%' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^Limits from your last session/ })).toBe(undefined)
+    await ui.unmount()
+  } finally {
+    USAGE.rateLimits = saved
+  }
+})
+
+test('an account without limits shows none after a reply, whatever was seen before', async ($, on) => {
+  const saved = USAGE.rateLimits
+  USAGE.rateLimits = []
+  try {
+    stubEngine(on, { store: { lastLimits: [{ kind: 'seven_day', percent: 44 }] } })
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await ui.find({ type: 'Text', text: '44%' })).toBe(undefined)
+    await ui.unmount()
+  } finally {
+    USAGE.rateLimits = saved
+  }
+})
+
+test('the model chip follows a switch made anywhere, at once', async ($, on) => {
+  // Its own clock: the stubbed 30s tick fires at once and would read the stub's model back in.
+  stubEngine(on, { model: 'claude-sonnet-5-6', ownClock: true })
+  mock.clock(on, { now: Date.now() })
+  on('classic.PostModelSwitch', () => ({}))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.classic.PostModelSwitch({ from_model: 'claude-sonnet-5-6', to_model: 'claude-opus-5-6', requested_model: 'opus', source: 'command' })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Button', key: 'model' }))?.props.label).toMatch(/^Opus 5\.6/)
+  await ui.press({ key: 'model' })
+  expect(await ui.find({ type: 'Text', text: /own model label below can keep the old name/ })).toBeDefined()
+  await ui.unmount()
+})
+
 test('the details card says when there is no limit reading yet', async ($, on) => {
   const saved = USAGE.rateLimits
   USAGE.rateLimits = []

@@ -149,8 +149,8 @@ Every chip can be turned off with `/band off <chip>`.
 
 | Chip | What it tells you |
 | --- | --- |
-| Context | How full the conversation is, measured against the size Claude Code compacts at (the same as `/context`). Green is fine, orange from 60%, red from 85%. From 80% a Compact button appears: it shrinks the conversation to make room. |
-| Limits (5h and week) | How much of your 5-hour and weekly usage is spent. Orange from 60%, red from 85%, when each resets, and a warning when you are ahead of an even pace or will run out (the weekly one from half used). Shows – until Claude first replies, and stays – with an API key, which has no such limits. |
+| Context | How full the conversation is, measured against the size Claude Code compacts at (the same as `/context`). Before the first reply it is Claude Code's own estimate. Green is fine, orange from 60%, red from 85%. From 80% a Compact button appears: it shrinks the conversation to make room. |
+| Limits (5h and week) | How much of your 5-hour and weekly usage is spent. Orange from 60%, red from 85%, when each resets, and a warning when you are ahead of an even pace or will run out (the weekly one from half used). A new session starts with the last limits seen and updates when Claude replies. The very first session shows – until then, and it stays – with an API key, which has no such limits. |
 | Cache | Replies are cheaper and faster while it's warm. Orange means it's about to cool. Once cold, it shows how many tokens the next reply rereads. |
 | Cost | What this session has cost so far, in dollars at API prices, and what the last prompt added. On a Pro or Max plan it is an estimate, not a bill. |
 | Risk | A red warning when Claude does something hard to undo, like a force push or a recursive delete. Most warnings clear on your next prompt; "bypass permissions on" stays while that mode is on, checked at each prompt. The ✕ hides a warning until a new risky action (for bypass, until the mode changes). |
@@ -159,7 +159,7 @@ Every chip can be turned off with `/band off <chip>`.
 | Git | The branch you are on and how many lines are uncommitted. Hidden outside a git folder. |
 | Timer | "Working" counts up while Claude answers; "Last reply" is how long the last answer took. |
 | Updates | Shows when a newer Claude Code or cockpit is out. Red means Claude Code is too old for the band. |
-| Model | The model and thinking level this session uses. Click it to switch. Claude Code also saves the pick as your default for new sessions; to switch only this one, type `/model` and press `s`. A switch asked for while Claude is working lands when the turn ends, and the chip follows. |
+| Model | The model and thinking level this session uses. Click it to switch. In a terminal, Claude Code also saves the pick as your default for new sessions; to switch only this one, type `/model` and press `s`. In the desktop app, the app's own label below the message box can keep the old name after a switch ([known Claude app bug](https://github.com/anthropics/claude-code/issues/103205)); the band shows the model that really runs. A switch asked for while Claude is working lands when the turn ends, and the chip follows. |
 | Modes | Modes that plugins add (like caveman). A filled dot is on, an empty dot is off. Click one to switch it. |
 | Time | "Session": how long this session has been open. |
 | Counts | Prompts sent, tools Claude ran and files it touched in this session. A count shows once it is above zero. |
@@ -290,6 +290,7 @@ It only sees the current session, so totals, streaks and records stay with the b
 **Something looks off?**
 
 - **Limits show `–`**: they appear after Claude's first reply. With an API key they stay `–`, because it has no 5-hour or weekly limit.
+- **Clicks do nothing in a terminal**: buttons need Claude Code's fullscreen mode. Type `/tui fullscreen`.
 - **An update or a setting does not show**: restart Claude Code. `/band updates` tells you which cockpit version is running.
 - **The buddy picker does not open from cockpit**: type `/buddy` in the message box and press Enter. Claude Code does not let a mod open it.
 

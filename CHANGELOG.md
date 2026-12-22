@@ -2,6 +2,16 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.26.4
+
+### Changed
+- **A new session shows its figures before the first prompt.** Context starts with Claude Code's own estimate, and the 5h and weekly limits start with the last ones seen, until Claude replies. Details says when the limits are from an earlier session.
+- The Context meter shows an estimate right after a compact instead of `–`.
+- In the desktop app, the model picker says that the app's own label below can keep the old model name. The app does not hear of a switch made by a mod (anthropics/claude-code#103205).
+
+### Fixed
+- The model chip follows every switch at once, and shows the model each request really runs on.
+
 ## 0.26.3
 
 ### Fixed

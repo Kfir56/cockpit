@@ -374,17 +374,35 @@ async function bankNow($: EngineInterface) {
  * under the model's full window (400k of 1M), so the plain percent would promise room that is not there.
  */
 async function toCompactWindow($: EngineInterface, u: Usage): Promise<Usage> {
-  const max = (await $.session.usage({ breakdown: 'summary' }).catch(() => undefined))?.context.breakdown?.rawMaxTokens
-  if (!max || max >= u.context.window) return u
-  const { tokens } = u.context
-  return { ...u, context: { tokens, window: max, percent: tokens == null ? undefined : (tokens / max) * 100 } }
+  const b = (await $.session.usage({ breakdown: 'summary' }).catch(() => undefined))?.context.breakdown
+  if (!b?.rawMaxTokens || (b.rawMaxTokens >= u.context.window && u.context.tokens != null)) return u
+  // Before the first reply, and right after a compact, there is no count yet: Claude Code's own estimate stands in.
+  const tokens = u.context.tokens ?? b.totalTokens
+  const window = Math.min(b.rawMaxTokens, u.context.window)
+  return { ...u, context: { tokens, window, percent: tokens == null ? undefined : (tokens / window) * 100 } }
+}
+
+/**
+ * Claude Code learns the limits from a reply, so a new session has none. They belong to the account,
+ * so the last ones seen stand in until then; a window that has reset since starts at 0.
+ */
+async function withLastLimits($: EngineInterface, u: Usage): Promise<Usage> {
+  const kept = ((await $.store.get('lastLimits')) ?? []) as Limit[]
+  if (u.limits.length) {
+    if (JSON.stringify(kept) !== JSON.stringify(u.limits)) await $.store.set('lastLimits', u.limits)
+    return u
+  }
+  // A reply that came without limits: this account has none.
+  if (u.context.tokens != null || !Array.isArray(kept) || !kept.length) return u
+  const t = Date.now()
+  return { ...u, isLimitsOld: true, limits: kept.map(l => (l.resetsAt && Date.parse(l.resetsAt) <= t ? { kind: l.kind, percent: 0 } : l)) }
 }
 
 /** Stores a reading, starts the 5h pace over when that window resets, and raises threshold toasts. */
 async function remember($: EngineInterface, reading: Usage) {
-  const u = await toCompactWindow($, reading)
+  const u = await toCompactWindow($, await withLastLimits($, reading))
   await update($, usage, () => u)
-  const five = u.limits.find(l => l.kind === 'five_hour')
+  const five = u.isLimitsOld ? undefined : u.limits.find(l => l.kind === 'five_hour')
   if (five) {
     await update($, pace, p =>
       p && p.resetsAt === five.resetsAt && p.percent <= five.percent
@@ -400,7 +418,7 @@ async function remember($: EngineInterface, reading: Usage) {
 
   const readings = [
     { kind: 'context', percent: ctx, window: 'session' },
-    ...u.limits.map(l => ({ kind: l.kind, percent: l.percent as number | undefined, window: l.resetsAt ?? '' })),
+    ...(u.isLimitsOld ? [] : u.limits).map(l => ({ kind: l.kind, percent: l.percent as number | undefined, window: l.resetsAt ?? '' })),
   ]
   const p = await getPrefs($)
   if (!p.alerts) return
@@ -696,7 +714,7 @@ async function readEffort($: EngineInterface): Promise<string | null> {
  */
 async function refillLimits($: EngineInterface) {
   const prev = await read($, usage)
-  if (prev && prev.limits.length) return
+  if (prev?.limits.length && !prev.isLimitsOld) return
   const u = await $.session.usage()
   if (u.rateLimits.length) await remember($, toUsage(u, prev?.startedAt ?? u.startedAt))
 }
@@ -769,9 +787,9 @@ async function autoCompact($: EngineInterface) {
  * A pick in the model row: closes the row at once and switches. Its button does not wait for this:
  * Claude Code may ask "Switch model?", and a press that takes over 10 seconds is reported as an error.
  */
-async function pickNow($: EngineInterface, pick: { model?: string; effort?: string }) {
+async function pickNow($: EngineInterface, pick: { model?: string; effort?: string }, surface: string) {
   await update($, picker, () => false)
-  await switchSession($, pick)
+  await switchSession($, pick, surface)
 }
 
 /** Adds a sentence to the end of what is typed. */
@@ -837,7 +855,7 @@ async function refreshEffort($: EngineInterface) {
  * Changes the session's own model and effort, as typing /model and /effort
  * would; both run once the session is idle. Reports what the engine said.
  */
-async function switchSession($: EngineInterface, pick: { model?: string; effort?: string }) {
+async function switchSession($: EngineInterface, pick: { model?: string; effort?: string }, surface: string) {
   // Shown on the chip at once: the command itself waits until the session is idle.
   await update($, switching, () => pick)
   let isFailed = false
@@ -874,7 +892,9 @@ async function switchSession($: EngineInterface, pick: { model?: string; effort?
   }
   await update($, switching, () => null)
   const now = [id ? modelName(id) : undefined, eff ?? undefined].filter(Boolean).join(' · ')
-  $.ui.toast(`Now on ${now || 'unknown'}${said.length ? ` — ${said.join(' / ')}` : ''}`, { place: 'bar', key: 'usage-switch' })
+  // The desktop app does not hear of a switch made by a mod (anthropics/claude-code#103205).
+  const stale = surface === 'desktop' && pick.model && !isFailed ? '. The app\'s own label below can still show the old model' : ''
+  $.ui.toast(`Now on ${now || 'unknown'}${said.length ? ` — ${said.join(' / ')}` : ''}${stale}`, { place: 'bar', key: 'usage-switch' })
 }
 
 /** Skills that CLAUDE.md or a plugin hook asks Claude to use every session. */
@@ -1158,6 +1178,7 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
         clamp(x.percent),
       )
     }),
+    u.isLimitsOld && has('limits') ? emptyRow('d-limits-old', '', 'Limits from your last session. They update when Claude replies.') : null,
     u.cache && has('cache')
       ? line(
           'd-cache',
@@ -1663,6 +1684,12 @@ export const register: Register = on => {
     return next(e)
   }).catch(($, e, next) => next(e))
 
+  // However the model was switched, the chip follows at once.
+  on('classic.PostModelSwitch', async ($, e, next) => {
+    if (e.to_model) await update($, model, () => modelName(e.to_model))
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
   on('turn.start', async ($, e, next) => {
     if (!e.agentId) {
       const t = Date.now()
@@ -1760,6 +1787,8 @@ export const register: Register = on => {
   // Remembers the effort level each request used, for the band.
   on('turn.step', async function* ($, e, next) {
     if (e.agentId) return yield* next(e)
+    // What the request really runs on.
+    if (e.model) await update($, model, () => modelName(e.model))
     if (e.effort != null) await update($, effortNow, () => String(e.effort))
     return yield* next(e)
   })
@@ -2664,7 +2693,7 @@ export const register: Register = on => {
           key="model-use"
           plain
           label={isSameModel ? `Set thinking to ${fit.effort}` : `Switch to ${fitLabel}`}
-          onPress={() => void switchSession($, { model: isSameModel ? undefined : fit.model, effort: fit.effort })}
+          onPress={() => void switchSession($, { model: isSameModel ? undefined : fit.model, effort: fit.effort }, e.surface)}
         />
       </Box>
     ) : null
@@ -2686,16 +2715,20 @@ export const register: Register = on => {
         <Box key="picker-models" flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm">
           <Text size="caption" dimColor>Model</Text>
           {MODELS.map(m => (
-            <Button key={`pick-model-${m}`} plain dimColor={!nowModel.startsWith(m)} label={cap(m)} onPress={() => void pickNow($, { model: m })} />
+            <Button key={`pick-model-${m}`} plain dimColor={!nowModel.startsWith(m)} label={cap(m)} onPress={() => void pickNow($, { model: m }, e.surface)} />
           ))}
         </Box>
         <Box key="picker-efforts" flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm">
           <Text size="caption" dimColor>Thinking</Text>
           {EFFORTS.map(x => (
-            <Button key={`pick-effort-${x}`} plain dimColor={nowEffort !== x} label={x} onPress={() => void pickNow($, { effort: x })} />
+            <Button key={`pick-effort-${x}`} plain dimColor={nowEffort !== x} label={x} onPress={() => void pickNow($, { effort: x }, e.surface)} />
           ))}
         </Box>
-        <Text key="picker-note" size="caption" dimColor>Also becomes your default for new sessions. For this session only, type /model and press s.</Text>
+        <Text key="picker-note" size="caption" dimColor>
+          {e.surface === 'desktop'
+            ? 'Switches this chat at once. The app\'s own model label below can keep the old name; typing /model and the name yourself updates it too.'
+            : 'Also becomes your default for new sessions. For this session only, type /model and press s.'}
+        </Text>
       </Box>
     ) : null
     const fiveLeft = five?.resetsAt ? span(minsUntil(Date.parse(five.resetsAt), t)) : undefined
