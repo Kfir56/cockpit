@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { expect, test } from 'claude-code/testing'
 import { improveRequest } from '../hooks/improve'
-import { pickModel } from '../hooks/suggest'
+import { pickModel } from '../hooks/fit'
 
 const HARD_TASK = 'Find the root cause of the race condition in the payment queue, then redesign it so it stays correct with several workers.'
 

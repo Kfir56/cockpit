@@ -38,7 +38,7 @@ with nothing to say stays hidden.
 
 - **💡 Suggestions**: skills and connectors that fit the prompt. Click one to put it in front of your text.
 - **✎ Tips**: when a prompt looks too vague to act on ("fix it", a bug with no file or error).
-- **🧠 Model and thinking**: a fit for the prompt (Haiku for quick questions, Sonnet for everyday work and bug fixes, Opus for hard or long jobs), judged on the whole prompt,, with a button that switches the session to it. It stays quiet on Fable.
+- **🧠 Model and thinking**: a fit for the prompt (Haiku for quick questions, Sonnet for everyday work and bug fixes, Opus for hard or long jobs), judged on the whole prompt, with a button that switches the session to it. It stays quiet on Fable. It reads English, Hebrew, Arabic, Russian, Spanish, French, German, Portuguese, Chinese and Japanese, skips pasted code and logs, and says nothing when it is unsure.
 - **Improve this prompt**: rewrites what you typed to fit the model and thinking level you are on, with Undo. It runs only when you click it, and uses a little of your limit (one small Haiku call).
 - **⚠ Big-job warning**: when the prompt reads like a long task and the 5h limit is nearly used.
 
