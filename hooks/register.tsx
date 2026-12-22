@@ -477,7 +477,8 @@ const toolLabel = (name: string) => {
 }
 
 /** Skill descriptions are written for Claude ("You MUST use this before any creative work"); this keeps the part that tells a person when it helps. */
-const skillAbout = (text = '') => text.replace(/^(you must |always )?use (this )?(skill )?(?=(before|when|whenever|for|on|to)\b)/i, '')
+const skillAbout = (text = '') =>
+  text.replace(/^(you must |always )?use (this )?(skill )?(?=(before|when|whenever|for|on|to)\b)/i, '').replace(/^[a-z]/, c => c.toUpperCase())
 
 const titleCase = (w: string) => w.replace(/[-_]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase()).trim()
 
@@ -1077,7 +1078,7 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
     !has('session') ? null : line(
       'd-session',
       'Session',
-      `${span(hereMins)} · ${s.turns} prompts · ${s.tools} tool calls${topTools.length ? ` (mostly ${topTools.slice(0, 3).map(([n]) => n).join(', ')})` : ''}`,
+      `${span(hereMins)} · ${s.turns} prompt${s.turns === 1 ? '' : 's'} · ${s.tools} tool call${s.tools === 1 ? '' : 's'}${topTools.length ? ` (mostly ${topTools.slice(0, 3).map(([n]) => n).join(', ')})` : ''}`,
       [lastUsd != null && `last prompt ${usd(lastUsd)}`, perHour != null && `${usd(perHour)}/h`, perPrompt != null && `${usd(perPrompt)}/prompt`].filter(Boolean).join(' · ') || undefined,
     ),
       changesLine,
@@ -2347,7 +2348,7 @@ export const register: Register = on => {
     if (shows('changes') && !isRunning && changed.length) {
       const plus = changed.reduce((a, c) => a + (c.added ?? 0), 0)
       const minus = changed.reduce((a, c) => a + (c.removed ?? 0), 0)
-      const label = `✎ ${changed.length} file${changed.length === 1 ? '' : 's'}${plus || minus ? ` +${plus} −${minus}` : ''}`
+      const label = `${isTerminal ? '✎  ' : '✎ '}${changed.length} file${changed.length === 1 ? '' : 's'}${plus || minus ? ` +${plus} −${minus}` : ''}`
       add(
         1,
         3,
@@ -2556,7 +2557,7 @@ export const register: Register = on => {
           {limitWarn ? (
             <Text key="hint-limit" size="caption" color={hue('warn')}>{`⚠ ${limitWarn}`}</Text>
           ) : null}
-          {advice?.tip ? <Text key="hint-tip" size="caption" dimColor>{`✎ ${advice.tip}`}</Text> : null}
+          {advice?.tip ? <Text key="hint-tip" size="caption" dimColor>{`${isTerminal ? '✎  ' : '✎ '}${advice.tip}`}</Text> : null}
           {advice?.add ? (
             <Box key="hint-add" flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm">
               <Button key="advice-add" plain label={`+ ${advice.add}`} onPress={() => addToDraft($, advice.add!)} />
