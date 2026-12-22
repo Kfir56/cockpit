@@ -18,11 +18,12 @@ import type { Chip, Day, Life, Lifetime, Limit, Pace, Prefs, Records, Stats, Usa
 
 // One meter bar, shared by the band and the theme preview in Settings.
 // A bar needs a fill even when the theme draws the role plain. A terminal draws a thin line, so bars on
-// neighbouring rows do not melt into one block, and fills one whole cell even at 5%.
+// neighbouring rows do not melt into one block, fills one
+// whole cell even at 5%, and looks full only at 100%.
 const BAR_W = 5
 function themedBar({ Box, Text }: any, th: ThemeName, surface: string, pct: number, w = BAR_W) {
   if (surface === 'terminal') {
-    const n = pct ? Math.max(1, Math.round((pct / 100) * w)) : 0
+    const n = pct ? Math.min(pct < 100 ? w - 1 : w, Math.max(1, Math.round((pct / 100) * w))) : 0
     return (
       <Box flexDirection="row" flexShrink={0}>
         {n ? <Text color={color(th, roleFor(pct), surface)}>{'━'.repeat(n)}</Text> : null}
