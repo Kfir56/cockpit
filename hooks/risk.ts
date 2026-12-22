@@ -122,6 +122,10 @@ function gitRisk(args: Part): string | undefined {
       return hasFlag(rest, /f/, '--force') && !hasFlag(rest, /n/, '--dry-run') ? 'discards changes' : undefined
     case 'checkout':
       return rest.includes('--') || rest.includes('.') || hasFlag(rest, /f/, '--force') ? 'discards changes' : undefined
+    case 'switch':
+      return hasFlag(rest, /f/, '--force', '--discard-changes') ? 'discards changes' : undefined
+    case 'stash':
+      return rest[0] === 'drop' || rest[0] === 'clear' ? 'discards changes' : undefined
     case 'restore':
       return hasFlag(rest, /S/, '--staged') && !hasFlag(rest, /W/, '--worktree') ? undefined : 'discards changes'
   }
@@ -198,13 +202,15 @@ function commandRisks(cmd: string, depth = 0): string[] {
       const verbs = args.filter(a => !a.startsWith('-'))
       found.push(verbs[0] === 'publish' || (verbs[0] === 'npm' && verbs[1] === 'publish') ? 'npm publish' : undefined)
     } else if (name === 'find') {
+      if (args.includes('-delete')) found.push('recursive delete')
       const at = args.findIndex(a => a === '-exec' || a === '-execdir')
       if (at >= 0) found.push(...commandRisks(args.slice(at + 1).join(' '), depth + 1))
     } else if (/^(ba|z|da)?sh$|^cmd$|^powershell$|^pwsh$/.test(name)) {
       // The text after -c is a command of its own.
       const at = lower.findIndex(a => /^-\w*c$|^\/c$|^-command$/.test(a))
       if (at >= 0) found.push(...commandRisks(args.slice(at + 1).join(' '), depth + 1))
-    } else found.push(cloudRisk(name, args))
+    } else if (name === 'dropdb' || (name === 'prisma' && lower[0] === 'migrate' && lower[1] === 'reset')) found.push(args.includes('--help') ? undefined : 'drops data')
+    else found.push(cloudRisk(name, args))
     // The SQL can come from a flag, a pipe or a heredoc, so the whole command is read. Also finds psql behind docker exec.
     if ((SQL_TOOLS.has(name) || (name === 'docker' && args.some(a => SQL_TOOLS.has(nameOf(a))))) && DROPS.test(cmd)) found.push('drops data')
   }
@@ -217,5 +223,7 @@ export function risksOf(tool: string, input: Record<string, unknown>): string[] 
   if (typeof input.command === 'string' && input.command) return commandRisks(input.command)
   const file = typeof input.file_path === 'string' ? input.file_path : ''
   if (EDIT_TOOLS.has(tool) && /(^|[\\/])\.env(\.|$)/.test(file) && !/\.(example|sample|template)$/.test(file)) return ['edits .env']
+  // A database connector, such as Supabase's execute_sql.
+  if (/^mcp__.*(sql|migration)/i.test(tool) && typeof input.query === 'string' && DROPS.test(input.query)) return ['drops data']
   return /deploy/i.test(tool) && !/list|get|read/i.test(tool) ? ['deploy'] : []
 }

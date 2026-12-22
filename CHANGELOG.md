@@ -2,6 +2,25 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.26.0
+
+### Added
+- More risky actions get a warning: `git switch --discard-changes`, `git stash drop` and `clear`, `find -delete`, `dropdb`, `prisma migrate reset`, and a database connector that drops a table.
+- The Updates pane says how to turn on auto-update for cockpit.
+
+### Changed
+- When only the thinking level should change, the button says "Set thinking to high" instead of naming the model you are already on.
+- Buttons on the band, in the details and in Settings use the same small type as the text beside them, and the chosen preset has the theme's colour like every other switch.
+- Mode chips follow the theme. They were green in every theme.
+- The Cost chip explains that on a Pro or Max plan it is an estimate at API prices, not a bill.
+
+### Fixed
+- **"bypass permissions on" was missed when the mode was changed during a session**, with Shift+Tab or `--dangerously-skip-permissions`. It is now checked at each prompt.
+- **Off-topic skill suggestions**: an everyday word such as "write" or "review" in a skill's name is no longer enough to suggest it.
+- **On a computer without Node.js, cockpit never said it had an update.**
+- A streak could be off by a day around a clock change.
+- Line counts were missing for files with names outside English, and could come from another file with a similar name.
+
 ## 0.25.0
 
 ### Added

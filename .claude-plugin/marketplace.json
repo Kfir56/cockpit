@@ -2,5 +2,5 @@
   "name": "cockpit",
   "owner": { "name": "Kfir56" },
   "description": "Cockpit: a slim band above the Claude Code prompt with usage meters, prompt suggestions and session tools",
-  "plugins": [{ "name": "cockpit", "source": "./" }]
+  "plugins": [{ "name": "cockpit", "source": "./", "description": "A slim band above the prompt: limits, context, cost, risk warnings and help while you type" }]
 }

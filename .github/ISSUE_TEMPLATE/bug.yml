@@ -1,0 +1,31 @@
+name: Something is broken
+description: The band, a pane or a setting does not work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: A picture helps. Hide anything private in it first.
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where do you use Claude Code?
+      options: [Desktop app, Terminal, VS Code]
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: "`/band updates` shows both"
+      placeholder: Claude Code 2.1.356, cockpit 0.26.0
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Computer
+      placeholder: Windows 11, macOS 26, Ubuntu 24.04

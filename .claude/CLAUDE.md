@@ -11,7 +11,7 @@ A Claude Code mod: a band above the prompt. Public repo: https://github.com/Kfir
 ## Files
 
 - `hooks/register.tsx`: the band, panes, `/band` command and every hook.
-- `hooks/prefs.ts`: settings shape and defaults. `hooks/suggest.ts`: typing suggestions and model pick.
+- `hooks/prefs.ts`: settings shape and defaults. `hooks/suggest.ts`: skill and connector suggestions. `hooks/fit.ts`: model pick. `hooks/risk.ts`: risk rules.
 - `types/index.d.ts`: the `$.state` contract. Every atom the module uses is declared here.
 - `tests/band.test.tsx`: tests. `.claude-plugin/plugin.json`: manifest. `.claude-plugin/marketplace.json`: makes the repo installable.
 - `.claude-plugin/types/` is written by the engine and ignored by git.
@@ -27,6 +27,6 @@ A Claude Code mod: a band above the prompt. Public repo: https://github.com/Kfir
    npx -y -p typescript tsc -p .claude-plugin/types/tsconfig.json --noEmit
    ```
 4. Add or update a test for each behaviour you change.
-5. Bump `version` in `.claude-plugin/plugin.json` for each release (0.x.y), and update `README.md` when what the user sees changes.
+5. For each release (0.x.y), bump `version` in `.claude-plugin/plugin.json` and `COCKPIT_VERSION` in `hooks/updates.ts`, add the version to `CHANGELOG.md`, and update `README.md` when what the user sees changes.
 6. Commit with a short message, then push. Never force-push `main`.
 7. Never commit secrets, personal paths or data. The repo is public.

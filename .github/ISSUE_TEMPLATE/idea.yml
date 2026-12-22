@@ -1,0 +1,10 @@
+name: An idea
+description: Something cockpit could show or do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you go looking for today that the band could show?
+    validations:
+      required: true

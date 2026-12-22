@@ -30,6 +30,9 @@ const STOP = new Set(
   ),
 )
 
+/** Everyday verbs that sit in many skill names. Alone they say too little: "write a test" is not about a writing skill. */
+const GENERIC = new Set('review write writing plan planning create creating build building test testing update design code data start analyze management using file files'.split(' '))
+
 /** Lowercase words of 3+ letters in any alphabet (2+ in Hebrew), stop words out. */
 export const words = (text: string) =>
   (text.toLowerCase().match(/[\u0590-\u05ff]{2,}|\p{L}[\p{L}\p{N}]{2,}/gu) ?? []).filter(w => !STOP.has(w))
@@ -53,7 +56,8 @@ function indexOf(skills: SkillEntry[]): Index {
 
 /**
  * The best few skills and connectors for a draft. A skill needs its name in the
- * draft, or two rare description words; words most skills share count for nothing.
+ * draft, or two rare description words; words most skills share count for nothing,
+ * and an everyday verb in the name ("write", "review") needs a second word with it.
  */
 export function suggest(
   draft: string,
@@ -74,7 +78,11 @@ export function suggest(
     let score = 0
     let descHits = 0
     for (const w of ws) {
-      if (d.name.has(w)) score += 3
+      // A generic word counts like a word from the description, unless it is the whole name.
+      if (d.name.has(w) && GENERIC.has(w) && d.name.size > 1) {
+        descHits += 1
+        score += 1
+      } else if (d.name.has(w)) score += 3
       else if (d.desc.has(w) && (idx.df.get(w) ?? 0) <= common) {
         descHits += 1
         score += 1

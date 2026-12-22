@@ -1,1 +1,37 @@
-{ "name": "cockpit", "version": "0.25.0", "description": "A slim band above the prompt: usage meters, skill suggestions while you type, what changed, risk warnings, update checks, saved prompts and a session recap", "types": "./types/index.d.ts", "network": { "hosts": ["registry.npmjs.org", "raw.githubusercontent.com"] } }
+{
+  "name": "cockpit",
+  "displayName": "Cockpit",
+  "version": "0.26.0",
+  "description": "A slim band above the prompt: usage meters, skill suggestions while you type, what changed, risk warnings, update checks, saved prompts and a session recap",
+  "author": {
+    "name": "Kfir56",
+    "url": "https://github.com/Kfir56"
+  },
+  "homepage": "https://github.com/Kfir56/cockpit#readme",
+  "repository": "https://github.com/Kfir56/cockpit",
+  "license": "MIT",
+  "keywords": [
+    "mod",
+    "usage",
+    "limits",
+    "context",
+    "cost",
+    "statusline",
+    "skills",
+    "safety"
+  ],
+  "engines": {
+    "claude-code": ">=2.1.352"
+  },
+  "icon": "./.claude-plugin/icon.png",
+  "documentationUrl": "https://github.com/Kfir56/cockpit#readme",
+  "supportUrl": "https://github.com/Kfir56/cockpit/issues",
+  "privacyPolicyUrl": "https://github.com/Kfir56/cockpit#-privacy",
+  "types": "./types/index.d.ts",
+  "network": {
+    "hosts": [
+      "registry.npmjs.org",
+      "raw.githubusercontent.com"
+    ]
+  }
+}
