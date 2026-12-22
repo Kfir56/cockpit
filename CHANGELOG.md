@@ -2,6 +2,24 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.23.0
+
+### Added
+- **Details pane**: `/band details` opens the details beside the chat. In a terminal, ▸ opens it too: the card under the band had room for only its last lines there.
+- Context and limits have meter bars in the details.
+
+### Changed
+- In a terminal, Settings has a blank line between sections.
+- In a terminal the details leave a blank line between sections and list connectors by name only, so they take a line or two.
+- In a terminal, meters are thin lines. Bars on neighbouring rows no longer melt into one block, and a low percent still shows.
+- A million tokens reads `1M`, not `1000k`.
+- With nothing risky, the details say "no warnings".
+
+### Fixed
+- A service connected both on claude.ai and on your computer showed twice in the details, once as "Claude Ai …". It shows once now.
+- In a terminal, a full row could run one chip into the next. Chips that do not fit now go to the second row.
+- **Context showed too much room left.** It was measured against the model's full window, while Claude Code may compact much earlier (at 400k of 1M). The meter, its alerts and the Compact button now use the same size as `/context`.
+
 ## 0.22.0
 
 ### Added

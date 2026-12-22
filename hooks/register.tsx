@@ -17,13 +17,23 @@ import type { AutoSkill, CardSection, FileChange, Todo } from '../types'
 import type { Chip, Day, Life, Lifetime, Limit, Pace, Prefs, Records, Stats, Usage } from '../types'
 
 // One meter bar, shared by the band and the theme preview in Settings.
-// A bar needs a fill even when the theme draws the role plain.
+// A bar needs a fill even when the theme draws the role plain. A terminal draws a thin line in half cells, so
+// bars on neighbouring rows do not melt into one block and 70% is shorter than 90%. Only 100% has no empty part.
 const BAR_W = 5
-function themedBar(Box: any, th: ThemeName, surface: string, pct: number, w = BAR_W) {
-  const size = surface === 'terminal' ? 1 : 0.3
+function themedBar({ Box, Text }: any, th: ThemeName, surface: string, pct: number, w = BAR_W) {
+  if (surface === 'terminal') {
+    const halves = pct ? Math.min(pct < 100 ? 2 * w - 2 : 2 * w, Math.max(1, Math.round((pct / 100) * 2 * w))) : 0
+    const n = Math.ceil(halves / 2)
+    return (
+      <Box flexDirection="row" flexShrink={0}>
+        {n ? <Text color={color(th, roleFor(pct), surface)}>{'━'.repeat(Math.floor(halves / 2)) + (halves % 2 ? '╸' : '')}</Text> : null}
+        {n < w ? <Text color={color(th, 'track', surface)}>{'━'.repeat(w - n)}</Text> : null}
+      </Box>
+    )
+  }
   return (
-    <Box width={w} height={size} backgroundColor={color(th, 'track', surface)}>
-      {pct ? <Box width={`${pct}%`} height={size} backgroundColor={color(th, roleFor(pct), surface) ?? 'text'} /> : null}
+    <Box width={w} height={0.3} backgroundColor={color(th, 'track', surface)}>
+      {pct ? <Box width={`${pct}%`} height={0.3} backgroundColor={color(th, roleFor(pct), surface) ?? 'text'} /> : null}
     </Box>
   )
 }
@@ -118,6 +128,7 @@ const SHORT: Record<string, string> = { Context: 'Ctx', Week: 'Wk' }
 const SETTINGS_PANE = 'usage-settings'
 const CHANGES_PANE = 'usage-changes'
 const AGENTS_PANE = 'usage-agents'
+const DETAILS_PANE = 'usage-details'
 const RECAP_PANE = 'usage-recap'
 const UPDATES_PANE = 'usage-updates'
 const CHANGELOG_URL = 'https://github.com/Kfir56/cockpit/blob/main/CHANGELOG.md'
@@ -157,7 +168,7 @@ const ACHIEVEMENTS: { id: string; name: string; test: (f: Facts) => boolean }[] 
 ]
 
 // ---- formatting ----
-const k = (n?: number) => (n == null ? '–' : n >= 1000 ? Math.round(n / 1000) + 'k' : String(n))
+const k = (n?: number) => (n == null ? '–' : n >= 999_500 ? `${+(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? Math.round(n / 1000) + 'k' : String(n))
 const span = (mins: number) => {
   const d = Math.floor(mins / 1440), hr = Math.floor((mins % 1440) / 60), m = Math.round(mins % 60)
   return d ? `${d}d ${hr}h` : hr ? `${hr}h ${m}m` : `${m}m`
@@ -323,8 +334,20 @@ async function bankNow($: EngineInterface) {
   }
 }
 
+/**
+ * Measures the context against the size Claude Code compacts at, as /context does. That can be well
+ * under the model's full window (400k of 1M), so the plain percent would promise room that is not there.
+ */
+async function toCompactWindow($: EngineInterface, u: Usage): Promise<Usage> {
+  const max = (await $.session.usage({ breakdown: 'summary' }).catch(() => undefined))?.context.breakdown?.rawMaxTokens
+  if (!max || max >= u.context.window) return u
+  const { tokens } = u.context
+  return { ...u, context: { tokens, window: max, percent: tokens == null ? undefined : (tokens / max) * 100 } }
+}
+
 /** Stores a reading, starts the 5h pace over when that window resets, and raises threshold toasts. */
-async function remember($: EngineInterface, u: Usage) {
+async function remember($: EngineInterface, reading: Usage) {
+  const u = await toCompactWindow($, reading)
   await update($, usage, () => u)
   const five = u.limits.find(l => l.kind === 'five_hour')
   if (five) {
@@ -495,12 +518,15 @@ async function refreshEnv($: EngineInterface) {
     if (!m || HIDDEN_SERVER.test(m[1]!)) continue
     byServer.set(m[1]!, [...(byServer.get(m[1]!) ?? []), m[2]!])
   }
-  const connectors = [...byServer].map(([id, names]) => {
+  // The same service can be connected twice, from claude.ai (`claude_ai_Notion`) and on this computer: one name, tools added up.
+  const byName = new Map<string, number>()
+  for (const [server, names] of byServer) {
+    const id = server.replace(/^claude_ai_/i, '')
     const hint = CONNECTOR_HINTS.find(([re]) => names.some(n => re.test(n)))?.[1]
     const name = FRIENDLY[id] ?? hint ?? guessName(id, names)
-    return { name, tools: names.length }
-  })
-  connectors.sort((a, b) => b.tools - a.tools)
+    byName.set(name, (byName.get(name) ?? 0) + names.length)
+  }
+  const connectors = [...byName].map(([name, tools]) => ({ name, tools })).sort((a, b) => b.tools - a.tools)
 
   const plugins = Object.entries((enabled ?? {}) as Record<string, unknown>)
     .filter(([, on]) => on === true)
@@ -871,6 +897,247 @@ function pinnedSection(names: string[]) {
   ].join('\n')
 }
 
+async function openDetails($: EngineInterface) {
+  await $.ui.open({ id: DETAILS_PANE, title: 'Details' })
+}
+
+/** What the band and the details both work out from one reading. */
+function figures(u: Usage, p5: Pace | null, tc: { lastUsd?: number }, t: number) {
+  const five = u.limits.find(x => x.kind === 'five_hour')
+  const fiveEta = five ? forecast(five, p5, t) : undefined
+  const cacheLeft = u.cache?.isWarm && u.cache.expiresAt ? minsUntil(u.cache.expiresAt, t) : undefined
+  return {
+    hereMins: minsUntil(t, u.startedAt),
+    five,
+    fiveEta,
+    etaOf: (x: Limit) => (x === five ? fiveEta : x.kind === 'seven_day' ? weekForecast(x, t) : undefined),
+    cacheLeft,
+    cacheWarm: !!u.cache?.isWarm && (cacheLeft == null || cacheLeft > 0),
+    // Under a cent says nothing.
+    lastUsd: tc.lastUsd != null && tc.lastUsd >= 0.005 ? tc.lastUsd : undefined,
+  }
+}
+
+// The details, by section: the card under the band, and the Details pane (a terminal gives the band too few rows for the card).
+async function detailRows($: EngineInterface, u: Usage, surface: string, cols: number, isPane: boolean, { Box, Text, Button }: any): Promise<RenderChildren[]> {
+  const pr = await getPrefs($)
+  const s = await read($, stats)
+  const l = await read($, life)
+  const tc = await read($, turn)
+  const p5 = await read($, pace)
+  const t = (await read($, now)) || Date.now()
+  const isTerminal = surface === 'terminal'
+  const isNarrow = cols < 46
+  const hue = (r: Role) => color(pr.theme, r, surface)
+  const { hereMins, etaOf, cacheLeft, cacheWarm, lastUsd } = figures(u, p5, tc, t)
+
+  const lead = (pct?: number) => (pct == null || pr.meters !== 'bar' ? null : themedBar({ Box, Text }, pr.theme, surface, pct, 10))
+  // A pane is too thin for a note beside its value, so there it goes under it.
+  const line = (key: string, label: string, value: string, note?: string, noteColor?: string, pct?: number) => {
+    const noteText = note ? <Text key={`${key}-note`} size="caption" tabular color={noteColor} dimColor={!noteColor} wrap={isPane || isNarrow ? 'wrap' : 'truncate'}>{note}</Text> : null
+    const top = (
+      <Box key={isPane || isNarrow ? `${key}-top` : key} flexDirection="row" gap="sm" alignItems="flex-start">
+        <Box width={isPane ? 11 : 10} flexShrink={0}><Text size="caption" dimColor>{label}</Text></Box>
+        {lead(pct)}
+        <Box flexShrink={1}><Text size="caption" tabular>{value}</Text></Box>
+        {noteText && !isPane && !isNarrow ? <Box flexShrink={0}>{noteText}</Box> : null}
+      </Box>
+    )
+    return isPane || isNarrow ? (
+      <Box key={key} flexDirection="column">
+        {top}
+        {noteText ? <Box paddingLeft={isPane ? 12 : 0}>{noteText}</Box> : null}
+      </Box>
+    ) : top
+  }
+
+  const emptyRow = (key: string, label: string, text: string) => (
+    <Box key={key} flexDirection="row" gap="sm" alignItems="flex-start">
+      <Box width={isPane ? 11 : 10} flexShrink={0}><Text size="caption" dimColor>{label}</Text></Box>
+      <Box flexShrink={1}>{emptyLine(Text, `${key}-text`, text)}</Box>
+    </Box>
+  )
+
+  const perHour = hereMins >= 5 && u.usd ? u.usd / (hereMins / 60) : undefined
+  const perPrompt = s.turns && u.usd ? u.usd / s.turns : undefined
+  const ctxHistory = await read($, history)
+  const ev = await read($, env)
+  const skillNames = (await read($, skillsUsed)).map(x => x.split(':').pop() ?? x)
+  const tally = new Map<string, number>()
+  for (const [name, n] of Object.entries(s.byTool ?? {})) {
+    const label = toolLabel(name) // also tidies counts an older version stored by full id
+    if (label) tally.set(label, (tally.get(label) ?? 0) + n)
+  }
+  const topTools = [...tally].sort((a, b) => b[1] - a[1]).slice(0, 5)
+
+  const has = (c: CardSection) => !pr.cardOff.includes(c)
+  const head = (key: string, text: string) => (
+    <Box key={key} paddingTop={!isTerminal ? 'xs' : key === 'h-room' ? 0 : 1}>
+      <Text size="caption" weight="semibold" color={hue('accent')}>{text}</Text>
+    </Box>
+  )
+  const group = (key: string, text: string, rows: RenderChildren[]) => {
+    const shown = rows.flat().filter(Boolean)
+    return shown.length ? [head(`h-${key}`, text), ...shown] : []
+  }
+  const riskCard = await riskState($, pr.riskOff)
+  const changedNow = await read($, lastTurn)
+  const changedPlus = changedNow.reduce((n, c) => n + (c.added ?? 0), 0)
+  const changedMinus = changedNow.reduce((n, c) => n + (c.removed ?? 0), 0)
+  const changesLine = !has('session') ? null : (
+    <Box key="d-changes" flexDirection="row" flexWrap="wrap" gap="sm" alignItems="center">
+      <Box width={isPane ? 11 : 10} flexShrink={0}><Text size="caption" dimColor>Changes</Text></Box>
+      <Text size="caption" tabular>
+        {changedNow.length ? `✎ ${changedNow.length} file${changedNow.length === 1 ? '' : 's'}${changedPlus || changedMinus ? ` +${changedPlus} −${changedMinus}` : ''}` : 'No changes yet.'}
+      </Text>
+      <Button key="card-see" plain dimColor label="[see]" onPress={() => void $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' })} />
+      <Text size="caption" color={riskCard.shown.length ? 'error' : undefined} dimColor={!riskCard.shown.length}>
+        {riskCard.shown.length ? `⚠ ${riskCard.shown.join(' · ')}` : riskCard.all.length ? `⚠ ${riskCard.all.join(' · ')} (hidden)` : 'no warnings'}
+      </Text>
+    </Box>
+  )
+  const ctxLeft = u.context.tokens != null ? k(Math.max(0, u.context.window - u.context.tokens)) : undefined
+  const ctxNote = (
+    <Text size="caption" dimColor>
+      {isPane ? (ctxLeft ? `${ctxLeft} left before it compacts` : 'fills as you chat') : `${ctxLeft ? `${ctxLeft} left · ` : ''}conversation memory, compacts near full`}
+    </Text>
+  )
+  return [
+    ...group('room', 'Room left', [
+    !has('context') ? null : <Box key="d-ctx" flexDirection="row" flexWrap="wrap" gap="sm" alignItems="center">
+      <Box width={isPane ? 11 : 10} flexShrink={0}><Text size="caption" dimColor>Context</Text></Box>
+      {lead(u.context.percent == null ? undefined : clamp(u.context.percent))}
+      <Text size="caption" tabular>{`${k(u.context.tokens)} of ${k(u.context.window)} tokens`}</Text>
+      {ctxHistory.length > 1 ? (
+        <Box mono><Text size="caption" color={hue(roleFor(clamp(ctxHistory[ctxHistory.length - 1] ?? 0)))}>{sparkline(ctxHistory)}</Text></Box>
+      ) : null}
+      {isPane ? null : ctxNote}
+    </Box>,
+    has('context') && isPane ? <Box key="d-ctx-note" paddingLeft={12}>{ctxNote}</Box> : null,
+    has('limits') && !u.limits.length
+      ? emptyRow('d-limits-none', 'Limits', 'No limits yet. They show after Claude replies.')
+      : null,
+    ...(!has('limits') ? [] : u.limits).map(x => {
+      const resets = x.resetsAt ? span(minsUntil(Date.parse(x.resetsAt), t)) : undefined
+      const eta = etaOf(x)
+      const ahead = aheadOfClock(x, t)
+      return line(
+        `d-${x.kind}`,
+        LABELS[x.kind] ?? x.kind,
+        `${clamp(x.percent)}% used${resets ? ` · resets in ${resets}` : ''}`,
+        eta != null ? `at this pace full in ~${span(eta)}` : ahead != null ? `${ahead}% ahead of an even pace` : undefined,
+        eta != null || ahead != null ? hue('warn') : undefined,
+        clamp(x.percent),
+      )
+    }),
+    u.cache && has('cache')
+      ? line(
+          'd-cache',
+          'Cache',
+          cacheWarm ? `warm${cacheLeft != null ? ` for ${span(cacheLeft)}` : ''}` : 'cold',
+          cacheWarm ? 'reply before it cools and the reply is cheaper and faster' : `the next reply rereads the whole conversation${u.context.tokens ? ` (${k(u.context.tokens)} tokens)` : ''}`,
+        )
+      : null,
+    ]),
+    ...group('session', 'This session', [
+    !has('session') ? null : line(
+      'd-session',
+      'Session',
+      `${span(hereMins)} · ${s.turns} prompts · ${s.tools} tool calls${topTools.length ? ` (mostly ${topTools.slice(0, 3).map(([n]) => n).join(', ')})` : ''}`,
+      [lastUsd != null && `last prompt ${usd(lastUsd)}`, perHour != null && `${usd(perHour)}/h`, perPrompt != null && `${usd(perPrompt)}/prompt`].filter(Boolean).join(' · ') || undefined,
+    ),
+      changesLine,
+    ]),
+    ...group('prompts', 'Your prompts', [
+      ev && has('connected') ? (
+        <Box key="d-skills" flexDirection="row" gap="sm" alignItems="flex-start">
+          <Box width={isPane ? 11 : 10} flexShrink={0}><Text size="caption" dimColor>Skills</Text></Box>
+          <Box flexDirection="row" flexWrap="wrap" columnGap="sm" flexShrink={1} alignItems="center">
+            {skillNames.map(n => (
+              <Button key={`used-${n}`} plain label={`/${n}`} onPress={() => void $.prompt.fill({ text: `/${n} ` })} />
+            ))}
+            <Button
+              key="browse"
+              plain
+              dimColor
+              label={`Browse all ${ev.skills.length} ▸`}
+              onPress={() => void $.ui.open({ id: SKILLS_PANE, title: 'Skills' })}
+            />
+          </Box>
+        </Box>
+      ) : null,
+      ev && has('connected') && skillNames.length ? (
+        <Box key="d-env-hint" paddingLeft={isPane ? 12 : 0}>
+          <Text size="caption" dimColor>Click a skill to start a prompt with it.</Text>
+        </Box>
+      ) : null,
+    ]),
+    ...group('today', 'Today', [
+    l && has('today') ? line('d-today', 'Today', `${usd(l.todayUsd)} · ${span(l.todayMins)}`, `last 7 days ${usd(l.weekUsd)} · ${span(l.weekMins)} over all sessions`) : null,
+    l && has('streak')
+      ? line(
+          'd-streak',
+          'Streak',
+          `${isTerminal ? '' : '🔥 '}${l.streak} day${l.streak === 1 ? '' : 's'}`,
+          `records: ${span(l.records.mins)} · ${usd(l.records.usd)} · ${l.records.tools} tools`,
+        )
+      : null,
+    ]),
+    ...group('setup', 'Your setup · click one to use it', [
+      ev && has('connected') ? (
+        <Box key="d-conn" flexDirection="row" gap="sm" alignItems="flex-start">
+          <Box width={isPane ? 11 : 10} flexShrink={0}><Text size="caption" dimColor>Connectors</Text></Box>
+          <Box flexDirection="row" flexWrap="wrap" columnGap="md" rowGap="xs" flexShrink={1}>
+            {ev.connectors.length
+              ? ev.connectors.map(c => (
+                  <Box key={`conn-box-${c.name}`} flexDirection="column" width={isNarrow || isTerminal ? undefined : 20}>
+                    <Button
+                      key={`conn-${c.name}`}
+                      plain
+                      label={c.name}
+                      onPress={() => void $.prompt.fill({ text: `Use ${c.name} to ` })}
+                    />
+                    {/* A terminal has few rows: names only, so many connectors take a line or two. */}
+                    {isTerminal ? null : (
+                      <Text size="caption" dimColor wrap="truncate">
+                        {`${CONNECTOR_INFO[c.name]?.desc ?? 'connector'} · ${c.tools} tools`}
+                      </Text>
+                    )}
+                  </Box>
+                ))
+              : emptyLine(Text, 'no-conn', 'No connectors yet.')}
+          </Box>
+        </Box>
+      ) : null,
+      ev && has('connected') ? (
+        line(
+          'd-plugins',
+          'Plugins',
+          ev.plugins.length ? ev.plugins.join(', ') : 'none',
+          ev.plugins.length ? `${ev.plugins.length} on` : undefined,
+        )
+      ) : null,
+    ]),
+    <Box key="d-foot" flexDirection="row" justifyContent="space-between" alignItems="center" paddingTop={isTerminal ? 1 : 'xs'}>
+      {isNarrow || isPane ? null : <Text size="caption" dimColor>/band stats · /band skills · /band settings</Text>}
+      <Box flexDirection="row" flexWrap="wrap" columnGap="md" rowGap="xs" alignItems="center" flexShrink={1}>
+        <Button key="card-changes" plain dimColor label="Changes" onPress={() => void $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' })} />
+        <Button key="card-updates" plain dimColor label="Updates" onPress={() => void $.ui.open({ id: UPDATES_PANE, title: 'Updates' })} />
+        <Button key="recap" plain dimColor label="Recap" onPress={() => void $.ui.open({ id: RECAP_PANE, title: 'This session' })} />
+        <Button key="prompts" plain dimColor label="Prompts" onPress={() => void $.ui.open({ id: PROMPTS_PANE, title: 'Saved prompts' })} />
+        <Button
+          key="settings"
+          plain
+          dimColor
+          label={isTerminal ? 'Settings' : '⚙ Settings'}
+          onPress={() => void $.ui.open({ id: SETTINGS_PANE, title: 'Band settings' })}
+        />
+        <Button key="hide" plain dimColor label="Hide" onPress={() => void usageCommand($, 'hide')} />
+      </Box>
+    </Box>,
+  ]
+}
+
 async function usageCommand($: EngineInterface, args: string): Promise<string> {
   const [verb = 'toggle', chip] = args.trim().toLowerCase().split(/\s+/).filter(Boolean)
   const p = await getPrefs($)
@@ -908,6 +1175,9 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
     case 'changes':
       await $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' })
       return 'Changes pane opened.'
+    case 'details':
+      await openDetails($)
+      return 'Details pane opened.'
     case 'agents':
       await $.ui.open({ id: AGENTS_PANE, title: 'Agents' })
       return 'Agents pane opened.'
@@ -961,6 +1231,7 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
         `/band off <chip> · /band on <chip>   (${CHIPS.join(', ')})`,
         '/band prompts  saved prompts: use, add, delete',
         '/band changes  what the last turn changed',
+        '/band details  context, limits, cost and your setup, in a pane',
         '/band agents   which agents are working, and on what',
         '/band updates  Claude Code and cockpit versions, and how to update',
         '/band recap    what this session did, and what is left',
@@ -1496,6 +1767,17 @@ export const register: Register = on => {
     )
   })
 
+  on('ui.render', { component: 'Pane', requestId: DETAILS_PANE }, async ($, e) => {
+    const { Box, Text, Button } = $.ui.resolve(e)
+    const u = await read($, usage)
+    if (!u) return emptyLine(Text, 'no-details', 'No figures yet.')
+    return (
+      <Box flexDirection="column" gap="xs" paddingRight="sm">
+        {await detailRows($, u, e.surface, e.props.bodyColumns ?? 60, true, { Box, Text, Button })}
+      </Box>
+    )
+  })
+
   on('ui.render', { component: 'Pane', requestId: AGENTS_PANE }, async ($, e) => {
     const { Box, Text } = $.ui.resolve(e)
     const rows = await read($, agents)
@@ -1696,11 +1978,13 @@ export const register: Register = on => {
         </Box>
       )
     }
+    // `sm` is no row at all in a terminal, so sections there need a step more.
+    const sectionTop = e.surface === 'terminal' ? 'md' : 'sm'
     // A group folds open and shut; its header says what is inside at a glance.
     const group = (id: string, title: string, summary: string, body: RenderChildren[]) => {
       const isOpenGroup = openGroups.includes(id)
       return (
-        <Box key={`g-${id}`} flexDirection="column" gap="xs" paddingTop="sm">
+        <Box key={`g-${id}`} flexDirection="column" gap="xs" paddingTop={sectionTop}>
           <Box key={`gh-${id}`} flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm">
             <Button key={`grp-${id}`} plain label={`${isOpenGroup ? '▾' : '▸'} ${title}`} onPress={() => void update($, settingsOpen, xs => toggleGroup(xs, id))}>
               <Text weight="semibold" color={sTint('accent')}>{`${isOpenGroup ? '▾' : '▸'} ${title}`}</Text>
@@ -1762,7 +2046,7 @@ export const register: Register = on => {
           ) : null}
         </Box>
 
-        <Box key="chips" flexDirection="column" gap="xs" paddingTop="sm">
+        <Box key="chips" flexDirection="column" gap="xs" paddingTop={sectionTop}>
           <Box key="chips-head" flexDirection="row" alignItems="center" gap="sm">
             <Text weight="semibold" color={sTint('accent')}>On the band</Text>
             <Text size="caption" dimColor>{`${onBand} of ${CHIP_ORDER.length} on`}</Text>
@@ -1829,7 +2113,7 @@ export const register: Register = on => {
                 {isNarrow ? null : <Text size="caption" weight="semibold" color={color(n, 'accent', e.surface)}>Room left</Text>}
                 {[30, 70, 90].map(v => (
                   <Box key={`pv-${n}-${v}`} flexDirection="row" gap="xs" alignItems="center">
-                    {themedBar(Box, n, e.surface, v)}
+                    {themedBar({ Box, Text }, n, e.surface, v)}
                     <Text size="caption" weight="medium" tabular color={color(n, roleFor(v), e.surface)}>{`${v}%`}</Text>
                   </Box>
                 ))}
@@ -1906,7 +2190,9 @@ export const register: Register = on => {
     if (u === null || !u.context || !u.limits || e.props.hasSurvey || pr.isHidden) return next(e)
 
     const s = await read($, stats)
-    const open = await read($, isOpen)
+    // A terminal opens the details in a pane instead.
+    const open = e.surface !== 'terminal' && (await read($, isOpen))
+    const showDetails = () => (isTerminal ? openDetails($) : update($, isOpen, v => !v))
     const p5 = await read($, pace)
     const tc = await read($, turn)
     const g = await read($, git)
@@ -1926,7 +2212,7 @@ export const register: Register = on => {
     const th: ThemeName = pr.theme
     const hue = (r: Role) => color(th, r, e.surface)
     const strong = 'medium' as const
-    const bar = (pct: number, w?: number) => themedBar(Box, th, e.surface, pct, w)
+    const bar = (pct: number, w?: number) => themedBar({ Box, Text }, th, e.surface, pct, w)
 
     const meter = (key: string, label: string, raw?: number, extra?: string, quiet?: string) => {
       const pct = raw == null ? undefined : clamp(raw)
@@ -1952,16 +2238,9 @@ export const register: Register = on => {
       </Box>
     )
 
-    const hereMins = minsUntil(t, u.startedAt)
-    const five = u.limits.find(x => x.kind === 'five_hour')
-    const fiveEta = five ? forecast(five, p5, t) : undefined
-    const etaOf = (x: Limit) => (x === five ? fiveEta : x.kind === 'seven_day' ? weekForecast(x, t) : undefined)
-    const cacheLeft = u.cache?.isWarm && u.cache.expiresAt ? minsUntil(u.cache.expiresAt, t) : undefined
-    const cacheWarm = !!u.cache?.isWarm && (cacheLeft == null || cacheLeft > 0)
+    const { hereMins, five, fiveEta, etaOf, cacheLeft, cacheWarm, lastUsd } = figures(u, p5, tc, t)
     const ctxPct = u.context.percent == null ? undefined : clamp(u.context.percent)
     const isRunning = tc.startedAt != null
-    // Under a cent says nothing.
-    const lastUsd = tc.lastUsd != null && tc.lastUsd >= 0.005 ? tc.lastUsd : undefined
 
     // One row, never wrapped: each item has a priority and an estimated width in
     // cells; the lowest-priority items drop out first when the row runs short.
@@ -1969,8 +2248,9 @@ export const register: Register = on => {
     // They render in group order, then the order they were added. Room sits on the left, the rest on the right.
     type Item = { key: string; group: 0 | 1 | 2; prio: number; cells: number; node: RenderChildren }
     const items: Item[] = []
+    // A terminal draws one cell per letter; the app's caption face is narrower.
     const add = (group: Item['group'], prio: number, text: string, node: RenderChildren, key: string) =>
-      items.push({ key, group, prio, cells: Math.ceil(text.length * 0.8) + 2, node })
+      items.push({ key, group, prio, cells: isTerminal ? text.length + 2 : Math.ceil(text.length * 0.8) + 2, node })
 
     const short = (full: string) => (pr.compact || isNarrow ? (SHORT[full] ?? full) : full)
     if (shows('context')) add(0, 0, `${short('Context')} ▬▬▬▬▬ 100%`, meter('ctx', short('Context'), u.context.percent), 'ctx')
@@ -1989,7 +2269,7 @@ export const register: Register = on => {
         // Short labels and thinner windows keep the reset time in the details card.
         const resets = x.resetsAt && !pr.compact && isWide ? `resets ${span(minsUntil(Date.parse(x.resetsAt), t))}` : undefined
         const label = short(LABELS[x.kind] ?? x.kind)
-        add(0, x === five ? 1 : 4, `${label} ▬▬▬▬▬ 100% ${resets ?? ''} ${warn ?? ''}`, meter(x.kind, label, x.percent, warn, resets), x.kind)
+        add(0, x === five ? 1 : isTerminal ? 2 : 4, `${label} ▬▬▬▬▬ 100% ${resets ?? ''} ${warn ?? ''}`, meter(x.kind, label, x.percent, warn, resets), x.kind)
       }
     }
     const { shown: riskLabels, mode: evMode } = await riskState($, pr.riskOff)
@@ -2118,7 +2398,7 @@ export const register: Register = on => {
       const text = `${usd(u.usd ?? 0)}${lastUsd != null && isWide ? ` · last ${usd(lastUsd)}` : ''}`
       add(2, 0, `Cost ${text}`, chip('cost', 'Cost', text), 'cost')
     }
-    add(2, 0, '▸', <Button key="toggle" plain dimColor label={open ? '▾' : '▸'} onPress={() => update($, isOpen, v => !v)} />, 'toggle')
+    add(2, 0, '▸', <Button key="toggle" plain dimColor label={open ? '▾' : '▸'} onPress={() => void showDetails()} />, 'toggle')
 
     const budget = Math.max(30, (e.props.bodyColumns ?? 120) - 6)
     const kept = new Set<string>()
@@ -2137,12 +2417,12 @@ export const register: Register = on => {
     const overflow = dropped.length
       ? pr.rows >= 2
         ? (
-            <Box key="row2" flexDirection="row" alignItems="center" justifyContent="flex-end" gap="sm" flexWrap="wrap">
+            <Box key="row2" flexDirection="row" alignItems="center" justifyContent="flex-end" gap={isTerminal ? 'md' : 'sm'} flexWrap="wrap">
               {dropped.map(it => it.node)}
             </Box>
           )
         : (
-            <Box key="row2" flexDirection="row" alignItems="center" justifyContent="flex-end" gap="sm" flexWrap="wrap">
+            <Box key="row2" flexDirection="row" alignItems="center" justifyContent="flex-end" gap={isTerminal ? 'md' : 'sm'} flexWrap="wrap">
               {moreShown ? dropped.map(it => it.node) : null}
               <Button
                 key="more"
@@ -2161,7 +2441,7 @@ export const register: Register = on => {
         <Box key="left" flexDirection="row" alignItems="center" gap="md" flexShrink={0}>
           {pick('left')}
         </Box>
-        <Box key="right" flexDirection="row" alignItems="center" gap="sm" flexShrink={1} justifyContent="flex-end">
+        <Box key="right" flexDirection="row" alignItems="center" gap={isTerminal ? 'md' : 'sm'} flexShrink={1} justifyContent="flex-end">
           {pick('right')}
         </Box>
       </Box>
@@ -2298,7 +2578,7 @@ export const register: Register = on => {
               plain
               dimColor
               label="▸ details"
-              onPress={() => void (async () => { await update($, isOpen, () => true); await closeWelcome() })()}
+              onPress={() => void (async () => { await (isTerminal ? openDetails($) : update($, isOpen, () => true)); await closeWelcome() })()}
             />
           )}
           {tight ? null : (
@@ -2325,201 +2605,7 @@ export const register: Register = on => {
       )
     }
 
-    const line = (key: string, label: string, value: string, note?: string, noteColor?: string) =>
-      isNarrow ? (
-        <Box key={key} flexDirection="column">
-          <Box key={`${key}-top`} flexDirection="row" gap="sm" alignItems="flex-start">
-            <Box width={10} flexShrink={0}><Text size="caption" dimColor>{label}</Text></Box>
-            <Box flexShrink={1}><Text size="caption" tabular>{value}</Text></Box>
-          </Box>
-          {note ? <Text key={`${key}-note`} size="caption" tabular color={noteColor} dimColor={!noteColor}>{note}</Text> : null}
-        </Box>
-      ) : (
-      <Box key={key} flexDirection="row" gap="sm" alignItems="flex-start">
-        <Box width={10} flexShrink={0}><Text size="caption" dimColor>{label}</Text></Box>
-        <Box flexShrink={1}><Text size="caption" tabular>{value}</Text></Box>
-        {note ? (
-          <Box flexShrink={0}>
-            <Text size="caption" tabular color={noteColor} dimColor={!noteColor} wrap="truncate">{note}</Text>
-          </Box>
-        ) : null}
-      </Box>
-    )
-
-    const emptyRow = (key: string, label: string, text: string) => (
-      <Box key={key} flexDirection="row" gap="sm" alignItems="flex-start">
-        <Box width={10} flexShrink={0}><Text size="caption" dimColor>{label}</Text></Box>
-        <Box flexShrink={1}>{emptyLine(Text, `${key}-text`, text)}</Box>
-      </Box>
-    )
-
-    const perHour = hereMins >= 5 && u.usd ? u.usd / (hereMins / 60) : undefined
-    const perPrompt = s.turns && u.usd ? u.usd / s.turns : undefined
-    const ctxHistory = await read($, history)
-    const ev = await read($, env)
-    const skillNames = (await read($, skillsUsed)).map(x => x.split(':').pop() ?? x)
-    const tally = new Map<string, number>()
-    for (const [name, n] of Object.entries(s.byTool ?? {})) {
-      const label = toolLabel(name) // also tidies counts an older version stored by full id
-      if (label) tally.set(label, (tally.get(label) ?? 0) + n)
-    }
-    const topTools = [...tally].sort((a, b) => b[1] - a[1]).slice(0, 5)
-
-    const has = (c: CardSection) => !pr.cardOff.includes(c)
-    const head = (key: string, text: string) => (
-      <Box key={key} paddingTop="xs">
-        <Text size="caption" weight="semibold" color={hue('accent')}>{text}</Text>
-      </Box>
-    )
-    const group = (key: string, text: string, rows: RenderChildren[]) => {
-      const shown = rows.flat().filter(Boolean)
-      return shown.length ? [head(`h-${key}`, text), ...shown] : []
-    }
-    const riskCard = await riskState($, pr.riskOff)
-    const changedNow = await read($, lastTurn)
-    const changedPlus = changedNow.reduce((n, c) => n + (c.added ?? 0), 0)
-    const changedMinus = changedNow.reduce((n, c) => n + (c.removed ?? 0), 0)
-    const changesLine = !has('session') ? null : (
-      <Box key="d-changes" flexDirection="row" flexWrap="wrap" gap="sm" alignItems="center">
-        <Box width={10} flexShrink={0}><Text size="caption" dimColor>Changes</Text></Box>
-        <Text size="caption" tabular>
-          {changedNow.length ? `✎ ${changedNow.length} file${changedNow.length === 1 ? '' : 's'}${changedPlus || changedMinus ? ` +${changedPlus} −${changedMinus}` : ''}` : 'No changes yet.'}
-        </Text>
-        <Button key="card-see" plain dimColor label="[see]" onPress={() => void $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' })} />
-        <Text size="caption" color={riskCard.shown.length ? 'error' : undefined} dimColor={!riskCard.shown.length}>
-          {riskCard.shown.length ? `⚠ ${riskCard.shown.join(' · ')}` : riskCard.all.length ? `⚠ ${riskCard.all.join(' · ')} (hidden)` : '⚠ none'}
-        </Text>
-      </Box>
-    )
-    const details = [
-      ...group('room', 'Room left', [
-      !has('context') ? null : <Box key="d-ctx" flexDirection="row" flexWrap="wrap" gap="sm" alignItems="center">
-        <Box width={10} flexShrink={0}><Text size="caption" dimColor>Context</Text></Box>
-        <Text size="caption" tabular>{`${k(u.context.tokens)} of ${k(u.context.window)} tokens`}</Text>
-        {ctxHistory.length > 1 ? (
-          <Box mono><Text size="caption" color={hue(roleFor(clamp(ctxHistory[ctxHistory.length - 1] ?? 0)))}>{sparkline(ctxHistory)}</Text></Box>
-        ) : null}
-        <Text size="caption" dimColor>{`${u.context.tokens != null ? `${k(Math.max(0, u.context.window - u.context.tokens))} left · ` : ''}conversation memory, compacts near full`}</Text>
-      </Box>,
-      has('limits') && !u.limits.length
-        ? emptyRow('d-limits-none', 'Limits', 'No limits yet. They show after Claude replies.')
-        : null,
-      ...(!has('limits') ? [] : u.limits).map(x => {
-        const resets = x.resetsAt ? span(minsUntil(Date.parse(x.resetsAt), t)) : undefined
-        const eta = etaOf(x)
-        const ahead = aheadOfClock(x, t)
-        return line(
-          `d-${x.kind}`,
-          LABELS[x.kind] ?? x.kind,
-          `${clamp(x.percent)}% used${resets ? ` · resets in ${resets}` : ''}`,
-          eta != null ? `at this pace full in ~${span(eta)}` : ahead != null ? `${ahead}% ahead of an even pace` : undefined,
-          eta != null || ahead != null ? hue('warn') : undefined,
-        )
-      }),
-      u.cache && has('cache')
-        ? line(
-            'd-cache',
-            'Cache',
-            cacheWarm ? `warm${cacheLeft != null ? ` for ${span(cacheLeft)}` : ''}` : 'cold',
-            cacheWarm ? 'reply before it cools and the reply is cheaper and faster' : `the next reply rereads the whole conversation${u.context.tokens ? ` (${k(u.context.tokens)} tokens)` : ''}`,
-          )
-        : null,
-      ]),
-      ...group('session', 'This session', [
-      !has('session') ? null : line(
-        'd-session',
-        'Session',
-        `${span(hereMins)} · ${s.turns} prompts · ${s.tools} tool calls${topTools.length ? ` (mostly ${topTools.slice(0, 3).map(([n]) => n).join(', ')})` : ''}`,
-        [lastUsd != null && `last prompt ${usd(lastUsd)}`, perHour != null && `${usd(perHour)}/h`, perPrompt != null && `${usd(perPrompt)}/prompt`].filter(Boolean).join(' · ') || undefined,
-      ),
-        changesLine,
-      ]),
-      ...group('prompts', 'Your prompts', [
-        ev && has('connected') ? (
-          <Box key="d-skills" flexDirection="row" gap="sm" alignItems="flex-start">
-            <Box width={10} flexShrink={0}><Text size="caption" dimColor>Skills</Text></Box>
-            <Box flexDirection="row" flexWrap="wrap" columnGap="sm" flexShrink={1} alignItems="center">
-              {skillNames.map(n => (
-                <Button key={`used-${n}`} plain label={`/${n}`} onPress={() => void $.prompt.fill({ text: `/${n} ` })} />
-              ))}
-              <Button
-                key="browse"
-                plain
-                dimColor
-                label={`Browse all ${ev.skills.length} ▸`}
-                onPress={() => void $.ui.open({ id: SKILLS_PANE, title: 'Skills' })}
-              />
-            </Box>
-          </Box>
-        ) : null,
-        ev && has('connected') ? (
-          <Box key="d-env-hint">
-            <Text size="caption" dimColor>Click a skill to start a prompt with it.</Text>
-          </Box>
-        ) : null,
-      ]),
-      ...group('today', 'Today', [
-      l && has('today') ? line('d-today', 'Today', `${usd(l.todayUsd)} · ${span(l.todayMins)}`, `last 7 days ${usd(l.weekUsd)} · ${span(l.weekMins)}`) : null,
-      l && has('streak')
-        ? line(
-            'd-streak',
-            'Streak',
-            `🔥 ${l.streak} day${l.streak === 1 ? '' : 's'}`,
-            `records: ${span(l.records.mins)} · ${usd(l.records.usd)} · ${l.records.tools} tools`,
-          )
-        : null,
-      ]),
-      ...group('setup', 'Your setup · click one to use it', [
-        ev && has('connected') ? (
-          <Box key="d-conn" flexDirection="row" gap="sm" alignItems="flex-start">
-            <Box width={10} flexShrink={0}><Text size="caption" dimColor>Connectors</Text></Box>
-            <Box flexDirection="row" flexWrap="wrap" columnGap="md" rowGap="xs" flexShrink={1}>
-              {ev.connectors.length
-                ? ev.connectors.map(c => (
-                    <Box key={`conn-box-${c.name}`} flexDirection="column" width={isNarrow ? undefined : 20}>
-                      <Button
-                        key={`conn-${c.name}`}
-                        plain
-                        label={c.name}
-                        onPress={() => void $.prompt.fill({ text: `Use ${c.name} to ` })}
-                      />
-                      <Text size="caption" dimColor wrap="truncate">
-                        {`${CONNECTOR_INFO[c.name]?.desc ?? 'connector'} · ${c.tools} tools`}
-                      </Text>
-                    </Box>
-                  ))
-                : emptyLine(Text, 'no-conn', 'No connectors yet.')}
-            </Box>
-          </Box>
-        ) : null,
-        ev && has('connected') ? (
-          line(
-            'd-plugins',
-            'Plugins',
-            ev.plugins.length ? ev.plugins.join(' · ') : 'none',
-            ev.plugins.length ? `${ev.plugins.length} on` : undefined,
-          )
-        ) : null,
-      ]),
-      <Box key="d-foot" flexDirection="row" justifyContent="space-between" alignItems="center" paddingTop="xs">
-        {isNarrow ? null : <Text size="caption" dimColor>/band stats · /band skills · /band settings</Text>}
-        <Box flexDirection="row" flexWrap="wrap" columnGap="md" rowGap="xs" alignItems="center" flexShrink={1}>
-          <Button key="card-changes" plain dimColor label="Changes" onPress={() => void $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' })} />
-          <Button key="card-updates" plain dimColor label="Updates" onPress={() => void $.ui.open({ id: UPDATES_PANE, title: 'Updates' })} />
-          <Button key="recap" plain dimColor label="Recap" onPress={() => void $.ui.open({ id: RECAP_PANE, title: 'This session' })} />
-          <Button key="prompts" plain dimColor label="Prompts" onPress={() => void $.ui.open({ id: PROMPTS_PANE, title: 'Saved prompts' })} />
-          <Button
-            key="settings"
-            plain
-            dimColor
-            label="⚙ Settings"
-            onPress={() => void $.ui.open({ id: SETTINGS_PANE, title: 'Band settings' })}
-          />
-          <Button key="hide" plain dimColor label="Hide" onPress={() => void usageCommand($, 'hide')} />
-        </Box>
-      </Box>,
-    ]
-
+    const details = await detailRows($, u, e.surface, e.props.bodyColumns ?? 120, false, { Box, Text, Button })
     return (
       <Box flexDirection="column" gap="xs" paddingX="xs">
         {welcomeRow}

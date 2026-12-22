@@ -114,7 +114,7 @@ each one `/band` command away.
 
 Click **▸** on the band for context history, limits, cache, session time and cost rate, today
 and the last 7 days, streak and records, and your setup: connectors (click one to use it),
-plugins and skills.
+plugins and skills. In a terminal it opens as a pane beside the chat, where all of it fits.
 
 ## 🔎 Every chip, in one sentence
 
@@ -124,7 +124,7 @@ Every chip can be turned off with `/band off <chip>`.
 
 | Chip | What it tells you |
 | --- | --- |
-| Context | How full the conversation is. Green is fine, orange from 60%, red from 85%. From 80% a Compact button appears: it shrinks the conversation to make room. |
+| Context | How full the conversation is, measured against the size Claude Code compacts at (the same as `/context`). Green is fine, orange from 60%, red from 85%. From 80% a Compact button appears: it shrinks the conversation to make room. |
 | Limits (5h and week) | How much of your 5-hour and weekly usage is spent. Orange from 60%, red from 85%, when each resets, and a warning when you are ahead of an even pace or will run out (the weekly one from half used). Shows – until Claude first replies, and stays – with an API key, which has no such limits. |
 | Cache | Replies are cheaper and faster while it's warm. Orange means it's about to cool. Once cold, it shows how many tokens the next reply rereads. |
 | Cost | What this session has cost so far, in dollars, and what the last prompt added. |
@@ -216,6 +216,7 @@ Back to defaults and `/band reset` return to Balanced and reset the theme to Def
 /band off <chip> · /band on <chip>   (chip names are listed by /band help)
 /band prompts  saved prompts: use, add, delete
 /band changes  what the last turn changed
+/band details  context, limits, cost and your setup, in a pane
 /band agents   which agents are working, and on what
 /band updates  Claude Code and cockpit versions, and how to update
 /band recap    what this session did, and what is left
@@ -236,6 +237,7 @@ Back to defaults and `/band reset` return to Balanced and reset the theme to Def
 | Skills | `/band skills` | Every skill, grouped by plugin. Click to use one, or pin it. |
 | Saved prompts | `/band prompts` | Prompts you reuse. Click one to fill the prompt box. |
 | Session recap | `/band recap` | What you asked, files edited, skills used, and what is still open on Claude's task list. |
+| Details | `/band details` | The details card as a pane. In a terminal, ▸ opens it too. |
 | Agents | `/band agents` | The agents working right now: task, kind and time. |
 | Last turn changed | `/band changes` | The files the last turn edited, with line counts. |
 | Updates | `/band updates` | Your Claude Code and cockpit versions, the newest of each, and the command to update (with a Copy button). |
