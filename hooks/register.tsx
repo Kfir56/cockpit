@@ -996,7 +996,12 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
       </Text>
     </Box>
   )
-  const ctxNote = <Text size="caption" dimColor>{`${u.context.tokens != null ? `${k(Math.max(0, u.context.window - u.context.tokens))} left · ` : ''}conversation memory, compacts near full`}</Text>
+  const ctxLeft = u.context.tokens != null ? k(Math.max(0, u.context.window - u.context.tokens)) : undefined
+  const ctxNote = (
+    <Text size="caption" dimColor>
+      {isPane ? (ctxLeft ? `${ctxLeft} left before it compacts` : 'fills as you chat') : `${ctxLeft ? `${ctxLeft} left · ` : ''}conversation memory, compacts near full`}
+    </Text>
+  )
   return [
     ...group('room', 'Room left', [
     !has('context') ? null : <Box key="d-ctx" flexDirection="row" flexWrap="wrap" gap="sm" alignItems="center">
