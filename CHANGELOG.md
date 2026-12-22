@@ -2,6 +2,19 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.23.0
+
+### Added
+- **Details pane**: `/band details` opens the details beside the chat. In a terminal, ▸ opens it too: the card under the band had room for only its last lines there.
+- Context and limits have meter bars in the details.
+
+### Changed
+- In a terminal the details leave a blank line between sections and list connectors by name only, so they take a line or two.
+- With nothing risky, the details say "no warnings".
+
+### Fixed
+- **Context showed too much room left.** It was measured against the model's full window, while Claude Code may compact much earlier (at 400k of 1M). The meter, its alerts and the Compact button now use the same size as `/context`.
+
 ## 0.22.0
 
 ### Added

@@ -29,11 +29,11 @@ const USAGE = {
 }
 
 // Every engine call the mod makes, answered as the engine would.
-function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown; claude?: string; cockpit?: string; latest?: { claude?: string; cockpit?: string }; fetched?: string[]; toasts?: string[]; gets?: string[]; sets?: unknown[]; ownClock?: boolean; refuse?: boolean; permMode?: () => string; agents?: unknown[] } = {}) {
+function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown; claude?: string; cockpit?: string; latest?: { claude?: string; cockpit?: string }; fetched?: string[]; toasts?: string[]; gets?: string[]; sets?: unknown[]; ownClock?: boolean; refuse?: boolean; permMode?: () => string; agents?: unknown[]; context?: unknown } = {}) {
   // The welcome card is off by default so unrelated tests stay unchanged; a test turns it on with `welcomed: undefined`.
   const store: Record<string, unknown> = { welcomed: true, ...seed.store }
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('session.usage', () => ({ value: USAGE }))
+  on('session.usage', () => ({ value: seed.context ? { ...USAGE, context: seed.context } : USAGE }))
   on('session.model', () => ({ value: seed.model ?? 'claude-opus-5-5' }))
   on('session.version', () => ({ value: { version: seed.claude ?? '2.1.353', base: seed.claude ?? '2.1.353' } }))
   on('http.fetch', (_, e) => {
@@ -1092,12 +1092,41 @@ test('the card shows headed groups and the footer opens Changes and Updates', as
   await ui.unmount()
 })
 
+test('in a terminal the arrow opens the details in a pane, with connector names only', async ($, on) => {
+  stubEngine(on)
+  const opened: string[] = []
+  on('ui.open', (_, e) => (opened.push(e.id), { value: { isPlaced: true } }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await ui.press({ key: 'toggle' })
+  expect(opened).toEqual(['usage-details'])
+  expect(await ui.find({ type: 'Text', text: 'Room left' })).toBe(undefined)
+  await ui.unmount()
+
+  const p = await $.ui.mount({ plugin: 'cockpit', component: 'Pane', requestId: 'usage-details', surface: 'terminal', props: PANE })
+  expect(await p.find({ type: 'Text', text: 'Room left' })).toBeDefined()
+  expect((await p.find({ type: 'Button', key: 'conn-Firecrawl' }))?.props.label).toBe('Firecrawl')
+  expect(await p.find({ type: 'Text', text: /· \d+ tools$/ })).toBe(undefined)
+  await p.unmount()
+  expect((await $.command.run({ command: 'band', args: 'details' })).text).toBe('Details pane opened.')
+})
+
+test('context is measured against the size Claude Code compacts at', async ($, on) => {
+  stubEngine(on, { context: { percent: 10, tokens: 100000, window: 1000000, breakdown: { rawMaxTokens: 400000 } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: '25%' })).toBeDefined()
+  await ui.press({ key: 'toggle' })
+  expect(await ui.find({ type: 'Text', text: /of 400k tokens/ })).toBeDefined()
+  await ui.unmount()
+})
+
 test('the card never says none while bypass permissions is on', async ($, on) => {
   stubEngine(on, { permMode: () => 'bypassPermissions' })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await ui.press({ key: 'toggle' })
-  expect((await ui.find({ type: 'Text', text: /⚠ none/ }))).toBe(undefined)
+  expect((await ui.find({ type: 'Text', text: /no warnings/ }))).toBe(undefined)
   expect(await ui.find({ type: 'Text', text: /bypass permissions on/ })).toBeDefined()
   await ui.unmount()
 })
