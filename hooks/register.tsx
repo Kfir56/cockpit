@@ -17,16 +17,16 @@ import type { AutoSkill, CardSection, FileChange, Todo } from '../types'
 import type { Chip, Day, Life, Lifetime, Limit, Pace, Prefs, Records, Stats, Usage } from '../types'
 
 // One meter bar, shared by the band and the theme preview in Settings.
-// A bar needs a fill even when the theme draws the role plain. A terminal draws a thin line, so bars on
-// neighbouring rows do not melt into one block, fills one
-// whole cell even at 5%, and looks full only at 100%.
+// A bar needs a fill even when the theme draws the role plain. A terminal draws a thin line in half cells, so
+// bars on neighbouring rows do not melt into one block and 70% is shorter than 90%.
 const BAR_W = 5
 function themedBar({ Box, Text }: any, th: ThemeName, surface: string, pct: number, w = BAR_W) {
   if (surface === 'terminal') {
-    const n = pct ? Math.min(pct < 100 ? w - 1 : w, Math.max(1, Math.round((pct / 100) * w))) : 0
+    const halves = pct ? Math.min(pct < 100 ? 2 * w - 1 : 2 * w, Math.max(1, Math.round((pct / 100) * 2 * w))) : 0
+    const n = Math.ceil(halves / 2)
     return (
       <Box flexDirection="row" flexShrink={0}>
-        {n ? <Text color={color(th, roleFor(pct), surface)}>{'━'.repeat(n)}</Text> : null}
+        {n ? <Text color={color(th, roleFor(pct), surface)}>{'━'.repeat(Math.floor(halves / 2)) + (halves % 2 ? '╸' : '')}</Text> : null}
         {n < w ? <Text color={color(th, 'track', surface)}>{'━'.repeat(w - n)}</Text> : null}
       </Box>
     )
@@ -2262,7 +2262,7 @@ export const register: Register = on => {
         // Short labels and thinner windows keep the reset time in the details card.
         const resets = x.resetsAt && !pr.compact && isWide ? `resets ${span(minsUntil(Date.parse(x.resetsAt), t))}` : undefined
         const label = short(LABELS[x.kind] ?? x.kind)
-        add(0, x === five ? 1 : 4, `${label} ▬▬▬▬▬ 100% ${resets ?? ''} ${warn ?? ''}`, meter(x.kind, label, x.percent, warn, resets), x.kind)
+        add(0, x === five ? 1 : 2, `${label} ▬▬▬▬▬ 100% ${resets ?? ''} ${warn ?? ''}`, meter(x.kind, label, x.percent, warn, resets), x.kind)
       }
     }
     const { shown: riskLabels, mode: evMode } = await riskState($, pr.riskOff)
@@ -2410,12 +2410,12 @@ export const register: Register = on => {
     const overflow = dropped.length
       ? pr.rows >= 2
         ? (
-            <Box key="row2" flexDirection="row" alignItems="center" justifyContent="flex-end" gap="sm" flexWrap="wrap">
+            <Box key="row2" flexDirection="row" alignItems="center" justifyContent="flex-end" gap={isTerminal ? 'md' : 'sm'} flexWrap="wrap">
               {dropped.map(it => it.node)}
             </Box>
           )
         : (
-            <Box key="row2" flexDirection="row" alignItems="center" justifyContent="flex-end" gap="sm" flexWrap="wrap">
+            <Box key="row2" flexDirection="row" alignItems="center" justifyContent="flex-end" gap={isTerminal ? 'md' : 'sm'} flexWrap="wrap">
               {moreShown ? dropped.map(it => it.node) : null}
               <Button
                 key="more"
@@ -2434,7 +2434,7 @@ export const register: Register = on => {
         <Box key="left" flexDirection="row" alignItems="center" gap="md" flexShrink={0}>
           {pick('left')}
         </Box>
-        <Box key="right" flexDirection="row" alignItems="center" gap="sm" flexShrink={1} justifyContent="flex-end">
+        <Box key="right" flexDirection="row" alignItems="center" gap={isTerminal ? 'md' : 'sm'} flexShrink={1} justifyContent="flex-end">
           {pick('right')}
         </Box>
       </Box>
