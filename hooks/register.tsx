@@ -697,12 +697,16 @@ async function costNow($: EngineInterface) {
   return u?.cost?.usd
 }
 
-/** Compacts, then reads the context fill again so the meter drops right away. */
-async function compactNow($: EngineInterface) {
-  const done = await $.session.compact()
+/** Reads the context fill again, so the meter drops right after a compact. */
+async function refreshUsage($: EngineInterface) {
   const u = await $.session.usage().catch(() => undefined)
   const prev = await read($, usage)
   if (u) await remember($, toUsage(u, prev?.startedAt ?? u.startedAt))
+}
+
+async function compactNow($: EngineInterface) {
+  const done = await $.session.compact()
+  await refreshUsage($)
   return done
 }
 
@@ -1442,6 +1446,9 @@ async function storeSaved($: EngineInterface, list: string[]) {
 
 let typing: Timer | undefined
 
+/** The last prompt sent: an edit reported after it, as when Enter comes right with the last letter, is old news. */
+let sentNow = { text: '', at: 0 }
+
 /** Risky calls that were allowed and started, by call id. */
 const ranRisky = new Set<string>()
 
@@ -1452,6 +1459,7 @@ const risksToAsk = (p: Prefs, tool: string, input: unknown) =>
 /** Suggestions are computed once per pause in typing, whichever event reports the text. */
 function suggestAfterPause($: EngineInterface, text: string) {
   typing?.cancel()
+  if (Date.now() - sentNow.at < 1000 && text && sentNow.text.startsWith(text.trim())) return
   typing = $.clock.after(400, () => void rehint($, text))
 }
 
@@ -1541,6 +1549,13 @@ export const register: Register = on => {
     return next(e)
   })
 
+  // A typed /compact, or Claude Code's own: no reading comes until the next reply ends.
+  on('session.compact', async ($, e, next) => {
+    const r = await next(e)
+    if (e.trigger !== 'precompute') $.clock.after(1000, () => void refreshUsage($).catch(() => undefined))
+    return r
+  }).catch(($, e, next) => next(e))
+
   on('command.run', { command: 'band' }, async ($, e) => ({ text: await usageCommand($, e.args) })).catch(() => ({
     text: 'cockpit: that command failed.',
     exitCode: 1,
@@ -1567,12 +1582,13 @@ export const register: Register = on => {
 
   on('prompt.submit', async ($, e, next) => {
     const t = Date.now()
+    const sent = (e as unknown as { text?: unknown }).text
+    if (typeof sent === 'string') sentNow = { text: sent.trim(), at: t }
     typing?.cancel() // a prompt sent right after typing would get its suggestions back
     await update($, hints, () => ({ draft: '', items: [] }))
     await update($, improved, () => null)
     await update($, risks, () => [])
     await update($, riskDismissed, d => ({ ...d, labels: [] }))
-    const sent = (e as unknown as { text?: unknown }).text
     if (typeof sent === 'string' && sent.trim()) await update($, promptLog, xs => [...xs, sent.trim()].slice(-40))
     await update($, stats, s => ({ ...s, turns: s.turns + 1 }))
     await refreshModel($).catch(() => undefined)
