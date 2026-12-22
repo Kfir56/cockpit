@@ -2,6 +2,16 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.16.0
+
+### Changed
+- Settings has five groups instead of seven, and one is open at a time: opening a group closes the last one. Alerts, budget and risk warnings are together, and the details card sections moved into Look.
+- Look shows one line per theme, each drawn in its own colours, so you can compare them before you pick.
+- Every "nothing here yet" message is one short grey line in the same style.
+
+### Fixed
+- In a narrow window, the model picker, model hint, details card and panes wrap to a new line instead of being cut off.
+
 ## 0.15.0
 
 ### Added

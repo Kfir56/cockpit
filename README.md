@@ -77,7 +77,7 @@ Settings, Look, Colours. A theme colours the whole mod: the band's meters and mo
 | Grape | Purple meters and titles. |
 | Mono | No colour except red for danger. Line counts keep their diff colours. |
 
-A small preview in Settings shows each theme's meter at 30%, 70% and 90%. Themes use your Claude Code colours, so they follow light and dark mode. Presets never change your theme.
+Settings shows one line per theme, drawn in its own colours, so you can compare them before you click one. Themes use your Claude Code colours, so they follow light and dark mode. Presets never change your theme.
 
 In Mono a 70% value looks the same as 30% (no orange warning); the red at danger still shows.
 
@@ -106,13 +106,11 @@ On the band, room-left chips (Context, limits, cache) sit on the left, then safe
 
 `/band settings`, or ⚙ Settings in the details card. Changes save as you click and stay between sessions. Every switch is green when on and plain when off.
 
-At the top: the Show the band switch, the preset row, and **On the band**, every chip in one place with the ones people check most first (Context, Limits, Model, Risk, Changes…). "What each chip shows" folds open a sentence for each. Below that, folded groups for the finer settings, most used first:
+At the top: the Show the band switch, the preset row, and **On the band**, every chip in one place with the ones people check most first (Context, Limits, Model, Risk, Changes…). "What each chip shows" folds open a sentence for each. Below that, five folded groups for the finer settings. One is open at a time:
 
-- **Alerts and budget**: popups at a percent you pick, and a daily budget.
-- **Risk warnings**: which risky actions to watch.
+- **Alerts and warnings**: popups at a percent you pick, a daily budget, and which risky actions to watch.
 - **While you type**: suggestions, vague-prompt tips, model and thinking suggestions, and how many to show.
-- **Look**: which modes to show, a second row or `+N more`, short labels, meter bars, and the colour theme.
-- **Details card**: which sections to show.
+- **Look**: which modes to show, a second row or `+N more`, short labels, meter bars, the colour theme, and which sections the details card shows.
 - **Skills**: one list, each skill once, with where it comes from (your setup, or pinned by you). Each skill has three choices: **Every session** (pinned: loaded at the start of each new session), **This session** (Claude reads it with your next message) or **Off**. A skill your CLAUDE.md or a plugin loads can be turned off for this session only; to stop it for good, change your CLAUDE.md or that plugin. Type in **Add a skill** to find more.
 - **Fun**: a break reminder and record popups.
 
