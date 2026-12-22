@@ -30,9 +30,9 @@ const USAGE = {
 }
 
 // Every engine call the mod makes, answered as the engine would.
-function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown; claude?: string; latest?: { claude?: string; cockpit?: string }; fetched?: string[]; toasts?: string[]; gets?: string[]; sets?: unknown[]; ownClock?: boolean; refuse?: boolean; permMode?: () => string; agents?: unknown[]; toolCall?: () => unknown; context?: unknown; tools?: unknown[] } = {}) {
+function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown; claude?: string; latest?: { claude?: string; cockpit?: string }; fetched?: string[]; toasts?: string[]; gets?: string[]; sets?: unknown[]; ownClock?: boolean; refuse?: boolean; permMode?: () => string; agents?: unknown[]; toolCall?: () => unknown; live?: Record<string, unknown>; context?: unknown; tools?: unknown[] } = {}) {
   // The welcome card is off by default so unrelated tests stay unchanged; a test turns it on with `welcomed: undefined`.
-  const store: Record<string, unknown> = { welcomed: true, ...seed.store }
+  const store: Record<string, unknown> = seed.live ?? { welcomed: true, ...seed.store }
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.usage', () => ({ value: seed.context ? { ...USAGE, context: seed.context } : USAGE }))
   on('session.model', () => ({ value: seed.model ?? 'claude-opus-5-5' }))
@@ -1822,9 +1822,10 @@ test('Undo takes back Settings changes one at a time, and a pin made in between 
 
 test('a change keeps what another open session saved', async ($, on) => {
   const sets: Record<string, unknown>[] = []
-  stubEngine(on, { sets })
+  const live: Record<string, unknown> = { welcomed: true, prefs: { ...DEFAULT_PREFS } }
+  stubEngine(on, { sets, live })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await $.store.set({ key: 'prefs', value: { ...DEFAULT_PREFS, pinned: ['frontend-design'], theme: 'mono' } })
+  live.prefs = { ...DEFAULT_PREFS, pinned: ['frontend-design'], theme: 'mono' }
   const p = await pane($, 'usage-settings')
   await p.press({ key: 'set-chip-git' })
   expect(sets.at(-1)).toMatchObject({ pinned: ['frontend-design'], theme: 'mono' })
