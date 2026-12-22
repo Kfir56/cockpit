@@ -4,6 +4,8 @@ export type Usage = {
   startedAt: number
   context: { percent?: number; tokens?: number; window: number }
   limits: Limit[]
+  /** The limits are from an earlier session: this one has had no reply yet. */
+  isLimitsOld?: boolean
   usd?: number
   cache?: Cache
 }
