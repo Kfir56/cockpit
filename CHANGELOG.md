@@ -2,6 +2,11 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.26.5
+
+### Fixed
+- The context percentage in a new session is no longer far too low. Until Claude replies, Claude Code can name the model's full window (1M) instead of the size it compacts at (such as 400k), so cockpit uses the size it last saw for that model.
+
 ## 0.26.4
 
 ### Changed

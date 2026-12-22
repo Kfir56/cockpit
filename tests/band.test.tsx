@@ -1578,6 +1578,22 @@ test('a new session shows the context estimate and the last limits before any re
   }
 })
 
+test('a new session measures context against the window last seen for its model', async ($, on) => {
+  const live: Record<string, unknown> = {}
+  const context: Record<string, unknown> = { tokens: 42000, window: 1000000, breakdown: { model: 'Haiku 5.5', rawMaxTokens: 400000, totalTokens: 42000 } }
+  stubEngine(on, { live, context })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(live.lastWindows).toEqual({ 'Haiku 5.5': 400000 })
+  // The next session: no reply yet, and Claude Code names the full window.
+  delete context.tokens
+  context.breakdown = { model: 'Haiku 5.5', rawMaxTokens: 1000000, totalTokens: 40000 }
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: '10%' })).toBeDefined()
+  expect(live.lastWindows).toEqual({ 'Haiku 5.5': 400000 })
+  await ui.unmount()
+})
+
 test('an account without limits shows none after a reply, whatever was seen before', async ($, on) => {
   const saved = USAGE.rateLimits
   USAGE.rateLimits = []
