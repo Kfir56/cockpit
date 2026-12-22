@@ -5,10 +5,12 @@ import { applyPreset, startingPrefs, withPatch, type PresetName } from './preset
 import { CARD_LABELS, CARD_SECTIONS, CHIPS, CHIP_HELP, CHIP_ORDER, CHIP_SHORT, DEFAULT_PREFS, RISK_LABELS, normalizePrefs, resetPrefs } from './prefs'
 import { THEME_LABELS, THEME_NAMES, color, roleFor } from './theme'
 import type { Role, ThemeName } from './theme'
+import { weekForecast } from './pace'
+import { risksOf } from './risk'
 import { CONNECTOR_INFO, isBigJob, pickModel, suggest, vagueTip } from './suggest'
 import { CHECK_EVERY_MS, CLAUDE_LATEST_URL, COCKPIT_LATEST_URL, MIN_CLAUDE, buildItems, cmpVersion, isNewer, versionOf } from './updates'
 import type { UpdatesSeen } from './updates'
-import type { AutoSkill, CardSection, FileChange, ModelPick, Todo } from '../types'
+import type { AutoSkill, CardSection, FileChange, Todo } from '../types'
 import type { Chip, Day, Life, Lifetime, Limit, Pace, Prefs, Records, Stats, Usage } from '../types'
 
 // One meter bar, shared by the band and the theme preview in Settings.
@@ -78,7 +80,7 @@ const updates = atom({ plugin: 'cockpit', key: 'updates' } as const, null)
 
 // ---- constants ----
 const SKILLS_PANE = 'usage-skills'
-const MODELS: ModelPick['model'][] = ['haiku', 'sonnet', 'opus']
+const MODELS = ['haiku', 'sonnet', 'opus', 'fable']
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 /**
  * Reads the text that tells Claude which skills to load each session: the
@@ -111,16 +113,6 @@ const CHANGES_PANE = 'usage-changes'
 const RECAP_PANE = 'usage-recap'
 const UPDATES_PANE = 'usage-updates'
 const CHANGELOG_URL = 'https://github.com/Kfir56/cockpit/blob/main/CHANGELOG.md'
-/** Actions worth a second look: what a tool call does, and a short label. */
-const RISKS: [RegExp, string][] = [
-  [/\bgit\s+push\b.*(--force|-f\b)/, 'force push'],
-  [/\bgit\s+push\b/, 'git push'],
-  [/\bgit\s+reset\s+--hard\b/, 'git reset --hard'],
-  [/\brm\s+-[a-z]*r[a-z]*f|\brm\s+-[a-z]*f[a-z]*r|Remove-Item\b.*-Recurse/i, 'recursive delete'],
-  [/\b(vercel\b.*--prod|vercel\s+deploy|netlify\s+deploy|firebase\s+deploy|fly\s+deploy)/, 'deploy'],
-  [/\bnpm\s+publish\b|\bpnpm\s+publish\b/, 'npm publish'],
-  [/\bdrop\s+(table|database)\b|\btruncate\s+table\b/i, 'drops data'],
-]
 const PROMPTS_PANE = 'usage-prompts'
 /** Starter prompts for a new install; the person edits the list in the Prompts pane. */
 const STARTER_PROMPTS = [
@@ -908,16 +900,6 @@ async function rehint($: EngineInterface, draft: string) {
   await update($, hints, h => (h.draft === draft && JSON.stringify(h.items) === JSON.stringify(items) ? h : { draft, items }))
 }
 
-/** What a tool call does that deserves a second look, or undefined. */
-function riskOf(tool: string, input: Record<string, unknown>): string | undefined {
-  const cmd = typeof input.command === 'string' ? input.command : ''
-  if (cmd) return RISKS.find(([re]) => re.test(cmd))?.[1]
-  const file = typeof input.file_path === 'string' ? input.file_path : ''
-  if (EDITORS.has(tool) && /(^|[\\/])\.env(\.|$)/.test(file)) return 'edits .env'
-  if (/deploy/i.test(tool) && !/list|get|read/i.test(tool)) return 'deploy'
-  return undefined
-}
-
 /** Follows the task list from TodoWrite, or from the app's plan tool and its advance steps. */
 function nextTodos(prev: Todo[], tool: string, input: Record<string, unknown>): Todo[] | undefined {
   const asList = (v: unknown) =>
@@ -1187,11 +1169,11 @@ export const register: Register = on => {
     }))
     if (file) await update($, turnFiles, xs => (xs.includes(file) ? xs : [...xs, file]))
     const input = e as unknown as Record<string, unknown>
-    const risk = riskOf(e.tool, input)
-    if (risk) {
-      await update($, risks, xs => (xs.includes(risk) ? xs : [...xs, risk]))
+    const found = risksOf(e.tool, input)
+    if (found.length) {
+      await update($, risks, xs => [...new Set([...xs, ...found])])
       // A new risky action brings its warning back, even one that was hidden before.
-      await update($, riskDismissed, d => ({ ...d, labels: d.labels.filter(l => l !== risk) }))
+      await update($, riskDismissed, d => ({ ...d, labels: d.labels.filter(l => !found.includes(l)) }))
     }
     const prevTodos = await read($, todos)
     const list = nextTodos(prevTodos, e.tool, input)
@@ -1775,6 +1757,7 @@ export const register: Register = on => {
     const hereMins = minsUntil(t, u.startedAt)
     const five = u.limits.find(x => x.kind === 'five_hour')
     const fiveEta = five ? forecast(five, p5, t) : undefined
+    const etaOf = (x: Limit) => (x === five ? fiveEta : x.kind === 'seven_day' ? weekForecast(x, t) : undefined)
     const cacheLeft = u.cache?.isWarm && u.cache.expiresAt ? minsUntil(u.cache.expiresAt, t) : undefined
     const cacheWarm = !!u.cache?.isWarm && (cacheLeft == null || cacheLeft > 0)
     const ctxPct = u.context.percent == null ? undefined : clamp(u.context.percent)
@@ -1800,7 +1783,8 @@ export const register: Register = on => {
     }
     if (shows('limits')) {
       for (const x of u.limits) {
-        const eta = x === five && fiveEta != null ? `⚠ ~${span(fiveEta)}` : undefined
+        const mins = etaOf(x)
+        const eta = mins != null ? `⚠ ~${span(mins)}` : undefined
         const label = short(LABELS[x.kind] ?? x.kind)
         add(0, x === five ? 1 : 4, `${label} ▬▬▬▬▬ 100% ${eta ?? ''}`, meter(x.kind, label, x.percent, eta), x.kind)
       }
@@ -1981,8 +1965,9 @@ export const register: Register = on => {
       }
     }
     const tip = pr.promptHints ? vagueTip(hint.draft) : undefined
-    const fit = pr.modelHint ? pickModel(hint.draft) : undefined
     const nowModel = (mdl ?? '').toLowerCase()
+    // Someone on Fable picked it on purpose, so the hint does not send them elsewhere.
+    const fit = pr.modelHint && !nowModel.startsWith('fable') ? pickModel(hint.draft) : undefined
     const nowEffort = await read($, effortNow)
     const cap = (w: string) => `${w[0]!.toUpperCase()}${w.slice(1)}`
     const fitLabel = fit ? `${cap(fit.model)} · ${fit.effort}` : ''
@@ -2178,7 +2163,7 @@ export const register: Register = on => {
         : null,
       ...(!has('limits') ? [] : u.limits).map(x => {
         const resets = x.resetsAt ? span(minsUntil(Date.parse(x.resetsAt), t)) : undefined
-        const eta = x === five ? fiveEta : undefined
+        const eta = etaOf(x)
         return line(
           `d-${x.kind}`,
           LABELS[x.kind] ?? x.kind,

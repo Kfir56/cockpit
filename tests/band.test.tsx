@@ -278,6 +278,41 @@ test('a risky command shows a warning chip until the next prompt', async ($, on)
   await ui.unmount()
 })
 
+test('two risks in one command both show, and a saved choice from 0.14 still holds', async ($, on) => {
+  stubEngine(on, { store: { prefs: { ...DEFAULT_PREFS, riskOff: ['recursive delete'] } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.tool.call({ tool: 'Bash', command: 'rm -rf a && git clean -fdx && az group delete -n rg' })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /⚠/ }))?.text).toBe('⚠ discards changes · deletes cloud resources')
+  await ui.unmount()
+})
+
+test('Fable is in the picker, and on Fable the model hint stays quiet', async ($, on) => {
+  const ran: string[] = []
+  stubEngine(on, { model: 'claude-fable-5-2', ran })
+  on('prompt.edit', () => ({ text: 'refactor the whole auth module and find the root cause of the race condition', cursor: 0 }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.edit({ origin: { kind: 'person' }, text: '', cursor: 0, start: 0, end: 0, inputText: 'x' })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /^Fits:/ })).toBe(undefined)
+  await ui.press({ key: 'model' })
+  await ui.press({ key: 'pick-model-fable' })
+  expect(ran).toEqual(['/model fable'])
+  await ui.unmount()
+})
+
+test('the weekly limit says when it runs out, on the band and in the card', async ($, on) => {
+  stubEngine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const resetsAt = new Date(Date.now() + 1.5 * 86_400_000).toISOString()
+  await $.session.measure({ context: USAGE.context, rateLimits: [{ kind: 'seven_day', percentUsed: 90, resetsAt }], cost: USAGE.cost, changed: ['rateLimits'] })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /⚠ ~14h/ }))?.text).toMatch(/^⚠ ~14h \d+m$/)
+  await ui.press({ key: 'toggle' })
+  expect((await ui.find({ type: 'Text', text: /at this pace full in/ }))?.text).toMatch(/~14h/)
+  await ui.unmount()
+})
+
 test('the risk ✕ hides the warning until a new risky action', async ($, on) => {
   stubEngine(on)
   on('prompt.submit', (_, e) => ({ text: e.text }))

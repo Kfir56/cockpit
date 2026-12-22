@@ -23,12 +23,12 @@ The details card (click ▸) groups the same things under the same questions.
 with nothing to say stays hidden.
 
 - **Context**: how full the conversation memory is, with a Compact button from 80%.
-- **Limits (5h and week)**: your usage limits, with a warning when the 5h limit will run out at your current pace.
-- **Model · thinking level**: click it to switch model (Haiku, Sonnet, Opus) and thinking level (low to max) for the session.
+- **Limits (5h and week)**: your usage limits, with a warning when one will run out at your current pace. The weekly warning uses your average for the week and shows from half used.
+- **Model · thinking level**: click it to switch model (Haiku, Sonnet, Opus, Fable) and thinking level (low to max) for the session.
 - **Modes**: plugins with an on/off mode, like caveman or ponytail. `● caveman` is on, `○ ponytail` is off. Click a mode to turn it on or off.
 - **⏳ Timer**: how long Claude has been working on this prompt, or `last 1:12` for the previous one.
 - **✎ Changes**: after Claude edits files, `✎ 3 files +120 −30`. Click to see them and ask for a review or tests.
-- **⚠ Risk**: a red warning when Claude force-pushes, runs `git reset --hard`, deletes recursively, deploys, publishes to npm, drops data or edits `.env`. Most warnings clear on your next prompt; `bypass permissions on` stays while that mode is on. The ✕ hides a warning until Claude does something new and risky (for bypass, until the mode changes).
+- **⚠ Risk**: a red warning when Claude force-pushes, throws away uncommitted changes, deletes folders or cloud resources, deploys, publishes to npm, drops data or edits `.env`. Text that only mentions a command, like a commit message, does not count. Most warnings clear on your next prompt; `bypass permissions on` stays while that mode is on. The ✕ hides a warning until Claude does something new and risky (for bypass, until the mode changes).
 - **⬆ Updates**: `⬆ 2 updates` when a newer Claude Code or cockpit is out. Hidden when everything is up to date, red when Claude Code is older than the band needs. Click it to see each version and the command that updates it. It checks when a session starts and then at most every 4 hours.
 - **⎇ Git**: branch and uncommitted lines, when the session's folder is a git repository.
 - **⚡ Cache**: `cache 4m` means replies for the next 4 minutes are cheaper and faster. Orange when it is about to cool.
@@ -38,7 +38,7 @@ with nothing to say stays hidden.
 
 - **💡 Suggestions**: skills and connectors that fit the prompt. Click one to put it in front of your text.
 - **✎ Tips**: when a prompt looks too vague to act on ("fix it", a bug with no file or error).
-- **🧠 Model and thinking**: a fit for the prompt (Haiku for quick questions, Sonnet for everyday work, Opus with more thinking for hard or long jobs), with a button that switches the session to it.
+- **🧠 Model and thinking**: a fit for the prompt (Haiku for quick questions, Sonnet for everyday work, Opus with more thinking for hard or long jobs), with a button that switches the session to it. It stays quiet on Fable.
 - **⚠ Big-job warning**: when the prompt reads like a long task and the 5h limit is nearly used.
 
 **▸ The details card**: context history, limits, cache, session time and cost rate, today and the last 7 days, streak and records, and your setup: connectors (click one to use it), plugins and skills.
@@ -86,7 +86,7 @@ In Mono a 70% value looks the same as 30% (no orange warning); the red at danger
 | Chip | What it tells you |
 | --- | --- |
 | Context | How full the conversation is. Green is fine, orange from 60%, red from 85%. From 80% a Compact button appears: it shrinks the conversation to make room. |
-| Limits (5h and week) | How much of your 5-hour and weekly usage is spent. Orange from 60%, red from 85%, with a warning if the 5-hour limit will run out at your pace. Shows – until Claude first replies, and stays – with an API key, which has no such limits. |
+| Limits (5h and week) | How much of your 5-hour and weekly usage is spent. Orange from 60%, red from 85%, with a warning when one will run out at your pace (the weekly one from half used). Shows – until Claude first replies, and stays – with an API key, which has no such limits. |
 | Cache | Replies are cheaper and faster while it's warm. Orange means it's about to cool. |
 | Cost | What this session has cost so far, in dollars. |
 | Risk | A red warning when Claude does something hard to undo, like a force push or a recursive delete. Most warnings clear on your next prompt; "bypass permissions on" stays while that mode is on. The ✕ hides a warning until a new risky action (for bypass, until the mode changes). |
