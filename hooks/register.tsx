@@ -1800,6 +1800,8 @@ export const register: Register = on => {
     const isTerminal = e.surface === 'terminal'
     // A phone, or a very thin window: short labels, notes under their values, footer buttons that wrap.
     const isNarrow = (e.props.bodyColumns ?? 120) < 46
+    // Extras beside a value (reset time, last prompt's cost) only where they push no chip out.
+    const isWide = (e.props.bodyColumns ?? 120) >= 100
     const shows = (c: Chip) => !pr.off.includes(c)
 
     // Sizes are text cells on every surface.
@@ -1866,8 +1868,8 @@ export const register: Register = on => {
         const mins = etaOf(x)
         const ahead = aheadOfClock(x, t)
         const warn = mins != null ? `⚠ full in ~${span(mins)}` : ahead != null ? `${ahead}% ahead` : undefined
-        // Short labels and thin windows keep the reset time in the details card.
-        const resets = x.resetsAt && !pr.compact && !isNarrow ? `resets ${span(minsUntil(Date.parse(x.resetsAt), t))}` : undefined
+        // Short labels and thinner windows keep the reset time in the details card.
+        const resets = x.resetsAt && !pr.compact && isWide ? `resets ${span(minsUntil(Date.parse(x.resetsAt), t))}` : undefined
         const label = short(LABELS[x.kind] ?? x.kind)
         add(0, x === five ? 1 : 4, `${label} ▬▬▬▬▬ 100% ${resets ?? ''} ${warn ?? ''}`, meter(x.kind, label, x.percent, warn, resets), x.kind)
       }
@@ -1990,7 +1992,7 @@ export const register: Register = on => {
       add(2, 7, `Streak ${days}`, chip('streak', 'Streak', days), 'streak')
     }
     if (shows('cost')) {
-      const text = `${usd(u.usd ?? 0)}${lastUsd != null ? ` · last ${usd(lastUsd)}` : ''}`
+      const text = `${usd(u.usd ?? 0)}${lastUsd != null && isWide ? ` · last ${usd(lastUsd)}` : ''}`
       add(2, 0, `Cost ${text}`, chip('cost', 'Cost', text), 'cost')
     }
     add(2, 0, '▸', <Button key="toggle" plain dimColor label={open ? '▾' : '▸'} onPress={() => update($, isOpen, v => !v)} />, 'toggle')
