@@ -2,6 +2,13 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.21.0
+
+### Added
+- **Ask me before these run**, in Settings under Alerts and warnings. Off by default. When on, a risky command waits for your OK before it runs, even in modes that skip permissions.
+- **Agents chip**: how many helper agents are working, with each one's task and time on click. Hidden when none are. `/band agents` opens the same list.
+- **Two more risk warnings**: running a script straight from the web (`curl … | bash`) and `chmod 777`.
+
 ## 0.20.0
 
 ### Added

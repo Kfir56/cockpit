@@ -22,9 +22,11 @@ function dropHeredocs(cmd: string): string {
 }
 
 /** Splits a command into parts of words. Quoted text stays one word; $(...) in it is judged as its own command. */
-function parse(cmd: string): { parts: Part[]; nested: string[] } {
+function parse(cmd: string): { parts: Part[]; nested: string[]; piped: Set<number> } {
   const parts: Part[] = []
   const nested: string[] = []
+  // Indexes of the parts that read the part before them through a pipe.
+  const piped = new Set<number>()
   let part: Part = []
   let word: string | undefined
   const endWord = () => {
@@ -65,12 +67,15 @@ function parse(cmd: string): { parts: Part[]; nested: string[] } {
       i = sub(i)
     } else if (c === '#' && word === undefined) {
       while (i + 1 < cmd.length && cmd[i + 1] !== '\n') i += 1
-    } else if (';|&()\n`'.includes(c)) endPart()
+    } else if (';|&()\n`'.includes(c)) {
+      endPart()
+      if (c === '|' && cmd[i - 1] !== '|' && cmd[i + 1] !== '|') piped.add(parts.length)
+    }
     else if (/\s/.test(c)) endWord()
     else word = (word ?? '') + c
   }
   endPart()
-  return { parts, nested }
+  return { parts, nested, piped }
 }
 
 const nameOf = (word: string) => (word.split(/[\\/]/).pop() ?? word).replace(/\.(exe|cmd)$/i, '').toLowerCase()
@@ -155,17 +160,39 @@ function cloudRisk(name: string, args: Part): string | undefined {
   return undefined
 }
 
+const DOWNLOADERS = new Set(['curl', 'wget', 'iwr', 'irm', 'invoke-webrequest', 'invoke-restmethod'])
+const isDownload = (part?: Part) => !!part && DOWNLOADERS.has(nameOf(unwrap(part)[0] ?? ''))
+
+/** Whether part i runs text that came straight from the web: curl … | bash, bash -c "$(curl …)", bash <(curl …), irm … | iex. */
+function runsDownload(parts: Part[], piped: Set<number>, nested: string[], i: number): boolean {
+  const [program = '', ...args] = unwrap(parts[i]!)
+  const name = nameOf(program)
+  const isEval = /^(iex|invoke-expression|eval)$/.test(name)
+  const isShell = /^((ba|z|da)?sh|powershell|pwsh)$/.test(name)
+  if (!isEval && !isShell && !/^(python3?|node|perl|ruby)$/.test(name)) return false
+  const isInline = isEval || (isShell && args.some(a => /^-\w*c$|^-command$/i.test(a)))
+  if (isInline && nested.some(n => isDownload(parse(n).parts[0]))) return true
+  if ((isEval || args[args.length - 1] === '<') && isDownload(parts[i + 1])) return true
+  // Reads its program from the pipe: no script file named, only options (or, for python and the like, nothing or -).
+  const readsPipe = isEval || (isShell ? !isInline && (!args.length || args[0]!.startsWith('-')) : !args.length || args[0] === '-')
+  if (!readsPipe) return false
+  for (let at = i; piped.has(at); at--) if (isDownload(parts[at - 1])) return true
+  return false
+}
+
 function commandRisks(cmd: string, depth = 0): string[] {
   if (depth > 4) return []
   const found: (string | undefined)[] = []
-  const { parts, nested } = parse(dropHeredocs(cmd))
-  for (const raw of parts) {
+  const { parts, nested, piped } = parse(dropHeredocs(cmd))
+  for (const [i, raw] of parts.entries()) {
+    if (runsDownload(parts, piped, nested, i)) found.push('runs a downloaded script')
     const [program = '', ...args] = unwrap(raw)
     const name = nameOf(program)
     const lower = args.map(a => a.toLowerCase())
     if (name === 'rm') found.push(args.some(a => a === '--recursive' || (/^-[rRfivdI]+$/.test(a) && /r/i.test(a))) || lower.includes('-recurse') ? 'recursive delete' : undefined)
     else if (name === 'remove-item' || name === 'ri') found.push(lower.some(a => /^-r(ec(urse)?)?$/.test(a)) ? 'recursive delete' : undefined)
     else if (name === 'rd' || name === 'rmdir') found.push(lower.some(a => a.startsWith('/s')) ? 'recursive delete' : undefined)
+    else if (name === 'chmod') found.push(args.some(a => /^0?777$|^(a|ugo)?[+=]rwx$/.test(a)) ? 'chmod 777' : undefined)
     else if (name === 'git') found.push(gitRisk(args))
     else if (name === 'npm' || name === 'pnpm' || name === 'yarn') {
       const verbs = args.filter(a => !a.startsWith('-'))

@@ -29,7 +29,7 @@ const USAGE = {
 }
 
 // Every engine call the mod makes, answered as the engine would.
-function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown; claude?: string; cockpit?: string; latest?: { claude?: string; cockpit?: string }; fetched?: string[]; toasts?: string[]; gets?: string[]; sets?: unknown[]; ownClock?: boolean; refuse?: boolean; permMode?: () => string } = {}) {
+function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown; claude?: string; cockpit?: string; latest?: { claude?: string; cockpit?: string }; fetched?: string[]; toasts?: string[]; gets?: string[]; sets?: unknown[]; ownClock?: boolean; refuse?: boolean; permMode?: () => string; agents?: unknown[] } = {}) {
   // The welcome card is off by default so unrelated tests stay unchanged; a test turns it on with `welcomed: undefined`.
   const store: Record<string, unknown> = { welcomed: true, ...seed.store }
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -83,6 +83,7 @@ function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store
     on('clock.after', () => ({ value: undefined }))
   }
   on('tool.call', () => ({ result: {} }))
+  on('agent.list', () => ({ value: seed.agents ?? [] }))
   on('command.run', (_, e) => {
     if (seed.refuse) throw new Error('no access')
     return (seed.ran?.push(`/${e.command} ${e.args}`), { text: seed.ran ? `${e.command} set` : '' })
@@ -1519,4 +1520,45 @@ test('the cost chip adds what the last prompt cost', async ($, on) => {
   } finally {
     USAGE.cost.usd = 1.5
   }
+})
+
+test('Ask first holds a risky command, and only when it is on and the warning is on', async ($, on) => {
+  stubEngine(on, { store: { prefs: { ...DEFAULT_PREFS } } })
+  let core = 'allow'
+  on('tool.check', () => ({ decision: core }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const check = async (command: string) => (await $.tool.check({ tool: 'Bash', input: { command } })).decision
+  expect(await check('git push --force')).toBe('allow')
+
+  const p = await pane($, 'usage-settings')
+  await p.press({ key: 'grp-alerts' })
+  await p.press({ key: 'set-ask' })
+  await p.unmount()
+  const held = await $.tool.check({ tool: 'Bash', input: { command: 'git push --force' } })
+  expect(held.decision).toBe('ask')
+  expect(held.reason).toMatch(/force push/)
+  expect(await check('npm test')).toBe('allow')
+  expect(await check('git push')).toBe('allow') // its warning is off by default
+  core = 'deny'
+  expect(await check('git push --force')).toBe('deny')
+})
+
+test('the agents chip counts working agents, lists their tasks and hides at zero', async ($, on) => {
+  const list = [
+    { id: 'a1', description: 'Find the config', type: 'Explore', status: 'running', startTime: Date.now() - 120000 },
+    { id: 'a2', description: 'Old work', type: 'Explore', status: 'completed', startTime: 0 },
+  ]
+  stubEngine(on, { agents: list })
+  on('turn.complete', () => ({ text: '' }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Button', key: 'agents' }))?.props.label).toBe('1 agent')
+  const p = await pane($, 'usage-agents')
+  expect((await p.find({ type: 'Text', text: 'Find the config' }))?.text).toBe('Find the config')
+  // The engine still lists it as running while its last turn completes.
+  await $.turn.complete({ turnId: 't9', agentId: 'a1', durationMs: 10, reason: 'answer', answer: 'done', isAborted: false })
+  expect(await ui.find({ type: 'Button', key: 'agents' })).toBe(undefined)
+  expect((await p.find({ type: 'Text', text: /No agents/ }))?.text).toBe('No agents are working right now.')
+  await p.unmount()
+  await ui.unmount()
 })

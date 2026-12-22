@@ -3,7 +3,7 @@
 
 import type { CardSection, Chip, Prefs } from '../types'
 
-export const CHIPS: Chip[] = ['context', 'limits', 'model', 'git', 'turn', 'time', 'counts', 'cache', 'streak', 'cost', 'modes', 'changes', 'risk', 'updates']
+export const CHIPS: Chip[] = ['context', 'limits', 'model', 'git', 'turn', 'time', 'counts', 'cache', 'streak', 'cost', 'modes', 'changes', 'risk', 'updates', 'agents']
 
 export const CHIP_SHORT: Record<Chip, string> = {
   context: 'Context',
@@ -20,6 +20,7 @@ export const CHIP_SHORT: Record<Chip, string> = {
   changes: 'Changes',
   risk: 'Risk',
   updates: 'Updates',
+  agents: 'Agents',
 }
 
 /** One plain sentence per chip, shown in Settings and in the README. */
@@ -38,10 +39,11 @@ export const CHIP_HELP: Record<Chip, string> = {
   changes: 'Changes: the files Claude edited in its last turn, and how many lines. Click it to see them.',
   risk: 'Risk: a red warning when Claude does something hard to undo, like a force push or a recursive delete. Most warnings clear on your next prompt; "bypass permissions on" stays while that mode is on. The ✕ hides a warning until a new risky action (for bypass, until the mode changes).',
   updates: 'Updates: shows when a newer Claude Code or cockpit is out. Red means Claude Code is too old for the band.',
+  agents: 'Agents: how many helper agents are working for Claude right now. Click it to see what each one does. Hidden when none are.',
 }
 
 /** The chips as Settings lists them at the top: the ones people check most come first. */
-export const CHIP_ORDER: Chip[] = ['context', 'limits', 'model', 'risk', 'changes', 'git', 'turn', 'cache', 'cost', 'updates', 'modes', 'time', 'counts', 'streak']
+export const CHIP_ORDER: Chip[] = ['context', 'limits', 'model', 'risk', 'changes', 'agents', 'git', 'turn', 'cache', 'cost', 'updates', 'modes', 'time', 'counts', 'streak']
 
 export const CARD_SECTIONS: CardSection[] = ['context', 'limits', 'cache', 'session', 'today', 'streak', 'connected']
 
@@ -67,6 +69,8 @@ export const RISK_LABELS = [
   'npm publish',
   'drops data',
   'edits .env',
+  'runs a downloaded script',
+  'chmod 777',
   'bypass permissions on',
 ]
 
@@ -89,6 +93,7 @@ export const DEFAULT_PREFS: Prefs = {
   maxConnectors: 2,
   cardOff: [],
   riskOff: ['git push'],
+  riskAsk: false,
   hiddenModes: [],
   pinned: [],
   rows: 2,
@@ -127,6 +132,7 @@ export function normalizePrefs(raw: unknown, d: Prefs = DEFAULT_PREFS): Prefs {
     maxConnectors: num(r.maxConnectors, d.maxConnectors),
     cardOff: strings(r.cardOff, d.cardOff).filter(x => CARD_SECTIONS.includes(x as CardSection)) as CardSection[],
     riskOff: strings(r.riskOff, d.riskOff),
+    riskAsk: bool(r.riskAsk, d.riskAsk),
     hiddenModes: strings(r.hiddenModes, d.hiddenModes),
     pinned: strings(r.pinned, d.pinned),
     rows: r.rows === 1 ? 1 : 2,

@@ -18,7 +18,9 @@ export type Banked = { usd: number; mins: number; tools: number; turns: number }
 export type Activity = { since: number; last: number; isBreakShown: boolean }
 
 /** Chips the row can show; `/band off <chip>` hides one. */
-export type Chip = 'context' | 'limits' | 'model' | 'git' | 'turn' | 'time' | 'counts' | 'cache' | 'streak' | 'cost' | 'modes' | 'changes' | 'risk' | 'updates'
+export type Chip = 'context' | 'limits' | 'model' | 'git' | 'turn' | 'time' | 'counts' | 'cache' | 'streak' | 'cost' | 'modes' | 'changes' | 'risk' | 'updates' | 'agents'
+/** A helper agent at work: its task in a few words, and the kind of agent. */
+export type AgentRow = { id: string; task: string; type: string; startedAt: number }
 /** Something that can be updated: what runs now, the newest seen, and the command that updates it. */
 export type UpdateItem = { name: string; current: string; latest?: string; command: string }
 /** The last update check: each item, and whether Claude Code is older than the band needs. */
@@ -59,6 +61,8 @@ export type Prefs = {
   cardOff: CardSection[]
   /** Risk warnings turned off, by label. */
   riskOff: string[]
+  /** Ask the person before a risky command runs. */
+  riskAsk: boolean
   /** Modes left out of the modes chip, by name. */
   hiddenModes: string[]
   /** Skills Claude is told to load at the start of every session. */
@@ -124,6 +128,8 @@ declare module 'claude-code' {
       risks: string[]
       /** Warnings the risk ✕ hid, and the permission mode it hid "bypass permissions on" for. */
       riskDismissed: { labels: string[]; mode?: string }
+      /** Agents working right now, oldest first. */
+      agents: AgentRow[]
       /** Prompts sent this session, newest last, at most 40. */
       promptLog: string[]
       /** The latest task list Claude kept (TodoWrite or the app's plan). */
