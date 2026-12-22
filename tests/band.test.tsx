@@ -1289,7 +1289,7 @@ test('the context meter drops after a typed /compact', async ($, on) => {
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect(await ui.find({ type: 'Text', text: '85%' })).toBeDefined()
   Object.assign(context, { percent: 5, tokens: 10000 })
-  await $.session.compact({ trigger: 'manual', messages: [] })
+  await $.session.compact({ trigger: 'manual', messages: [{ role: 'user', text: 'hi', toolUses: [] }] })
   await clock.advance(2000)
   await clock.settle()
   expect((await ui.find({ type: 'Text', text: /^\d+%$/ }))?.text).toBe('5%')
