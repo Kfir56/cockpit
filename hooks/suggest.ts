@@ -96,24 +96,3 @@ export function suggest(
 
   return [...skillHits.slice(0, max.skills), ...connHits.slice(0, max.connectors)]
 }
-
-const CODE_WORDS = /\b(bug|error|crash|fails?|broken|function|component|test|build|page|api|endpoint)\b|באג|שגיאה|נשבר|לא עובד/i
-const SPECIFIC = /[\w-]+\.[a-z]{1,5}\b|\/[\w-]+|`[^`]+`|line \d+|:\d+|https?:\/\/|"[^"]{6,}"|error:|exception/i
-
-/**
- * One short tip when a draft looks too vague to act on well, or undefined.
- * Checks only what a person can fix in a few words: a target, a symptom, a goal.
- */
-export function vagueTip(draft: string): string | undefined {
-  const text = draft.trim()
-  if (text.length < 4 || text.startsWith('/')) return undefined
-  const n = words(text).length
-  if (/^(fix|make|do|change|update|improve)( it| this| that)?[.!?]*$/i.test(text) || /^(תתקן|תשפר|תעשה)( את זה)?[.!?]*$/.test(text)) {
-    return 'Say what is wrong and what it should do instead'
-  }
-  if (CODE_WORDS.test(text) && !SPECIFIC.test(text) && n < 25) {
-    return 'Name the file, or paste the exact error, so Claude does not have to guess'
-  }
-  if (n > 0 && n < 4 && text.length < 30) return 'Add what "done" looks like, so Claude knows when to stop'
-  return undefined
-}

@@ -37,8 +37,8 @@ with nothing to say stays hidden.
 **While you type** (matching runs locally, with no model calls and no tokens, except when you click Improve):
 
 - **💡 Suggestions**: skills and connectors that fit the prompt. Click one to put it in front of your text.
-- **✎ Tips**: when a prompt looks too vague to act on ("fix it", a bug with no file or error).
-- **🧠 Model and thinking**: a fit for the prompt (Haiku for quick questions, Sonnet for everyday work and bug fixes, Opus for hard or long jobs), judged on the whole prompt, with a button that switches the session to it. It stays quiet on Fable. It reads English, Hebrew, Arabic, Russian, Spanish, French, German, Portuguese, Chinese and Japanese, skips pasted code and logs, and says nothing when it is unsure.
+- **✎ Tips**: one short tip that fits the task (a bug, a new feature, tests, a review...), based on Anthropic's Claude Code guides, and a button that adds a ready sentence such as "Write a failing test that reproduces it, then fix it." Clear prompts get no tip. Tips are in English and Hebrew.
+- **🧠 Model and thinking**: a fit for the prompt (Haiku for quick questions, Sonnet for everyday work and bug fixes, Opus for hard or long jobs), judged on the whole prompt, with a button that switches the session to it. It stays quiet on Fable, and in a long chat it does not offer a cheaper model. It reads English, Hebrew, Arabic, Russian, Spanish, French, German, Portuguese, Chinese, Japanese and Korean, skips pasted code and logs, and says nothing when it is unsure.
 - **Improve this prompt**: rewrites what you typed to fit the model and thinking level you are on, with Undo. It runs only when you click it, and uses a little of your limit (one small Haiku call).
 - **⚠ Big-job warning**: when the prompt reads like a long task and the 5h limit is nearly used.
 
@@ -110,7 +110,7 @@ On the band, room-left chips (Context, limits, cache) sit on the left, then safe
 At the top: the Show the band switch, the preset row, and **On the band**, every chip in one place with the ones people check most first (Context, Limits, Model, Risk, Changes…). "What each chip shows" folds open a sentence for each. Below that, five folded groups for the finer settings. One is open at a time:
 
 - **Alerts and warnings**: popups at a percent you pick, a daily budget, and which risky actions to watch.
-- **While you type**: suggestions, vague-prompt tips, model and thinking suggestions, and how many to show.
+- **While you type**: suggestions, prompt tips, model and thinking suggestions, and how many to show.
 - **Look**: which modes to show, a second row or `+N more`, short labels, meter bars, the colour theme, and which sections the details card shows.
 - **Skills**: one list, each skill once, with where it comes from (your setup, or pinned by you). Each skill has three choices: **Every session** (pinned: loaded at the start of each new session), **This session** (Claude reads it with your next message) or **Off**. A skill your CLAUDE.md or a plugin loads can be turned off for this session only; to stop it for good, change your CLAUDE.md or that plugin. Type in **Add a skill** to find more.
 - **Fun**: a break reminder and record popups.
