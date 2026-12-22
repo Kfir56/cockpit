@@ -1593,7 +1593,9 @@ test('an account without limits shows none after a reply, whatever was seen befo
 })
 
 test('the model chip follows a switch made anywhere, at once', async ($, on) => {
-  stubEngine(on, { model: 'claude-sonnet-5-6' })
+  // Its own clock: the stubbed 30s tick fires at once and would read the stub's model back in.
+  stubEngine(on, { model: 'claude-sonnet-5-6', ownClock: true })
+  mock.clock(on, { now: Date.now() })
   on('classic.PostModelSwitch', () => ({}))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.classic.PostModelSwitch({ from_model: 'claude-sonnet-5-6', to_model: 'claude-opus-5-6', requested_model: 'opus', source: 'command' })
