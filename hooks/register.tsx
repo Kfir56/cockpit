@@ -1733,7 +1733,7 @@ export const register: Register = on => {
     if (server) await update($, serversUsed, xs => (xs.includes(server) ? xs : [...xs, server]))
     const r = await next(e)
     const hasRun = e.tool_use_id != null && ranRisky.delete(e.tool_use_id)
-    if (found.length) console.log('DBG', JSON.stringify({ r, hasRun, before, found, id: e.tool_use_id }))
+    if (found.length) $.ui.toast(JSON.stringify({ r, hasRun, before, found, id: e.tool_use_id }))
     // Refused, so nothing happened: take back the warnings this call added.
     if (found.length && !hasRun && (r.deny != null || r.isError)) await update($, risks, xs => xs.filter(l => before.includes(l) || !found.includes(l)))
     return r
