@@ -1207,11 +1207,15 @@ test('context is measured against the size Claude Code compacts at', async ($, o
 })
 
 // Ends two replies at 85% context; returns how often the band compacted.
-async function compactsAt85($, on, prefs: object, seed: object = {}, end: object = {}) {
+async function compactsAt85($, on, prefs: object, seed: object = {}, end: object = {}, isBroken = false) {
   let count = 0
   stubEngine(on, { store: { prefs }, context: { percent: 85, tokens: 170000, window: 200000 }, ownClock: true, ...seed })
   const clock = mock.clock(on, { now: Date.now() })
-  on('session.compact', () => (count++, { messages: [] }))
+  on('session.compact', () => {
+    count++
+    if (isBroken) throw new Error('no summary')
+    return { messages: [{ role: 'user', text: 'a summary', toolUses: [] }] }
+  })
   on('turn.complete', () => ({ text: '' }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   for (const turnId of ['t1', 't2']) {
@@ -1227,6 +1231,10 @@ test('auto-compact is off by default', async ($, on) => {
 
 test('auto-compact runs once past its percent, even when context stays high', async ($, on) => {
   expect(await compactsAt85($, on, { autoCompact: 80 })).toBe(1)
+})
+
+test('auto-compact tries a failing compact once, not after every reply', async ($, on) => {
+  expect(await compactsAt85($, on, { autoCompact: 80 }, {}, {}, true)).toBe(1)
 })
 
 test('auto-compact leaves a chat under its percent alone', async ($, on) => {

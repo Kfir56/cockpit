@@ -708,7 +708,9 @@ async function autoCompact($: EngineInterface) {
     const { skip } = await compactNow($)
     $.ui.toast(skip ? `Not compacted: ${skip}` : 'Compacted. Turn this off in /band settings alerts', { place: 'bar', key: 'usage-compact' })
   } catch {
-    hasAutoCompacted = false // a new turn started first: try again after it
+    // A new turn started first: try again after it. Any other failure waits, so it isn't repeated every reply.
+    if ((await read($, turn)).startedAt != null) hasAutoCompacted = false
+    else $.ui.toast('Could not compact. Type /compact to try yourself', { place: 'bar', key: 'usage-compact' })
   }
 }
 
