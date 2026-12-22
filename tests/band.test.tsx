@@ -29,7 +29,7 @@ const USAGE = {
 }
 
 // Every engine call the mod makes, answered as the engine would.
-function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown; claude?: string; cockpit?: string; latest?: { claude?: string; cockpit?: string }; fetched?: string[]; toasts?: string[]; gets?: string[]; sets?: unknown[]; ownClock?: boolean; refuse?: boolean; permMode?: () => string; agents?: unknown[]; context?: unknown } = {}) {
+function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown; claude?: string; cockpit?: string; latest?: { claude?: string; cockpit?: string }; fetched?: string[]; toasts?: string[]; gets?: string[]; sets?: unknown[]; ownClock?: boolean; refuse?: boolean; permMode?: () => string; agents?: unknown[]; context?: unknown; tools?: unknown[] } = {}) {
   // The welcome card is off by default so unrelated tests stay unchanged; a test turns it on with `welcomed: undefined`.
   const store: Record<string, unknown> = { welcomed: true, ...seed.store }
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -60,7 +60,7 @@ function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store
   on('session.measure', () => ({ changed: [] }))
   on('ui.status', () => ({ value: undefined }))
   on('tool.list', () => ({
-    value: [
+    value: seed.tools ?? [
       { name: 'Bash', description: '', mcp: false },
       { name: 'mcp__abcdef01-2345-6789-abcd-ef0123456789__firecrawl_search', description: '', mcp: true },
       { name: 'mcp__claude-artifacts__guide', description: '', mcp: true },
@@ -1106,9 +1106,20 @@ test('in a terminal the arrow opens the details in a pane, with connector names 
   const p = await $.ui.mount({ plugin: 'cockpit', component: 'Pane', requestId: 'usage-details', surface: 'terminal', props: PANE })
   expect(await p.find({ type: 'Text', text: 'Room left' })).toBeDefined()
   expect((await p.find({ type: 'Button', key: 'conn-Firecrawl' }))?.props.label).toBe('Firecrawl')
-  expect(await p.find({ type: 'Text', text: /· \d+ tools$/ })).toBe(undefined)
+  expect(await p.find({ type: 'Text', text: /^(?!records).*· \d+ tools$/ })).toBe(undefined)
   await p.unmount()
   expect((await $.command.run({ command: 'band', args: 'details' })).text).toBe('Details pane opened.')
+})
+
+test('a service connected twice shows once, without the claude.ai prefix', async ($, on) => {
+  stubEngine(on, { tools: ['mcp__claude_ai_Notion__search', 'mcp__Notion__search', 'mcp__Notion__fetch'].map(name => ({ name, description: '', mcp: true })) })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'toggle' })
+  expect((await ui.findAll({ type: 'Button', key: 'conn-Notion' })).length).toBe(1)
+  expect(await ui.find({ type: 'Text', text: /· 3 tools$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: 'conn-Claude Ai Notion' })).toBe(undefined)
+  await ui.unmount()
 })
 
 test('context is measured against the size Claude Code compacts at', async ($, on) => {

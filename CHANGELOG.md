@@ -13,6 +13,8 @@ All notable changes to cockpit. Format follows [Keep a Changelog](https://keepac
 - With nothing risky, the details say "no warnings".
 
 ### Fixed
+- A service connected both on claude.ai and on your computer showed twice in the details, once as "Claude Ai …". It shows once now.
+- In a terminal, a meter at a low percent looked empty. It fills at least one block now.
 - **Context showed too much room left.** It was measured against the model's full window, while Claude Code may compact much earlier (at 400k of 1M). The meter, its alerts and the Compact button now use the same size as `/context`.
 
 ## 0.22.0

@@ -17,13 +17,13 @@ import type { AutoSkill, CardSection, FileChange, Todo } from '../types'
 import type { Chip, Day, Life, Lifetime, Limit, Pace, Prefs, Records, Stats, Usage } from '../types'
 
 // One meter bar, shared by the band and the theme preview in Settings.
-// A bar needs a fill even when the theme draws the role plain.
+// A bar needs a fill even when the theme draws the role plain, and in a terminal one whole cell even at 5%.
 const BAR_W = 5
 function themedBar(Box: any, th: ThemeName, surface: string, pct: number, w = BAR_W) {
   const size = surface === 'terminal' ? 1 : 0.3
   return (
     <Box width={w} height={size} backgroundColor={color(th, 'track', surface)}>
-      {pct ? <Box width={`${pct}%`} height={size} backgroundColor={color(th, roleFor(pct), surface) ?? 'text'} /> : null}
+      {pct ? <Box width={surface === 'terminal' ? Math.max(1, Math.round((pct / 100) * w)) : `${pct}%`} height={size} backgroundColor={color(th, roleFor(pct), surface) ?? 'text'} /> : null}
     </Box>
   )
 }
@@ -508,12 +508,15 @@ async function refreshEnv($: EngineInterface) {
     if (!m || HIDDEN_SERVER.test(m[1]!)) continue
     byServer.set(m[1]!, [...(byServer.get(m[1]!) ?? []), m[2]!])
   }
-  const connectors = [...byServer].map(([id, names]) => {
+  // The same service can be connected twice, from claude.ai (`claude_ai_Notion`) and on this computer: one name, tools added up.
+  const byName = new Map<string, number>()
+  for (const [server, names] of byServer) {
+    const id = server.replace(/^claude_ai_/i, '')
     const hint = CONNECTOR_HINTS.find(([re]) => names.some(n => re.test(n)))?.[1]
     const name = FRIENDLY[id] ?? hint ?? guessName(id, names)
-    return { name, tools: names.length }
-  })
-  connectors.sort((a, b) => b.tools - a.tools)
+    byName.set(name, (byName.get(name) ?? 0) + names.length)
+  }
+  const connectors = [...byName].map(([name, tools]) => ({ name, tools })).sort((a, b) => b.tools - a.tools)
 
   const plugins = Object.entries((enabled ?? {}) as Record<string, unknown>)
     .filter(([, on]) => on === true)
@@ -924,7 +927,7 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
     const noteText = note ? <Text key={`${key}-note`} size="caption" tabular color={noteColor} dimColor={!noteColor} wrap={isPane || isNarrow ? 'wrap' : 'truncate'}>{note}</Text> : null
     const top = (
       <Box key={isPane || isNarrow ? `${key}-top` : key} flexDirection="row" gap="sm" alignItems="flex-start">
-        <Box width={10} flexShrink={0}><Text size="caption" dimColor>{label}</Text></Box>
+        <Box width={isPane ? 11 : 10} flexShrink={0}><Text size="caption" dimColor>{label}</Text></Box>
         {lead(pct)}
         <Box flexShrink={1}><Text size="caption" tabular>{value}</Text></Box>
         {noteText && !isPane && !isNarrow ? <Box flexShrink={0}>{noteText}</Box> : null}
@@ -933,14 +936,14 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
     return isPane || isNarrow ? (
       <Box key={key} flexDirection="column">
         {top}
-        {noteText ? <Box paddingLeft={isPane ? 11 : 0}>{noteText}</Box> : null}
+        {noteText ? <Box paddingLeft={isPane ? 12 : 0}>{noteText}</Box> : null}
       </Box>
     ) : top
   }
 
   const emptyRow = (key: string, label: string, text: string) => (
     <Box key={key} flexDirection="row" gap="sm" alignItems="flex-start">
-      <Box width={10} flexShrink={0}><Text size="caption" dimColor>{label}</Text></Box>
+      <Box width={isPane ? 11 : 10} flexShrink={0}><Text size="caption" dimColor>{label}</Text></Box>
       <Box flexShrink={1}>{emptyLine(Text, `${key}-text`, text)}</Box>
     </Box>
   )
@@ -973,7 +976,7 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
   const changedMinus = changedNow.reduce((n, c) => n + (c.removed ?? 0), 0)
   const changesLine = !has('session') ? null : (
     <Box key="d-changes" flexDirection="row" flexWrap="wrap" gap="sm" alignItems="center">
-      <Box width={10} flexShrink={0}><Text size="caption" dimColor>Changes</Text></Box>
+      <Box width={isPane ? 11 : 10} flexShrink={0}><Text size="caption" dimColor>Changes</Text></Box>
       <Text size="caption" tabular>
         {changedNow.length ? `✎ ${changedNow.length} file${changedNow.length === 1 ? '' : 's'}${changedPlus || changedMinus ? ` +${changedPlus} −${changedMinus}` : ''}` : 'No changes yet.'}
       </Text>
@@ -986,7 +989,7 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
   return [
     ...group('room', 'Room left', [
     !has('context') ? null : <Box key="d-ctx" flexDirection="row" flexWrap="wrap" gap="sm" alignItems="center">
-      <Box width={10} flexShrink={0}><Text size="caption" dimColor>Context</Text></Box>
+      <Box width={isPane ? 11 : 10} flexShrink={0}><Text size="caption" dimColor>Context</Text></Box>
       {lead(u.context.percent == null ? undefined : clamp(u.context.percent))}
       <Text size="caption" tabular>{`${k(u.context.tokens)} of ${k(u.context.window)} tokens`}</Text>
       {ctxHistory.length > 1 ? (
@@ -1031,7 +1034,7 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
     ...group('prompts', 'Your prompts', [
       ev && has('connected') ? (
         <Box key="d-skills" flexDirection="row" gap="sm" alignItems="flex-start">
-          <Box width={10} flexShrink={0}><Text size="caption" dimColor>Skills</Text></Box>
+          <Box width={isPane ? 11 : 10} flexShrink={0}><Text size="caption" dimColor>Skills</Text></Box>
           <Box flexDirection="row" flexWrap="wrap" columnGap="sm" flexShrink={1} alignItems="center">
             {skillNames.map(n => (
               <Button key={`used-${n}`} plain label={`/${n}`} onPress={() => void $.prompt.fill({ text: `/${n} ` })} />
@@ -1047,7 +1050,7 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
         </Box>
       ) : null,
       ev && has('connected') && skillNames.length ? (
-        <Box key="d-env-hint" paddingLeft={isPane ? 11 : 0}>
+        <Box key="d-env-hint" paddingLeft={isPane ? 12 : 0}>
           <Text size="caption" dimColor>Click a skill to start a prompt with it.</Text>
         </Box>
       ) : null,
@@ -1066,7 +1069,7 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
     ...group('setup', 'Your setup · click one to use it', [
       ev && has('connected') ? (
         <Box key="d-conn" flexDirection="row" gap="sm" alignItems="flex-start">
-          <Box width={10} flexShrink={0}><Text size="caption" dimColor>Connectors</Text></Box>
+          <Box width={isPane ? 11 : 10} flexShrink={0}><Text size="caption" dimColor>Connectors</Text></Box>
           <Box flexDirection="row" flexWrap="wrap" columnGap="md" rowGap="xs" flexShrink={1}>
             {ev.connectors.length
               ? ev.connectors.map(c => (
@@ -1093,7 +1096,7 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
         line(
           'd-plugins',
           'Plugins',
-          ev.plugins.length ? ev.plugins.join(' · ') : 'none',
+          ev.plugins.length ? ev.plugins.join(', ') : 'none',
           ev.plugins.length ? `${ev.plugins.length} on` : undefined,
         )
       ) : null,
@@ -1752,7 +1755,7 @@ export const register: Register = on => {
     const u = await read($, usage)
     if (!u) return emptyLine(Text, 'no-details', 'No figures yet.')
     return (
-      <Box flexDirection="column" gap="xs">
+      <Box flexDirection="column" gap="xs" paddingRight="sm">
         {await detailRows($, u, e.surface, e.props.bodyColumns ?? 60, true, { Box, Text, Button })}
       </Box>
     )
