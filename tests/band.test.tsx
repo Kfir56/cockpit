@@ -1548,7 +1548,8 @@ test('the agents chip counts working agents, lists their tasks and hides at zero
     { id: 'a1', description: 'Find the config', type: 'Explore', status: 'running', startTime: Date.now() - 120000 },
     { id: 'a2', description: 'Old work', type: 'Explore', status: 'completed', startTime: 0 },
   ]
-  stubEngine(on, { agents: list })
+  // Its own clock: the stubbed 30s tick fires at once and would read the finished agent back in.
+  stubEngine(on, { agents: list, ownClock: true })
   on('turn.complete', () => ({ text: '' }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
