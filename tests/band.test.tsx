@@ -283,7 +283,7 @@ test('a risky command shows a warning chip until the next prompt', async ($, on)
 test('a refused risky command leaves no warning', async ($, on) => {
   stubEngine(on, { toolCall: () => ({ deny: 'refused' }) })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await $.tool.call({ tool: 'Bash', command: 'git push --force origin main' })
+  console.log('DBG2', JSON.stringify(await $.tool.call({ tool: 'Bash', command: 'git push --force origin main' })))
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect(await ui.find({ type: 'Text', text: /force push/ })).toBe(undefined)
   await ui.unmount()
