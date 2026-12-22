@@ -407,6 +407,8 @@ async function remember($: EngineInterface, reading: Usage) {
   // One popup per threshold per window: context at its setting, each limit at its setting and at 95%.
   const limits = [p.limitAlert, ...(p.limitAlert < 95 ? [95] : [])]
   const thresholds: Record<string, number[]> = { context: [p.ctxAlert], five_hour: limits, seven_day: limits }
+  // Compacted since: warn again when the context fills up again.
+  if (ctx != null && ctx < p.ctxAlert - 5) await update($, alerted, a => (a.some(x => x.startsWith('context:')) ? a.filter(x => !x.startsWith('context:')) : a))
   const shown = await read($, alerted)
   const fresh: string[] = []
   for (const r of readings) {
@@ -443,8 +445,9 @@ async function refreshModes($: EngineInterface) {
   // Every mode seen once is remembered with the flag it wrote, so a mode that
   // is off still shows as a chip that turns it back on.
   const known = { ...(((await $.store.get('knownModes')) ?? {}) as Record<string, string>) }
+  const isNew = raw.some(m => known[m[1]!] !== (m[2] ?? ''))
   for (const m of raw) known[m[1]!] = m[2] ?? ''
-  await $.store.set('knownModes', known)
+  if (isNew) await $.store.set('knownModes', known)
   const on = new Map(raw.map(m => [m[1]!, m[2] ?? '']))
   // A flag holding its own name (caveman writes "caveman") is the default level.
   const level = (name: string, v: string) => (!v || v === name ? 'full' : v)
@@ -639,24 +642,40 @@ async function savePrefs($: EngineInterface, next: Prefs) {
   await $.store.set('prefs', next)
 }
 
-/**
- * One change made in Settings. It starts from the settings as they are at the click,
- * not as last drawn, so two quick clicks both count. Undo gets the values it replaced.
- */
-async function changePrefs($: EngineInterface, f: (p: Prefs) => Prefs) {
-  const p = await getPrefs($)
+/** The settings as saved, with what another open session changed. */
+async function storedPrefs($: EngineInterface): Promise<Prefs> {
+  const raw = await $.store.get('prefs')
+  return raw == null ? getPrefs($) : normalizePrefs(startingPrefs(raw, true).prefs)
+}
+
+// One change at a time: each starts from what the one before it saved, so two quick clicks both count.
+let editing: Promise<unknown> = Promise.resolve()
+function editPrefs($: EngineInterface, f: (p: Prefs) => Prefs): Promise<{ p: Prefs; next: Prefs }> {
+  const run = editing.then(() => editNow($, f))
+  editing = run.catch(() => undefined)
+  return run
+}
+
+async function editNow($: EngineInterface, f: (p: Prefs) => Prefs) {
+  const p = await storedPrefs($)
   const next = f(p)
+  if (JSON.stringify(next) !== JSON.stringify(p)) await savePrefs($, next)
+  return { p, next }
+}
+
+/** One change made in Settings. Undo gets the values it replaced. */
+async function changePrefs($: EngineInterface, f: (p: Prefs) => Prefs) {
+  const { p, next } = await editPrefs($, f)
   const before = Object.fromEntries(Object.entries(p).filter(([key, v]) => JSON.stringify(v) !== JSON.stringify(next[key as keyof Prefs]))) as Partial<Prefs>
   if (!Object.keys(before).length) return
   await update($, undo, xs => [...xs, before].slice(-20))
-  await savePrefs($, next)
 }
 
 async function undoPrefs($: EngineInterface) {
   const last = (await read($, undo)).at(-1)
   if (!last) return
   await update($, undo, xs => xs.slice(0, -1))
-  await savePrefs($, { ...(await getPrefs($)), ...last })
+  await editPrefs($, p => ({ ...p, ...last }))
 }
 
 /** The session's effort level: the /config row, else the setting, else unknown. */
@@ -710,6 +729,17 @@ async function compactNow($: EngineInterface) {
   return done
 }
 
+/** The Compact button. Compacting is refused while Claude works, and can have nothing to do. */
+async function pressCompact($: EngineInterface) {
+  const say = (text: string) => $.ui.toast(text, { place: 'bar', key: 'usage-compact' })
+  try {
+    const { skip } = await compactNow($)
+    if (skip) say(`Not compacted: ${skip}`)
+  } catch {
+    say((await read($, turn)).startedAt != null ? 'Claude is working. Compact once it is done.' : 'Could not compact. Type /compact to try yourself')
+  }
+}
+
 /** True after an automatic compact until context is under the limit again, so a chat that stays full isn't compacted every reply. */
 let hasAutoCompacted = false
 
@@ -751,6 +781,12 @@ async function addToDraft($: EngineInterface, sentence: string) {
   const next = `${text}${/[.!?:;…。？！]$/.test(text) ? '' : '.'} ${sentence}`
   await $.prompt.fill({ text: next })
   await rehint($, next)
+}
+
+/** Puts a skill or a connector in front of what is typed now. A skill already there is replaced. */
+async function startWith($: EngineInterface, prefix: string, typed = '') {
+  const draft = (await $.prompt.read().catch(() => undefined))?.text || typed
+  await $.prompt.fill({ text: `${prefix}${draft.trimStart().replace(/^\/[\w:-]+(\s+|$)/, '')}` })
 }
 
 /** Rewrites the typed prompt for the model and thinking level in use. One small Haiku call, only on a click. */
@@ -878,10 +914,8 @@ async function refreshAutoSkills($: EngineInterface) {
 }
 
 async function togglePin($: EngineInterface, name: string) {
-  const p = await getPrefs($)
+  const { p } = await editPrefs($, q => ({ ...q, pinned: q.pinned.includes(name) ? q.pinned.filter(x => x !== name) : [...q.pinned, name] }))
   const isPinned = p.pinned.includes(name)
-  const pinned = isPinned ? p.pinned.filter(x => x !== name) : [...p.pinned, name]
-  await savePrefs($, { ...p, pinned })
   $.ui.toast(
     isPinned ? `/${name} unpinned.` : `📌 /${name} pinned. Claude loads it at the start of every new session.`,
     { place: 'bar', key: 'usage-pin' },
@@ -924,22 +958,23 @@ export type SkillUse = 'all' | 'this' | 'off'
  * here. A skill your setup loads can't be unpinned, only turned off here.
  */
 async function setSkill($: EngineInterface, name: string, want: SkillUse) {
-  const p = await getPrefs($)
   const isAuto = (await read($, autoSkills)).some(a => a.name === name)
-  const pinned = want === 'all' ? (p.pinned.includes(name) || isAuto ? p.pinned : [...p.pinned, name]) : p.pinned.filter(x => x !== name)
-  if (pinned.length !== p.pinned.length || pinned.some((x, i) => x !== p.pinned[i])) await savePrefs($, { ...p, pinned })
+  const { p } = await editPrefs($, q => ({
+    ...q,
+    pinned: want === 'all' ? (q.pinned.includes(name) || isAuto ? q.pinned : [...q.pinned, name]) : q.pinned.filter(x => x !== name),
+  }))
   const wasOn = p.pinned.includes(name) || isAuto
   await update($, sessionSkills, s => ({
     ...s,
     told: false,
-    on: want === 'this' && !wasOn ? [...s.on.filter(x => x !== name), name] : s.on.filter(x => x !== name),
+    on: want === 'this' && !isAuto ? [...s.on.filter(x => x !== name), name] : s.on.filter(x => x !== name),
     // Off only needs saying for a skill that is loaded or was asked for this session.
     off: want === 'off' && (wasOn || s.on.includes(name)) ? [...s.off.filter(x => x !== name), name] : s.off.filter(x => x !== name),
   }))
   const msg =
-    want === 'all'
+    want === 'all' || (want === 'this' && isAuto)
       ? isAuto
-        ? `/${name} is on again. Your setup loads it in every session.`
+        ? `/${name} is on. Your setup loads it in every session.`
         : `/${name} pinned: Claude loads it in every session, starting with the next one.`
       : want === 'this'
         ? `/${name} is on for this session only. Claude reads that with your next message.`
@@ -1136,7 +1171,7 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
       ...skillLines.map(({ name, isUsed, about }) => (
         <Box key={`d-skill-${name}`} flexDirection="row" gap="sm" alignItems="center">
           <Box flexShrink={0}>
-            {smallButton({ Text, Button }, `used-${name}`, `/${name}`, () => void $.prompt.fill({ text: `/${name} ` }), { weight: 'medium' })}
+            {smallButton({ Text, Button }, `used-${name}`, `/${name}`, () => void startWith($, `/${name} `), { weight: 'medium' })}
           </Box>
           <Text size="caption" dimColor wrap="truncate">{[isUsed ? 'used' : 'every session', about].filter(Boolean).join(' · ')}</Text>
         </Box>
@@ -1181,7 +1216,7 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
                       key={`conn-${c.name}`}
                       plain
                       label={c.name}
-                      onPress={() => void $.prompt.fill({ text: `Use ${c.name} to ` })}
+                      onPress={() => void startWith($, `Use ${c.name} to `)}
                     />
                     {/* A terminal has few rows: names only, so many connectors take a line or two. */}
                     {isTerminal ? null : (
@@ -1229,7 +1264,7 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
 
 async function usageCommand($: EngineInterface, args: string): Promise<string> {
   const [verb = 'toggle', chip] = args.trim().toLowerCase().split(/\s+/).filter(Boolean)
-  const p = await getPrefs($)
+  const p = await storedPrefs($)
   const save = (next: Prefs) => savePrefs($, next)
   switch (verb) {
     case 'toggle':
@@ -1278,6 +1313,8 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
       const name = args.trim().split(/\s+/)[1]?.replace(/^\//, '')
       if (!name) return p.pinned.length ? `Pinned: ${p.pinned.map(x => `/${x}`).join(', ')}` : 'No pinned skills. `/band pin <skill>` adds one.'
       const has = p.pinned.includes(name)
+      const skills = (await read($, env))?.skills ?? []
+      if (verb === 'pin' && !has && skills.length && !skills.some(x => x.name === name)) return `No skill is called ${name}. /band skills lists them.`
       if ((verb === 'pin') === has) return verb === 'pin' ? `/${name} is already pinned.` : `/${name} is not pinned.`
       await togglePin($, name)
       return verb === 'pin' ? `/${name} pinned: Claude loads it in every session, starting with the next one.` : `/${name} unpinned.`
@@ -1362,8 +1399,10 @@ async function checkUpdates($: EngineInterface, force = false) {
     let seen = ((await $.store.get('updatesSeen')) ?? {}) as UpdatesSeen
     if (force || !seen.checkedAt || Date.now() - seen.checkedAt >= CHECK_EVERY_MS) {
       const [claude, cockpit] = await Promise.all([fetchVersion($, CLAUDE_LATEST_URL), fetchVersion($, COCKPIT_LATEST_URL)])
-      seen = { checkedAt: Date.now(), claude: claude ?? seen.claude, cockpit: cockpit ?? seen.cockpit }
-      await $.store.set('updatesSeen', seen)
+      if (claude || cockpit) {
+        seen = { checkedAt: Date.now(), claude: claude ?? seen.claude, cockpit: cockpit ?? seen.cockpit }
+        await $.store.set('updatesSeen', seen)
+      } else if (force) $.ui.toast('Could not reach the update sources. Check your connection.', { place: 'bar', key: 'usage-updates' })
     }
     const v = await $.session.version()
     const claude = v.base ?? v.version
@@ -1377,7 +1416,8 @@ async function checkUpdates($: EngineInterface, force = false) {
 /** Recomputes the suggestions for the draft now in the prompt box. */
 async function rehint($: EngineInterface, draft: string) {
   const ev = await read($, env)
-  if (!ev || !Array.isArray(ev.skills)) return
+  // Skills still loading: the tips and the Improve button do not need them.
+  if (!ev || !Array.isArray(ev.skills)) return void (await update($, hints, () => ({ draft, items: [] })))
   const used = (await read($, skillsUsed)).map(x => x.split(':').pop() ?? x)
   // Skills picked from suggestions before rank a little higher.
   const picked = Object.keys(((await $.store.get('picks')) ?? {}) as Record<string, number>)
@@ -1417,7 +1457,10 @@ function nextTodos(prev: Todo[], tool: string, input: Record<string, unknown>): 
 async function measureChanges($: EngineInterface, files: string[]): Promise<FileChange[]> {
   if (!files.length) return []
   try {
-    const run = await $.process.run(['git', '-c', 'core.quotepath=off', 'diff', '--numstat', 'HEAD', '--', ...files], { timeoutMs: 3000 })
+    const diff = ['git', '-c', 'core.quotepath=off', 'diff', '--numstat', 'HEAD']
+    let run = await $.process.run([...diff, '--', ...files], { timeoutMs: 3000 })
+    // Git refuses the whole list when one file is outside the repository, like a plan or a memory file.
+    if (run.exitCode !== 0) run = await $.process.run(diff, { timeoutMs: 3000 })
     if (run.exitCode !== 0) throw new Error('not git')
     const counts = new Map<string, { added: number; removed: number }>()
     for (const line of run.stdout.split(/\r?\n/)) {
@@ -1448,6 +1491,9 @@ let typing: Timer | undefined
 
 /** The last prompt sent: an edit reported after it, as when Enter comes right with the last letter, is old news. */
 let sentNow = { text: '', at: 0 }
+
+/** Whether the person sent a prompt. An origin the engine can't tell counts as theirs. */
+const isPerson = (kind?: string) => kind == null || ['composer', 'bridge', 'sdk', 'unclassified'].includes(kind)
 
 /** Risky calls that were allowed and started, by call id. */
 const ranRisky = new Set<string>()
@@ -1527,6 +1573,9 @@ async function bootNow($: EngineInterface) {
   })
   // Slow work last, each on its own: none of them can hold up or break the band.
   await Promise.allSettled([refreshGit($), refreshModes($), refreshEnv($), refreshAgents($), bank($), checkUpdates($)])
+  // Typed while the skills were loading: suggest now.
+  const { draft, items } = await read($, hints)
+  if (draft && !items.length) await rehint($, draft).catch(() => undefined)
   await refreshAutoSkills($).catch(() => undefined)
   await refreshEffort($).catch(() => undefined)
 }
@@ -1581,6 +1630,8 @@ export const register: Register = on => {
   }).catch(($, e, next) => next(e))
 
   on('prompt.submit', async ($, e, next) => {
+    // A finished background task, a schedule or another session also submits prompts: the person's draft, counts and warnings stay.
+    if (e.isMeta || !isPerson(e.origin?.kind)) return next(e)
     const t = Date.now()
     const sent = (e as unknown as { text?: unknown }).text
     if (typeof sent === 'string') sentNow = { text: sent.trim(), at: t }
@@ -1638,7 +1689,7 @@ export const register: Register = on => {
       }))
       await refillLimits($).catch(() => undefined)
       const edited = await read($, turnFiles)
-      await update($, lastTurn, () => [])
+      if (e.durationMs >= 1000 || edited.length) await update($, lastTurn, () => [])
       if (edited.length) {
         const changes = await measureChanges($, edited)
         await update($, lastTurn, () => changes)
@@ -1772,7 +1823,7 @@ export const register: Register = on => {
     const row = (sk: (typeof ev.skills)[number], from = '') => (
       <Box key={`sk-${from}${sk.plugin ?? ''}-${sk.name}`} flexDirection="column">
         <Box flexDirection="row" gap="md" alignItems="center">
-          <Button key={`${from}pick-${sk.name}`} plain label={`/${sk.name}`} onPress={() => void $.prompt.fill({ text: `/${sk.name} ` })} />
+          <Button key={`${from}pick-${sk.name}`} plain label={`/${sk.name}`} onPress={() => void startWith($, `/${sk.name} `)} />
           <Button
             key={`${from}pin-${sk.name}`}
             plain
@@ -2390,7 +2441,7 @@ export const register: Register = on => {
     const short = (full: string) => (pr.compact || isNarrow ? (SHORT[full] ?? full) : full)
     if (shows('context')) add(0, 0, `${short('Context')} ▬▬▬▬▬ 100%`, meter('ctx', short('Context'), u.context.percent), 'ctx')
     if (shows('context') && ctxPct != null && ctxPct >= 80) {
-      add(0, 1, 'Compact', smallButton({ Text, Button }, 'compact', 'Compact', () => void compactNow($), { weight: strong }), 'compact')
+      add(0, 1, 'Compact', smallButton({ Text, Button }, 'compact', 'Compact', () => void pressCompact($), { weight: strong }), 'compact')
     }
     if (shows('limits') && !u.limits.length) {
       // No reading yet (before Claude's first reply), or an API key with no subscription limits.
@@ -2586,7 +2637,7 @@ export const register: Register = on => {
 
     const hint = await read($, hints)
     const fillWith = (prefix: string, pick?: string) => async () => {
-      await $.prompt.fill({ text: `${prefix}${hint.draft.trimStart()}` })
+      await startWith($, prefix, hint.draft)
       if (pick) {
         const picks = ((await $.store.get('picks')) ?? {}) as Record<string, number>
         await $.store.set('picks', { ...picks, [pick]: (picks[pick] ?? 0) + 1 })
@@ -2659,7 +2710,7 @@ export const register: Register = on => {
           {modelRow}
           {improveRow}
           {limitWarn ? (
-            <Text key="hint-limit" size="caption" color={hue('warn')}>{`⚠ ${limitWarn}`}</Text>
+            <Text key="hint-limit" size="caption" color={hue('warn')}>{`${warnSign}${limitWarn}`}</Text>
           ) : null}
           {advice?.tip ? <Text key="hint-tip" size="caption" dimColor>{`${isTerminal ? '✎  ' : '✎ '}${advice.tip}`}</Text> : null}
           {advice?.add ? (

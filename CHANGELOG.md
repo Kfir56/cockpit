@@ -2,6 +2,20 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.26.3
+
+### Fixed
+- **Settings changed in one open session were lost when another session saved its own**, pinned skills included. Each change now starts from what is saved.
+- "This session" on a pinned skill turned the skill off.
+- A finished background task, a schedule or a message from another session counted as your prompt: it cleared the risk warning and the suggestions for what you were typing.
+- Clicking a skill or a connector replaced what you had typed. It now goes in front of it.
+- The context alert came once per session. It now comes again when the context fills up after a compact.
+- Line counts were missing for a whole turn when Claude also edited a file outside the repository, like a plan.
+- The Compact button did nothing when Claude was working. It now says why.
+- Without a connection, the Updates pane said it had just checked, and did not try again for hours.
+- Tips and Improve were missing for a prompt typed while a new session was still loading its skills.
+- `/band pin` accepted a skill that does not exist.
+
 ## 0.26.2
 
 ### Fixed
