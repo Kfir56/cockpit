@@ -2,6 +2,14 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.17.0
+
+### Added
+- **Improve this prompt**: a button under the prompt suggestions that rewrites what you typed to fit the model and thinking level you are on, with Undo. It runs only when you click it, sends your draft to Claude (Haiku) and counts a little toward your usage.
+
+### Changed
+- The model and thinking hint follows Anthropic's current guidance: Haiku low for quick questions, Sonnet low for small changes, medium for everyday work and high for bug fixes, Opus medium for work with several steps, high for hard problems and extra high for long, hard ones.
+
 ## 0.16.1
 
 ### Changed

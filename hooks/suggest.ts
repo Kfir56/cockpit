@@ -129,8 +129,13 @@ const DOING = /\b(add|build|create|implement|write|fix|update|change|remove|test
 
 const distinct = (text: string, re: RegExp) => new Set((text.match(re) ?? []).map(x => x.toLowerCase())).size
 
+const BUG = /\b(bugs?|errors?|crash\w*|fails?|failing|broken|doesn'?t work|not working)\b|באג|שגיאה|נשבר|לא עובד/i
+const SMALL = /\b(typo|rename|wording|spelling)\b|שגיאת כתיב/i
+
 /**
- * A model and effort level that fit a draft. The whole text is scored, so an
+ * A model and effort level that fit a draft, following Anthropic's guidance:
+ * Haiku for simple asks, Sonnet for scoped work, Opus for complex work; low for
+ * small changes, medium for everyday work, high where edge cases matter. The whole text is scored, so an
  * easy opening does not hide a hard task further down: hard topics, several
  * things to do and length all add up. Undefined for drafts too short to judge.
  */
@@ -141,10 +146,12 @@ export function pickModel(draft: string): import('../types').ModelPick | undefin
   const hard = distinct(text, HARD)
   const doing = distinct(text, DOING)
   const score = Math.min(3, hard && hard + 1) + (isBigJob(text) ? 2 : 0) + (doing >= 4 ? 2 : doing >= 3 ? 1 : 0) + (n >= 40 ? 1 : 0)
-  if (score >= 4) return { model: 'opus', effort: 'xhigh', why: hard ? 'long, hard job' : 'long job' }
-  if (score >= 2) return { model: 'opus', effort: 'high', why: hard ? 'needs deep reasoning' : 'long job' }
+  if (score >= 4 && hard) return { model: 'opus', effort: 'xhigh', why: 'long, hard job' }
+  if (score >= 2) return hard ? { model: 'opus', effort: 'high', why: 'needs deep reasoning' } : { model: 'opus', effort: 'medium', why: 'several steps' }
   // Quick only when every sentence is a question or a small ask.
   const isQuick = text.split(/[.!?\n]+\s*/).filter(x => x.trim()).every(x => QUICK.test(x.trim()))
   if (isQuick && n < 20 && !doing && !CODE_WORDS.test(text)) return { model: 'haiku', effort: 'low', why: 'quick question' }
+  if (SMALL.test(text) && n < 12) return { model: 'sonnet', effort: 'low', why: 'small change' }
+  if (BUG.test(text)) return { model: 'sonnet', effort: 'high', why: 'bug fix' }
   return { model: 'sonnet', effort: 'medium', why: 'everyday task' }
 }

@@ -1220,6 +1220,34 @@ test('a model switch that has to wait says so instead of naming the old model', 
   await ui.unmount()
 })
 
+test('Improve rewrites the draft for the model in use, and Undo brings it back', async ($, on) => {
+  let box = 'fix the login page it is broken'
+  const asked: { model: string; system: string }[] = []
+  let answer: unknown = { isAnswered: true, text: 'Fix the broken login page.', usage: {} }
+  stubEngine(on, { model: 'claude-opus-5-5' })
+  on('prompt.edit', () => ({ text: box, cursor: 0 }))
+  on('prompt.read', () => ({ value: { text: box, cursor: 0 } }))
+  on('prompt.fill', (_, e) => ((box = e.text), { isFilled: true, text: e.text, cursor: 0 }))
+  on('model.complete', (_, e) => (asked.push(e), { value: answer }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.edit({ origin: { kind: 'person' }, text: '', cursor: 0, start: 0, end: 0, inputText: 'x' })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Button', key: 'improve' }))?.props.label).toMatch(/^Improve this prompt for Opus/)
+  expect(asked.length).toBe(0)
+  await ui.press({ key: 'improve' })
+  expect(asked.length).toBe(1)
+  expect(asked[0].system).toMatch(/Opus: best on complex/)
+  expect(box).toBe('Fix the broken login page.')
+  await ui.press({ key: 'improve-undo' })
+  expect(box).toBe('fix the login page it is broken')
+  // no answer: the text stays
+  answer = { isAnswered: false, reason: 'aborted', usage: {} }
+  await ui.press({ key: 'improve' })
+  expect(box).toBe('fix the login page it is broken')
+  expect((await ui.find({ type: 'Button', key: 'improve' }))?.props.label).toMatch(/^Improve this prompt/)
+  await ui.unmount()
+})
+
 test('a refused model switch leaves the chip on the real model', async ($, on) => {
   stubEngine(on, { model: 'claude-sonnet-5-5', refuse: true })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })

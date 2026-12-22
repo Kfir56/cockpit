@@ -34,11 +34,12 @@ with nothing to say stays hidden.
 - **⚡ Cache**: `cache 4m` means replies for the next 4 minutes are cheaper and faster. Orange when it is about to cool.
 - **Time in session, prompts and tools, day streak, session cost.**
 
-**While you type** (matching runs locally, with no model calls and no tokens):
+**While you type** (matching runs locally, with no model calls and no tokens, except when you click Improve):
 
 - **💡 Suggestions**: skills and connectors that fit the prompt. Click one to put it in front of your text.
 - **✎ Tips**: when a prompt looks too vague to act on ("fix it", a bug with no file or error).
-- **🧠 Model and thinking**: a fit for the prompt (Haiku for quick questions, Sonnet for everyday work, Opus with more thinking for hard or long jobs), with a button that switches the session to it. It stays quiet on Fable.
+- **🧠 Model and thinking**: a fit for the prompt (Haiku for quick questions, Sonnet for everyday work and bug fixes, Opus for hard or long jobs), judged on the whole prompt,, with a button that switches the session to it. It stays quiet on Fable.
+- **Improve this prompt**: rewrites what you typed to fit the model and thinking level you are on, with Undo. It runs only when you click it, and uses a little of your limit (one small Haiku call).
 - **⚠ Big-job warning**: when the prompt reads like a long task and the 5h limit is nearly used.
 
 **▸ The details card**: context history, limits, cache, session time and cost rate, today and the last 7 days, streak and records, and your setup: connectors (click one to use it), plugins and skills.
@@ -190,7 +191,8 @@ Add `--keep-data` to keep the plugin's saved data (your totals and settings), an
 ## Privacy
 
 Everything stays on your computer. Usage totals, settings and saved prompts are kept
-in Claude Code's own plugin storage. Nothing is sent anywhere, and no model is called.
+in Claude Code's own plugin storage. Nothing is sent anywhere, with one exception: when you
+click Improve this prompt, your draft goes to Claude through your own Claude Code session.
 
 The updates chip reads two public files to learn the newest versions: Claude Code's
 entry on npm (`registry.npmjs.org`) and cockpit's `plugin.json` on GitHub. It sends

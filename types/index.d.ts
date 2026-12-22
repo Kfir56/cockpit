@@ -140,6 +140,8 @@ declare module 'claude-code' {
       /** Whether the model and effort picker row is open. */
       picker: boolean
       /** The model or effort just picked, shown on the chip until the switch lands. */
+      /** The Improve button: working, or the text before and after so it can be undone. */
+      improved: { isWorking: boolean; before: string; after: string } | null
       switching: { model?: string; effort?: string } | null
       /** Whether the one-time welcome card shows now. */
       welcome: boolean
