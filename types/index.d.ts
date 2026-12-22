@@ -10,7 +10,8 @@ export type Usage = {
 export type Stats = { turns: number; tools: number; files: string[]; byTool: Record<string, number> }
 /** First reading in the current 5h window, for the burn-rate forecast. */
 export type Pace = { percent: number; at: number; resetsAt?: string }
-export type TurnClock = { startedAt?: number; lastMs?: number }
+/** `fromUsd` is the session cost as the turn began, `lastUsd` what the last finished turn added. */
+export type TurnClock = { startedAt?: number; lastMs?: number; fromUsd?: number; lastUsd?: number }
 export type Git = { branch: string; added: number; removed: number }
 /** What this session has already added to the stored totals. */
 export type Banked = { usd: number; mins: number; tools: number; turns: number }

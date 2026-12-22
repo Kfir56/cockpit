@@ -23,7 +23,7 @@ The details card (click ▸) groups the same things under the same questions.
 with nothing to say stays hidden.
 
 - **Context**: how full the conversation memory is, with a Compact button from 80%.
-- **Limits (5h and week)**: your usage limits, with a warning when one will run out at your current pace. The weekly warning uses your average for the week and shows from half used.
+- **Limits (5h and week)**: your usage limits, when each resets, `12% ahead` when you use it faster than an even pace, and a warning when one will run out at your current pace. The weekly warning uses your average for the week and shows from half used.
 - **Model · thinking level**: click it to switch model (Haiku, Sonnet, Opus, Fable) and thinking level (low to max) for the session.
 - **Modes**: plugins with an on/off mode, like caveman or ponytail. `● caveman` is on, `○ ponytail` is off. Click a mode to turn it on or off.
 - **⏳ Timer**: how long Claude has been working on this prompt, or `last 1:12` for the previous one.
@@ -31,7 +31,7 @@ with nothing to say stays hidden.
 - **⚠ Risk**: a red warning when Claude force-pushes, throws away uncommitted changes, deletes folders or cloud resources, deploys, publishes to npm, drops data or edits `.env`. Text that only mentions a command, like a commit message, does not count. Most warnings clear on your next prompt; `bypass permissions on` stays while that mode is on. The ✕ hides a warning until Claude does something new and risky (for bypass, until the mode changes).
 - **⬆ Updates**: `⬆ 2 updates` when a newer Claude Code or cockpit is out. Hidden when everything is up to date, red when Claude Code is older than the band needs. Click it to see each version and the command that updates it. It checks when a session starts and then at most every 4 hours.
 - **⎇ Git**: branch and uncommitted lines, when the session's folder is a git repository.
-- **⚡ Cache**: `cache 4m` means replies for the next 4 minutes are cheaper and faster. Orange when it is about to cool.
+- **⚡ Cache**: `cache 4m` means replies for the next 4 minutes are cheaper and faster. Orange when it is about to cool. `cold, rereads 245k` is how many tokens the next reply reads again.
 - **Time in session, prompts and tools, day streak, session cost.**
 
 **While you type** (matching runs locally, with no model calls and no tokens, except when you click Improve):
@@ -87,9 +87,9 @@ In Mono a 70% value looks the same as 30% (no orange warning); the red at danger
 | Chip | What it tells you |
 | --- | --- |
 | Context | How full the conversation is. Green is fine, orange from 60%, red from 85%. From 80% a Compact button appears: it shrinks the conversation to make room. |
-| Limits (5h and week) | How much of your 5-hour and weekly usage is spent. Orange from 60%, red from 85%, with a warning when one will run out at your pace (the weekly one from half used). Shows – until Claude first replies, and stays – with an API key, which has no such limits. |
-| Cache | Replies are cheaper and faster while it's warm. Orange means it's about to cool. |
-| Cost | What this session has cost so far, in dollars. |
+| Limits (5h and week) | How much of your 5-hour and weekly usage is spent. Orange from 60%, red from 85%, when each resets, and a warning when you are ahead of an even pace or will run out (the weekly one from half used). Shows – until Claude first replies, and stays – with an API key, which has no such limits. |
+| Cache | Replies are cheaper and faster while it's warm. Orange means it's about to cool. Once cold, it shows how many tokens the next reply rereads. |
+| Cost | What this session has cost so far, in dollars, and what the last prompt added. |
 | Risk | A red warning when Claude does something hard to undo, like a force push or a recursive delete. Most warnings clear on your next prompt; "bypass permissions on" stays while that mode is on. The ✕ hides a warning until a new risky action (for bypass, until the mode changes). |
 | Changes | The files Claude edited in its last turn, and how many lines. Click it to see them. |
 | Git | The branch you are on and how many lines are uncommitted. Hidden outside a git folder. |

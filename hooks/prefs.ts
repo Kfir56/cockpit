@@ -25,15 +25,15 @@ export const CHIP_SHORT: Record<Chip, string> = {
 /** One plain sentence per chip, shown in Settings and in the README. */
 export const CHIP_HELP: Record<Chip, string> = {
   context: 'Context: how full the conversation is. Green is fine, orange from 60%, red from 85%. From 80% a Compact button appears: it shrinks the conversation to make room.',
-  limits: 'Limits: how much of your 5-hour and weekly usage is spent. Orange from 60%, red from 85%, with a warning when one will run out at your pace (the weekly one from half used). It shows – until Claude first replies, and stays – with an API key, which has no such limits.',
+  limits: 'Limits: how much of your 5-hour and weekly usage is spent. Orange from 60%, red from 85%, when each resets, and a warning when you are ahead of an even pace or will run out. It shows – until Claude first replies, and stays – with an API key, which has no such limits.',
   model: 'Model: the model and thinking level this session uses. Click it to switch.',
   git: 'Git: the branch you are on and how many lines are uncommitted. Hidden outside a git folder.',
   turn: 'Timer: "Working" counts up while Claude answers; "Last reply" is how long the last answer took.',
   time: 'Time: "Session" is how long this session has been open.',
   counts: 'Counts: prompts sent, tools Claude ran and files it touched in this session. A count shows once it is above zero.',
-  cache: "Cache: replies are cheaper and faster while it's warm. Orange means it's about to cool.",
+  cache: "Cache: replies are cheaper and faster while it's warm. Orange means it's about to cool. Once cold, it shows how many tokens the next reply rereads.",
   streak: 'Streak: how many days in a row you have used Claude.',
-  cost: 'Cost: what this session has cost so far, in dollars.',
+  cost: 'Cost: what this session has cost so far, in dollars, and what the last prompt added.',
   modes: 'Modes: modes that plugins add (like caveman). A filled dot is on. Click one to switch it.',
   changes: 'Changes: the files Claude edited in its last turn, and how many lines. Click it to see them.',
   risk: 'Risk: a red warning when Claude does something hard to undo, like a force push or a recursive delete. Most warnings clear on your next prompt; "bypass permissions on" stays while that mode is on. The ✕ hides a warning until a new risky action (for bypass, until the mode changes).',

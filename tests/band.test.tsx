@@ -309,7 +309,7 @@ test('the weekly limit says when it runs out, on the band and in the card', asyn
   const resetsAt = new Date(Date.now() + 1.5 * 86_400_000).toISOString()
   await $.session.measure({ context: USAGE.context, rateLimits: [{ kind: 'seven_day', percentUsed: 90, resetsAt }], cost: USAGE.cost, changed: ['rateLimits'] })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect((await ui.find({ type: 'Text', text: /⚠ ~14h/ }))?.text).toMatch(/^⚠ ~14h \d+m$/)
+  expect((await ui.find({ type: 'Text', text: /⚠ full in ~14h/ }))?.text).toMatch(/^⚠ full in ~14h \d+m$/)
   await ui.press({ key: 'toggle' })
   expect((await ui.find({ type: 'Text', text: /at this pace full in/ }))?.text).toMatch(/~14h/)
   await ui.unmount()
@@ -1465,5 +1465,58 @@ test('empty panes say so the same way', async ($, on) => {
     const p = await pane($, id)
     expect((await p.find({ type: 'Text', text }))?.props).toMatchObject({ size: 'caption', dimColor: true })
     await p.unmount()
+  }
+})
+
+test('limits show when they reset and how far ahead of pace, except with short labels', async ($, on) => {
+  stubEngine(on)
+  const five = USAGE.rateLimits[0]
+  const was = { ...five }
+  // 2 of 5 hours gone (40%), 55% used.
+  Object.assign(five, { percentUsed: 55, resetsAt: new Date(Date.now() + 3 * 3600000 + 30000).toISOString() })
+  try {
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect((await ui.find({ type: 'Text', text: /^resets/ }))?.text).toMatch(/^resets (3h 0m|2h 59m)$/)
+    expect((await ui.find({ type: 'Text', text: /% ahead$/ }))?.text).toBe('15% ahead')
+    const p = await pane($, 'usage-settings')
+    await p.press({ key: 'grp-look' })
+    await p.press({ key: 'set-compact' })
+    await p.unmount()
+    expect(await ui.find({ type: 'Text', text: /^resets/ })).toBe(undefined)
+    await ui.unmount()
+  } finally {
+    Object.assign(five, was)
+  }
+})
+
+test('a cold cache says how much the next reply rereads', async ($, on) => {
+  stubEngine(on)
+  const usage = USAGE as Record<string, unknown>
+  usage.promptCache = { isWarm: false, ttl: '1h' }
+  try {
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect((await ui.find({ type: 'Text', text: /^cold/ }))?.text).toBe('cold, rereads 62k')
+    await ui.unmount()
+  } finally {
+    delete usage.promptCache
+  }
+})
+
+test('the cost chip adds what the last prompt cost', async ($, on) => {
+  stubEngine(on, { store: { prefs: { off: [] } } })
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', () => ({ text: '' }))
+  try {
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    await $.turn.start({ text: 'go', turnId: 't1' })
+    USAGE.cost.usd = 1.75
+    await $.turn.complete({ turnId: 't1', durationMs: 5000, reason: 'answer', answer: 'done', isAborted: false })
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect((await ui.find({ type: 'Text', text: /last \$/ }))?.text).toMatch(/ · last \$0\.25$/)
+    await ui.unmount()
+  } finally {
+    USAGE.cost.usd = 1.5
   }
 })
