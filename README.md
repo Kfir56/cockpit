@@ -159,7 +159,7 @@ Every chip can be turned off with `/band off <chip>`.
 | Git | The branch you are on and how many lines are uncommitted. Hidden outside a git folder. |
 | Timer | "Working" counts up while Claude answers; "Last reply" is how long the last answer took. |
 | Updates | Shows when a newer Claude Code or cockpit is out. Red means Claude Code is too old for the band. |
-| Model | The model and thinking level this session uses. Click it to switch. A switch asked for while Claude is working lands when the turn ends, and the chip follows. |
+| Model | The model and thinking level this session uses. Click it to switch. Claude Code also saves the pick as your default for new sessions; to switch only this one, type `/model` and press `s`. A switch asked for while Claude is working lands when the turn ends, and the chip follows. |
 | Modes | Modes that plugins add (like caveman). A filled dot is on, an empty dot is off. Click one to switch it. |
 | Time | "Session": how long this session has been open. |
 | Counts | Prompts sent, tools Claude ran and files it touched in this session. A count shows once it is above zero. |
@@ -221,7 +221,7 @@ Below that, five folded groups for the finer settings. One is open at a time, an
 <summary><b>What each group holds</b></summary>
 
 - **Alerts**: popups when context or limits pass a percent you pick, after a long stretch without a break, or for a new record, and a daily budget. **Compact by itself at** (off by default) shrinks the conversation to a summary after a reply once context passes the percent you pick, like `/compact`. It waits while Claude or a helper agent is working.
-- **Risky commands**: which risky actions to warn about. **Ask me before these run** (off by default) makes Claude wait for your OK before a risky command runs, even in modes that skip permissions. In runs with nobody to ask, such as `claude -p`, the command is refused. It is a safety net, not a wall: a command written to hide what it does can get past it.
+- **Risky commands**: which risky actions to warn about. **Ask me before these run** (off by default) makes Claude wait for your OK before a risky command runs, even in modes that skip permissions. In a terminal, a line above the question names the risk. In runs with nobody to ask, such as `claude -p`, the command is refused. It is a safety net, not a wall: a command written to hide what it does can get past it.
 - **While you type**: suggestions, prompt tips, model and thinking suggestions, and how many to show.
 - **Look**: the colour theme, a second row or `+N more`, short labels, meter bars, which sections the details card shows, and which modes to show.
 - **Skills**: one list, each skill once, with where it comes from (your setup, or pinned by you). Each skill has three choices: **Every session** (pinned: loaded at the start of each new session), **This session** (Claude reads it with your next message) or **Off**. A skill your CLAUDE.md or a plugin loads can be turned off for this session only; to stop it for good, change your CLAUDE.md or that plugin. Type in **Add a skill** to find more.
