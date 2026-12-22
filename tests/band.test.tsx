@@ -775,6 +775,8 @@ test('a prompt sent right after typing does not get its suggestions back', async
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.prompt.edit({ origin: { kind: 'person' }, text: '', cursor: 0, start: 0, end: 0, inputText: 'x' })
   await $.prompt.submit({ text: 'deploy the frontend design to vercel production' })
+  // Enter in the same instant as the last letter: the edit is reported after the send.
+  await $.prompt.edit({ origin: { kind: 'person' }, text: '', cursor: 0, start: 0, end: 0, inputText: 'x' })
   await clock.advance(1000)
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect(await ui.find({ type: 'Button', key: 'hint-frontend-design' })).toBe(undefined)
@@ -1277,6 +1279,22 @@ async function compactsAt85($, on, prefs: object, seed: object = {}, end: object
   }
   return count
 }
+
+test('the context meter drops after a typed /compact', async ($, on) => {
+  const context = { percent: 85, tokens: 170000, window: 200000 }
+  stubEngine(on, { context, ownClock: true })
+  const clock = mock.clock(on, { now: Date.now() })
+  on('session.compact', () => ({ messages: [{ role: 'user', text: 'a summary', toolUses: [] }] }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: '85%' })).toBeDefined()
+  Object.assign(context, { percent: 5, tokens: 10000 })
+  await $.session.compact({ trigger: 'manual', messages: [{ role: 'user', text: 'hi', toolUses: [] }] })
+  await clock.advance(2000)
+  await clock.settle()
+  expect((await ui.find({ type: 'Text', text: /^\d+%$/ }))?.text).toBe('5%')
+  await ui.unmount()
+})
 
 test('auto-compact is off by default', async ($, on) => {
   expect(await compactsAt85($, on, {})).toBe(0)

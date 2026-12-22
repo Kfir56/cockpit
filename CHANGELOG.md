@@ -2,6 +2,12 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.26.2
+
+### Fixed
+- Suggestions could still stay on the band when Enter came in the same instant as the last letter.
+- The Context meter kept the old percent after a typed `/compact` until the next reply ended.
+
 ## 0.26.1
 
 ### Changed
