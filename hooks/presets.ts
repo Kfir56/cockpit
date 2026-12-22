@@ -20,7 +20,7 @@ export const PRESETS: Record<PresetName, Pick<Prefs, PresetKeys>> = {
     modelHint: false,
   },
   balanced: {
-    off: except(['context', 'limits', 'model', 'changes', 'turn', 'cache', 'git', 'risk', 'updates']),
+    off: except(['context', 'limits', 'model', 'changes', 'turn', 'cache', 'git', 'risk', 'updates', 'agents']),
     rows: 2,
     cardOff: [],
     suggest: true,
@@ -51,6 +51,7 @@ export const V060_DEFAULTS: Prefs = Object.freeze({
   maxConnectors: 2,
   cardOff: Object.freeze([]) as unknown as Prefs['cardOff'],
   riskOff: Object.freeze(['git push']) as unknown as string[],
+  riskAsk: false,
   hiddenModes: Object.freeze([]) as unknown as string[],
   pinned: Object.freeze([]) as unknown as string[],
   rows: 2,

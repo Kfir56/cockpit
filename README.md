@@ -28,7 +28,8 @@ with nothing to say stays hidden.
 - **Modes**: plugins with an on/off mode, like caveman or ponytail. `● caveman` is on, `○ ponytail` is off. Click a mode to turn it on or off.
 - **⏳ Timer**: how long Claude has been working on this prompt, or `last 1:12` for the previous one.
 - **✎ Changes**: after Claude edits files, `✎ 3 files +120 −30`. Click to see them and ask for a review or tests.
-- **⚠ Risk**: a red warning when Claude force-pushes, throws away uncommitted changes, deletes folders or cloud resources, deploys, publishes to npm, drops data or edits `.env`. Text that only mentions a command, like a commit message, does not count. Most warnings clear on your next prompt; `bypass permissions on` stays while that mode is on. The ✕ hides a warning until Claude does something new and risky (for bypass, until the mode changes).
+- **⚠ Risk**: a red warning when Claude force-pushes, throws away uncommitted changes, deletes folders or cloud resources, deploys, publishes to npm, drops data, runs a script straight from the web, uses `chmod 777` or edits `.env`. Text that only mentions a command, like a commit message, does not count. Most warnings clear on your next prompt; `bypass permissions on` stays while that mode is on. The ✕ hides a warning until Claude does something new and risky (for bypass, until the mode changes).
+- **Agents**: `2 agents` while helper agents work for Claude. Click it to see each one's task and how long it has run.
 - **⬆ Updates**: `⬆ 2 updates` when a newer Claude Code or cockpit is out. Hidden when everything is up to date, red when Claude Code is older than the band needs. Click it to see each version and the command that updates it. It checks when a session starts and then at most every 4 hours.
 - **⎇ Git**: branch and uncommitted lines, when the session's folder is a git repository.
 - **⚡ Cache**: `cache 4m` means replies for the next 4 minutes are cheaper and faster. Orange when it is about to cool. `cold, rereads 245k` is how many tokens the next reply reads again.
@@ -52,6 +53,7 @@ with nothing to say stays hidden.
 | Skills | `/band skills` | Every skill, grouped by plugin. Click to use one, or pin it. |
 | Saved prompts | `/band prompts` | Prompts you reuse. Click one to fill the prompt box. |
 | Session recap | `/band recap` | What you asked, files edited, skills used, and what is still open on Claude's task list. |
+| Agents | `/band agents` | The agents working right now: task, kind and time. |
 | Last turn changed | `/band changes` | The files the last turn edited, with line counts. |
 | Updates | `/band updates` | Your Claude Code and cockpit versions, the newest of each, and the command to update (with a Copy button). |
 
@@ -62,7 +64,7 @@ Pick a starting look with one click, in Settings or on the welcome card the firs
 | Preset | Chips shown | While you type |
 | --- | --- | --- |
 | Minimal | Context, Limits (5h and week), Risk, Updates | Off |
-| Balanced (new installs) | Minimal plus Model, Changes, Timer, Cache and Git | Suggestions, tips and model fit on |
+| Balanced (new installs) | Minimal plus Model, Changes, Agents, Timer, Cache and Git | Suggestions, tips and model fit on |
 | Everything | Every chip, with a second row | Everything on |
 
 New installs start on Balanced. If you used cockpit before, your band stays exactly as it was and shows Custom. Presets only touch the chips, the second row, the details card sections and the typing helpers. Alerts, budget, risk list, short labels, meters, theme and pins stay as you set them.
@@ -92,6 +94,7 @@ In Mono a 70% value looks the same as 30% (no orange warning); the red at danger
 | Cost | What this session has cost so far, in dollars, and what the last prompt added. |
 | Risk | A red warning when Claude does something hard to undo, like a force push or a recursive delete. Most warnings clear on your next prompt; "bypass permissions on" stays while that mode is on. The ✕ hides a warning until a new risky action (for bypass, until the mode changes). |
 | Changes | The files Claude edited in its last turn, and how many lines. Click it to see them. |
+| Agents | How many helper agents are working for Claude right now. Click it to see what each one does. |
 | Git | The branch you are on and how many lines are uncommitted. Hidden outside a git folder. |
 | Timer | "Working" counts up while Claude answers; "Last reply" is how long the last answer took. |
 | Updates | Shows when a newer Claude Code or cockpit is out. Red means Claude Code is too old for the band. |
@@ -101,7 +104,7 @@ In Mono a 70% value looks the same as 30% (no orange warning); the red at danger
 | Counts | Prompts sent, tools Claude ran and files it touched in this session. A count shows once it is above zero. |
 | Streak | How many days in a row you have used Claude. |
 
-On the band, room-left chips (Context, limits, cache) sit on the left, then safety chips (risk, changes, git, timer), then the rest. Every chip, Context included, can be turned off with `/band off <chip>`. The details card (the ▸ button) shows the rest in full.
+On the band, room-left chips (Context, limits, cache) sit on the left, then safety chips (risk, agents, changes, git, timer), then the rest. Every chip, Context included, can be turned off with `/band off <chip>`. The details card (the ▸ button) shows the rest in full.
 
 ## Settings
 
@@ -109,7 +112,7 @@ On the band, room-left chips (Context, limits, cache) sit on the left, then safe
 
 At the top: the Show the band switch, the preset row, and **On the band**, every chip in one place with the ones people check most first (Context, Limits, Model, Risk, Changes…). "What each chip shows" folds open a sentence for each. Below that, five folded groups for the finer settings. One is open at a time:
 
-- **Alerts and warnings**: popups at a percent you pick, a daily budget, and which risky actions to watch.
+- **Alerts and warnings**: popups at a percent you pick, a daily budget, and which risky actions to watch. **Ask me before these run** (off by default) makes Claude wait for your OK before a risky command runs, even in modes that skip permissions. In runs with nobody to ask, such as `claude -p`, the command is refused. It is a safety net, not a wall: a command written to hide what it does can get past it.
 - **While you type**: suggestions, prompt tips, model and thinking suggestions, and how many to show.
 - **Look**: which modes to show, a second row or `+N more`, short labels, meter bars, the colour theme, and which sections the details card shows.
 - **Skills**: one list, each skill once, with where it comes from (your setup, or pinned by you). Each skill has three choices: **Every session** (pinned: loaded at the start of each new session), **This session** (Claude reads it with your next message) or **Off**. A skill your CLAUDE.md or a plugin loads can be turned off for this session only; to stop it for good, change your CLAUDE.md or that plugin. Type in **Add a skill** to find more.
@@ -130,6 +133,7 @@ Back to defaults and `/band reset` return to Balanced and reset the theme to Def
 /band off <chip> · /band on <chip>   (chip names are listed by /band help)
 /band prompts  saved prompts: use, add, delete
 /band changes  what the last turn changed
+/band agents   which agents are working, and on what
 /band updates  Claude Code and cockpit versions, and how to update
 /band recap    what this session did, and what is left
 /band settings every option, in a pane

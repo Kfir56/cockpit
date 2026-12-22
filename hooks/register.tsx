@@ -73,15 +73,16 @@ const autoSkills = atom({ plugin: 'cockpit', key: 'autoSkills' } as const, [])
 const sessionSkills = atom({ plugin: 'cockpit', key: 'sessionSkills' } as const, { on: [], off: [], told: true, wasTold: false })
 const hints = atom({ plugin: 'cockpit', key: 'hints' } as const, { draft: '', items: [] })
 // Shape tag: prefs from before the settings pane are read again from $.store.
-const prefs = atom({ plugin: 'cockpit', key: 'prefs' } as const, DEFAULT_PREFS, { shape: 'prefs-6' })
+const prefs = atom({ plugin: 'cockpit', key: 'prefs' } as const, DEFAULT_PREFS, { shape: 'prefs-7' })
 // False until prefs are read from $.store: a hot reload resets the atoms but does not run session.start again.
-const prefsLoaded = atom({ plugin: 'cockpit', key: 'prefsLoaded' } as const, false, { shape: 'prefs-6' })
+const prefsLoaded = atom({ plugin: 'cockpit', key: 'prefsLoaded' } as const, false, { shape: 'prefs-7' })
 const life = atom({ plugin: 'cockpit', key: 'life' } as const, null)
 const banked = atom({ plugin: 'cockpit', key: 'banked' } as const, { usd: 0, mins: 0, tools: 0, turns: 0 })
 const isCounted = atom({ plugin: 'cockpit', key: 'isCounted' } as const, false)
 const activity = atom({ plugin: 'cockpit', key: 'activity' } as const, null)
 const celebrated = atom({ plugin: 'cockpit', key: 'celebrated' } as const, [])
 const updates = atom({ plugin: 'cockpit', key: 'updates' } as const, null)
+const agents = atom({ plugin: 'cockpit', key: 'agents' } as const, [])
 
 // ---- constants ----
 const SKILLS_PANE = 'usage-skills'
@@ -115,6 +116,7 @@ console.log(JSON.stringify(out));`
 const SHORT: Record<string, string> = { Context: 'Ctx', Week: 'Wk' }
 const SETTINGS_PANE = 'usage-settings'
 const CHANGES_PANE = 'usage-changes'
+const AGENTS_PANE = 'usage-agents'
 const RECAP_PANE = 'usage-recap'
 const UPDATES_PANE = 'usage-updates'
 const CHANGELOG_URL = 'https://github.com/Kfir56/cockpit/blob/main/CHANGELOG.md'
@@ -584,6 +586,15 @@ async function refillLimits($: EngineInterface) {
   if (u.rateLimits.length) await remember($, toUsage(u, prev?.startedAt ?? u.startedAt))
 }
 
+/** Reads which agents are working. `doneId` just finished: the engine may still list it as running. */
+async function refreshAgents($: EngineInterface, doneId?: string) {
+  const all = await $.agent.list()
+  const rows = all
+    .filter(a => (a.status === 'running' || a.status === 'pending') && a.id !== doneId)
+    .map(a => ({ id: a.id, task: a.description || a.type, type: a.type, startedAt: a.startTime }))
+  await update($, agents, () => rows)
+}
+
 /** The session's cost so far; undefined when the host keeps none. */
 async function costNow($: EngineInterface) {
   const u = await $.session.usage().catch(() => undefined)
@@ -855,6 +866,9 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
     case 'changes':
       await $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' })
       return 'Changes pane opened.'
+    case 'agents':
+      await $.ui.open({ id: AGENTS_PANE, title: 'Agents' })
+      return 'Agents pane opened.'
     case 'updates':
       await $.ui.open({ id: UPDATES_PANE, title: 'Updates' })
       return 'Updates pane opened.'
@@ -903,6 +917,7 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
         `/band off <chip> · /band on <chip>   (${CHIPS.join(', ')})`,
         '/band prompts  saved prompts: use, add, delete',
         '/band changes  what the last turn changed',
+        '/band agents   which agents are working, and on what',
         '/band updates  Claude Code and cockpit versions, and how to update',
         '/band recap    what this session did, and what is left',
         '/band settings every option, in a pane',
@@ -1085,7 +1100,7 @@ async function bootNow($: EngineInterface) {
     await $.command.register({
       name: 'band',
       description: 'Band: show/hide, stats, or turn chips on and off',
-      argumentHint: '[settings | welcome | skills | prompts | recap | changes | updates | stats | chips | on <chip> | off <chip> | pin <skill> | unpin <skill> | hide | show | reset [all]]',
+      argumentHint: '[settings | welcome | skills | prompts | recap | changes | agents | updates | stats | chips | on <chip> | off <chip> | pin <skill> | unpin <skill> | hide | show | reset [all]]',
     })
   } catch {
     // A refused name must not stop the band from starting.
@@ -1096,12 +1111,12 @@ async function bootNow($: EngineInterface) {
     await update($, now, () => t)
     await checkBreak($, t)
     await refillLimits($).catch(() => undefined)
-    await Promise.allSettled([refreshModel($), refreshEffort($), refreshGit($), refreshModes($)])
+    await Promise.allSettled([refreshModel($), refreshEffort($), refreshGit($), refreshModes($), refreshAgents($)])
     if (t - lastCheck >= CHECK_EVERY_MS) void checkUpdates($).catch(() => undefined)
     if (new Date(t).getSeconds() < 30) await bank($) // about once a minute
   })
   // Slow work last, each on its own: none of them can hold up or break the band.
-  await Promise.allSettled([refreshGit($), refreshModes($), refreshEnv($), bank($), checkUpdates($)])
+  await Promise.allSettled([refreshGit($), refreshModes($), refreshEnv($), refreshAgents($), bank($), checkUpdates($)])
   await refreshAutoSkills($).catch(() => undefined)
   await refreshEffort($).catch(() => undefined)
 }
@@ -1206,8 +1221,26 @@ export const register: Register = on => {
         refreshEffort($),
       ])
     }
+    await refreshAgents($, e.agentId).catch(() => undefined)
     return r
   })
+
+  on('agent.spawn', async ($, e, next) => {
+    const r = await next(e)
+    await refreshAgents($).catch(() => undefined)
+    return r
+  }).catch(($, e, next) => next(e)) // a counter never blocks an agent
+
+  // Ask first: a risky command waits for the person, in Claude Code's own dialog. A denied one stays denied.
+  // A safety net, not a wall: a command written to hide what it does gets past the rules.
+  on('tool.check', async ($, e, next) => {
+    const r = await next(e)
+    if (r.decision === 'deny') return r
+    const p = await getPrefs($)
+    if (!p.riskAsk) return r
+    const found = risksOf(e.tool, (e.input ?? {}) as Record<string, unknown>).filter(x => !p.riskOff.includes(x))
+    return found.length ? { decision: 'ask' as const, reason: `cockpit: ${found.join(', ')}. Ask first is on in /band settings.` } : r
+  }).catch(($, e, next) => next(e))
 
   // Pinned skills: one short section at the end of the system prompt. It is
   // read once, as the session starts, so pinning mid-session applies next time
@@ -1416,6 +1449,23 @@ export const register: Register = on => {
     )
   })
 
+  on('ui.render', { component: 'Pane', requestId: AGENTS_PANE }, async ($, e) => {
+    const { Box, Text } = $.ui.resolve(e)
+    const rows = await read($, agents)
+    const t = (await read($, now)) || Date.now()
+    if (!rows.length) return emptyLine(Text, 'no-agents', 'No agents are working right now.')
+    return (
+      <Box flexDirection="column" gap="xs">
+        {rows.map(a => (
+          <Box key={`agent-${a.id}`} flexDirection="row" flexWrap="wrap" gap="sm" alignItems="center">
+            <Text size="caption">{a.task}</Text>
+            <Text size="caption" dimColor tabular>{`${a.type} · ${span(minsUntil(t, a.startedAt))}`}</Text>
+          </Box>
+        ))}
+      </Box>
+    )
+  })
+
   on('ui.render', { component: 'Pane', requestId: CHANGES_PANE }, async ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e)
     const changes = await read($, lastTurn)
@@ -1619,6 +1669,7 @@ export const register: Register = on => {
       p.alerts ? `popups at ${p.ctxAlert}% context, ${p.limitAlert}% limits` : 'popups off',
       p.budget ? `$${p.budget} a day` : '',
       p.off.includes('risk') ? 'Risk chip off' : `${RISK_LABELS.filter(x => !p.riskOff.includes(x)).length} of ${RISK_LABELS.length} risks`,
+      p.riskAsk ? 'asks first' : '',
     ].filter(Boolean).join(' · ')
 
     const onBand = CHIP_ORDER.filter(c => !p.off.includes(c)).length
@@ -1673,6 +1724,8 @@ export const register: Register = on => {
           choose('budget', 'Daily budget', p.budget, [0, 5, 10, 20, 50, 100], v => (v ? `$${v}` : 'Off'), v => ({ budget: v }), { min: 0, max: 10000 }),
           note('risk-help', p.off.includes('risk') ? 'The Risk chip is off, so no risk warnings show. Turn it on above.' : 'Warn when Claude does any of these:'),
           pills('risk-pills', RISK_LABELS.map(r => pill(`risk-${r}`, r, !p.riskOff.includes(r), set({ riskOff: flipIn(p.riskOff, r) })))),
+          pills('ask-pills', [pill('ask', 'Ask me before these run', p.riskAsk, set({ riskAsk: !p.riskAsk }))]),
+          note('ask-help', 'When on, Claude waits for your OK before it runs one of the risks that are on, even in modes that skip permissions.'),
         ])}
 
         {group('type', 'While you type', p.suggest ? `suggesting up to ${p.maxSkills} skills, ${p.maxConnectors} connectors` : 'suggestions off', [
@@ -1907,6 +1960,11 @@ export const register: Register = on => {
         </Button>,
         'updates',
       )
+    }
+    const working = await read($, agents)
+    if (shows('agents') && working.length) {
+      const label = `${working.length} agent${working.length === 1 ? '' : 's'}`
+      add(1, 4, label, <Button key="agents" plain label={label} onPress={() => void $.ui.open({ id: AGENTS_PANE, title: 'Agents' })} />, 'agents')
     }
     const changed = await read($, lastTurn)
     if (shows('changes') && !isRunning && changed.length) {
