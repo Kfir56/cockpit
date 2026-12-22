@@ -100,6 +100,7 @@ export const DEFAULT_PREFS: Prefs = {
   modelHint: true,
   preset: 'balanced',
   theme: 'default',
+  custom: null,
 }
 
 /** Settings back to defaults. Pinned skills and hidden modes stay unless `all`. */
@@ -110,6 +111,12 @@ export function resetPrefs(p: Prefs, all: boolean): Prefs {
 const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback)
 const bool = (v: unknown, fallback: boolean) => (typeof v === 'boolean' ? v : fallback)
 const strings = (v: unknown, fallback: string[]) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : fallback)
+
+/** The kept arrangement, each value checked the same way as the live one. */
+function readLook(raw: object, d: Prefs): Prefs['custom'] {
+  const { off, rows, cardOff, suggest, promptHints, modelHint } = normalizePrefs({ ...raw, custom: null }, d)
+  return { off, rows, cardOff, suggest, promptHints, modelHint }
+}
 
 /** Reads any stored prefs, from any earlier version, into the current shape. */
 export function normalizePrefs(raw: unknown, d: Prefs = DEFAULT_PREFS): Prefs {
@@ -139,5 +146,6 @@ export function normalizePrefs(raw: unknown, d: Prefs = DEFAULT_PREFS): Prefs {
     modelHint: bool(r.modelHint, d.modelHint),
     preset: r.preset === 'minimal' || r.preset === 'balanced' || r.preset === 'everything' ? r.preset : 'custom',
     theme: r.theme === 'calm' || r.theme === 'grape' || r.theme === 'mono' ? r.theme : 'default',  // a saved 'contrast' (removed in 0.13.1) reads as Claude
+    custom: r.custom && typeof r.custom === 'object' ? readLook(r.custom, d) : null,
   }
 }

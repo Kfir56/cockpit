@@ -75,7 +75,11 @@ export type Prefs = {
   preset: 'minimal' | 'balanced' | 'everything' | 'custom'
   /** Colour theme for the whole mod (band, details card, Settings, panes); red always means danger. */
   theme: 'default' | 'calm' | 'grape' | 'mono'
+  /** Your own arrangement, kept when a preset replaces it, so Custom brings it back. */
+  custom: CustomLook | null
 }
+
+export type CustomLook = Pick<Prefs, 'off' | 'rows' | 'cardOff' | 'suggest' | 'promptHints' | 'modelHint'>
 
 export type ModelPick = { model: 'haiku' | 'sonnet' | 'opus'; effort: 'low' | 'medium' | 'high' | 'xhigh'; why: string }
 export type AutoSkill = { name: string; source: string }
@@ -140,9 +144,11 @@ declare module 'claude-code' {
       moreOpen: boolean
       /** Whether Back to defaults was clicked once and waits for a second click. */
       resetArmed: boolean
+      /** What each recent Settings click replaced, newest last, for Undo. Empty again when Settings opens. */
+      undo: Partial<Prefs>[]
       /** What the person typed in Settings to find a skill to pin. */
       pinQuery: string
-      /** Which Settings groups are unfolded (ids: room, safety, type, look, card, skills, fun, help; custom-<key> opens a number field). */
+      /** Which Settings groups are unfolded (ids: alerts, risk, type, look, skills, help; custom-<key> opens a number field). */
       settingsOpen: string[]
       /** Whether the model and effort picker row is open. */
       picker: boolean
