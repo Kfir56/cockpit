@@ -113,8 +113,9 @@ each one `/band` command away.
 ### The details card
 
 Click **▸** on the band for context history, limits, cache, session time and cost rate, today
-and the last 7 days, streak and records, and your setup: connectors (click one to use it),
-plugins and skills. In a terminal it opens as a pane beside the chat, where all of it fits.
+and the last 7 days, streak and records. Your skills come right after the limits: the ones in
+use and the pinned ones, each with a line on what it does. Connectors start with the ones used
+in this session, and **Show all** opens the full list. In a terminal it opens as a pane beside the chat, where all of it fits.
 
 ## 🔎 Every chip, in one sentence
 

@@ -1083,7 +1083,7 @@ test('the card shows headed groups and the footer opens Changes and Updates', as
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await ui.press({ key: 'toggle' })
-  for (const h of ['Room left', 'This session', 'Your prompts'])
+  for (const h of ['Room left', 'Skills', 'This session', 'Your setup'])
     expect((await ui.find({ type: 'Text', text: h }))?.text).toBe(h)
   await ui.press({ key: 'card-changes' })
   expect(opened.at(-1)).toBe('usage-changes')
@@ -1119,6 +1119,39 @@ test('a service connected twice shows once, without the claude.ai prefix', async
   expect((await ui.findAll({ type: 'Button', key: 'conn-Notion' })).length).toBe(1)
   expect(await ui.find({ type: 'Text', text: /· 3 tools$/ })).toBeDefined()
   expect(await ui.find({ type: 'Button', key: 'conn-Claude Ai Notion' })).toBe(undefined)
+  await ui.unmount()
+})
+
+test('many connectors start folded with the used ones, and Show all opens the list', async ($, on) => {
+  const names = ['Alpha', 'Beta', 'Gamma', 'Delta', 'Echo']
+  stubEngine(on, { tools: names.map(n => ({ name: `mcp__${n}__run`, description: '', mcp: true })) })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'toggle' })
+  expect(await ui.find({ type: 'Text', text: 'none used yet' })).toBeDefined()
+  await $.tool.call({ tool: 'mcp__Beta__run' })
+  expect(await ui.find({ type: 'Button', key: 'conn-Beta' })).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: 'conn-Alpha' })).toBe(undefined)
+  expect((await ui.find({ type: 'Button', key: 'conn-more' }))?.props.label).toBe('Show all 5 ▾')
+  await ui.press({ key: 'conn-more' })
+  for (const n of names) expect(await ui.find({ type: 'Button', key: `conn-${n}` })).toBeDefined()
+  await ui.unmount()
+})
+
+test('the details say what each pinned or used skill does', async ($, on) => {
+  stubEngine(on, {
+    store: { prefs: { pinned: ['review'] } },
+    commands: [{ name: 'review', description: 'Use when code is ready: reads the diff and lists bugs', source: 'user' }],
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'toggle' })
+  expect(await ui.find({ type: 'Text', text: 'every session · When code is ready: reads the diff and lists bugs' })).toBeDefined()
+  const p = await pane($, 'usage-skills')
+  expect(await p.find({ type: 'Button', key: 'pinned-pick-review' })).toBeDefined()
+  await p.unmount()
+  await $.tool.call({ tool: 'Skill', skill: 'review' })
+  expect(await ui.find({ type: 'Text', text: 'used · When code is ready: reads the diff and lists bugs' })).toBeDefined()
   await ui.unmount()
 })
 

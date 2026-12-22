@@ -56,8 +56,10 @@ const git = atom({ plugin: 'cockpit', key: 'git' } as const, null)
 const model = atom({ plugin: 'cockpit', key: 'model' } as const, null)
 const modes = atom({ plugin: 'cockpit', key: 'modes' } as const, [])
 // Shape tag: an older version stored `skills` as a count; that value is declined.
-const env = atom({ plugin: 'cockpit', key: 'env' } as const, null, { shape: 'env-2' })
+const env = atom({ plugin: 'cockpit', key: 'env' } as const, null, { shape: 'env-3' })
 const skillsUsed = atom({ plugin: 'cockpit', key: 'skillsUsed' } as const, [])
+const serversUsed = atom({ plugin: 'cockpit', key: 'serversUsed' } as const, [])
+const connectorsOpen = atom({ plugin: 'cockpit', key: 'connectorsOpen' } as const, false)
 const turnFiles = atom({ plugin: 'cockpit', key: 'turnFiles' } as const, [])
 const lastTurn = atom({ plugin: 'cockpit', key: 'lastTurn' } as const, [])
 const saved = atom({ plugin: 'cockpit', key: 'saved' } as const, [])
@@ -474,6 +476,10 @@ const toolLabel = (name: string) => {
   return HIDDEN_SERVER.test(m[1]!) ? undefined : m[2]!
 }
 
+/** Skill descriptions are written for Claude ("You MUST use this before any creative work"); this keeps the part that tells a person when it helps. */
+const skillAbout = (text = '') =>
+  text.replace(/^(you must |always )?use (this )?(skill )?(?=(before|when|whenever|for|on|to)\b)/i, '').replace(/^[a-z]/, c => c.toUpperCase())
+
 const titleCase = (w: string) => w.replace(/[-_]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase()).trim()
 
 /**
@@ -519,14 +525,15 @@ async function refreshEnv($: EngineInterface) {
     byServer.set(m[1]!, [...(byServer.get(m[1]!) ?? []), m[2]!])
   }
   // The same service can be connected twice, from claude.ai (`claude_ai_Notion`) and on this computer: one name, tools added up.
-  const byName = new Map<string, number>()
+  const byName = new Map<string, { tools: number; servers: string[] }>()
   for (const [server, names] of byServer) {
     const id = server.replace(/^claude_ai_/i, '')
     const hint = CONNECTOR_HINTS.find(([re]) => names.some(n => re.test(n)))?.[1]
     const name = FRIENDLY[id] ?? hint ?? guessName(id, names)
-    byName.set(name, (byName.get(name) ?? 0) + names.length)
+    const had = byName.get(name) ?? { tools: 0, servers: [] }
+    byName.set(name, { tools: had.tools + names.length, servers: [...had.servers, server] })
   }
-  const connectors = [...byName].map(([name, tools]) => ({ name, tools })).sort((a, b) => b.tools - a.tools)
+  const connectors = [...byName].map(([name, c]) => ({ name, ...c })).sort((a, b) => b.tools - a.tools)
 
   const plugins = Object.entries((enabled ?? {}) as Record<string, unknown>)
     .filter(([, on]) => on === true)
@@ -962,7 +969,19 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
   const perPrompt = s.turns && u.usd ? u.usd / s.turns : undefined
   const ctxHistory = await read($, history)
   const ev = await read($, env)
-  const skillNames = (await read($, skillsUsed)).map(x => x.split(':').pop() ?? x)
+  // The skills used now first, then the pinned ones: what each does, in one line.
+  const usedSkills = (await read($, skillsUsed)).map(x => x.split(':').pop() ?? x)
+  const skillLines = [...new Set([...usedSkills, ...pr.pinned.map(x => x.split(':').pop() ?? x)])].slice(0, 5).map(name => ({
+    name,
+    isUsed: usedSkills.includes(name),
+    about: skillAbout(ev?.skills.find(x => (x.name.split(':').pop() ?? x.name) === name)?.description),
+  }))
+  // A long list of connectors starts folded, with only the ones used in this session.
+  const usedServers = await read($, serversUsed)
+  const allConnectors = ev?.connectors ?? []
+  const canFold = allConnectors.length > 4
+  const isUnfolded = !canFold || (await read($, connectorsOpen))
+  const shownConnectors = isUnfolded ? allConnectors : allConnectors.filter(c => c.servers.some(x => usedServers.includes(x)))
   const tally = new Map<string, number>()
   for (const [name, n] of Object.entries(s.byTool ?? {})) {
     const label = toolLabel(name) // also tidies counts an older version stored by full id
@@ -1039,38 +1058,30 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
         )
       : null,
     ]),
+    ...group('skills', 'Skills', !ev || !has('connected') ? [] : [
+      ...skillLines.map(({ name, isUsed, about }) => (
+        <Box key={`d-skill-${name}`} flexDirection="row" gap="sm" alignItems="center">
+          <Box flexShrink={0}>
+            <Button key={`used-${name}`} plain label={`/${name}`} onPress={() => void $.prompt.fill({ text: `/${name} ` })} />
+          </Box>
+          <Text size="caption" dimColor wrap="truncate">{[isUsed ? 'used' : 'every session', about].filter(Boolean).join(' · ')}</Text>
+        </Box>
+      )),
+      <Text key="d-skill-help" size="caption" dimColor>
+        {skillLines.length ? 'Click one to start a prompt with it.' : 'None used yet. A skill is a guide Claude follows for one kind of task, like a code review.'}
+      </Text>,
+      <Box key="d-skill-all" flexDirection="row">
+        <Button key="browse" plain label={`Browse all ${ev.skills.length} skills ▸`} onPress={() => void $.ui.open({ id: SKILLS_PANE, title: 'Skills' })} />
+      </Box>,
+    ]),
     ...group('session', 'This session', [
     !has('session') ? null : line(
       'd-session',
       'Session',
-      `${span(hereMins)} · ${s.turns} prompts · ${s.tools} tool calls${topTools.length ? ` (mostly ${topTools.slice(0, 3).map(([n]) => n).join(', ')})` : ''}`,
+      `${span(hereMins)} · ${s.turns} prompt${s.turns === 1 ? '' : 's'} · ${s.tools} tool call${s.tools === 1 ? '' : 's'}${topTools.length ? ` (mostly ${topTools.slice(0, 3).map(([n]) => n).join(', ')})` : ''}`,
       [lastUsd != null && `last prompt ${usd(lastUsd)}`, perHour != null && `${usd(perHour)}/h`, perPrompt != null && `${usd(perPrompt)}/prompt`].filter(Boolean).join(' · ') || undefined,
     ),
       changesLine,
-    ]),
-    ...group('prompts', 'Your prompts', [
-      ev && has('connected') ? (
-        <Box key="d-skills" flexDirection="row" gap="sm" alignItems="flex-start">
-          <Box width={isPane ? 11 : 10} flexShrink={0}><Text size="caption" dimColor>Skills</Text></Box>
-          <Box flexDirection="row" flexWrap="wrap" columnGap="sm" flexShrink={1} alignItems="center">
-            {skillNames.map(n => (
-              <Button key={`used-${n}`} plain label={`/${n}`} onPress={() => void $.prompt.fill({ text: `/${n} ` })} />
-            ))}
-            <Button
-              key="browse"
-              plain
-              dimColor
-              label={`Browse all ${ev.skills.length} ▸`}
-              onPress={() => void $.ui.open({ id: SKILLS_PANE, title: 'Skills' })}
-            />
-          </Box>
-        </Box>
-      ) : null,
-      ev && has('connected') && skillNames.length ? (
-        <Box key="d-env-hint" paddingLeft={isPane ? 12 : 0}>
-          <Text size="caption" dimColor>Click a skill to start a prompt with it.</Text>
-        </Box>
-      ) : null,
     ]),
     ...group('today', 'Today', [
     l && has('today') ? line('d-today', 'Today', `${usd(l.todayUsd)} · ${span(l.todayMins)}`, `last 7 days ${usd(l.weekUsd)} · ${span(l.weekMins)} over all sessions`) : null,
@@ -1083,13 +1094,14 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
         )
       : null,
     ]),
-    ...group('setup', 'Your setup · click one to use it', [
+    ...group('setup', 'Your setup', [
       ev && has('connected') ? (
         <Box key="d-conn" flexDirection="row" gap="sm" alignItems="flex-start">
           <Box width={isPane ? 11 : 10} flexShrink={0}><Text size="caption" dimColor>Connectors</Text></Box>
           <Box flexDirection="row" flexWrap="wrap" columnGap="md" rowGap="xs" flexShrink={1}>
-            {ev.connectors.length
-              ? ev.connectors.map(c => (
+            {!allConnectors.length
+              ? emptyLine(Text, 'no-conn', 'No connectors yet.')
+              : shownConnectors.map(c => (
                   <Box key={`conn-box-${c.name}`} flexDirection="column" width={isNarrow || isTerminal ? undefined : 20}>
                     <Button
                       key={`conn-${c.name}`}
@@ -1104,8 +1116,17 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
                       </Text>
                     )}
                   </Box>
-                ))
-              : emptyLine(Text, 'no-conn', 'No connectors yet.')}
+                ))}
+            {!isUnfolded && !shownConnectors.length ? <Text key="conn-none" size="caption" dimColor>none used yet</Text> : null}
+            {canFold ? (
+              <Button
+                key="conn-more"
+                plain
+                dimColor
+                label={isUnfolded ? 'Show less ▴' : `Show all ${allConnectors.length} ▾`}
+                onPress={() => void update($, connectorsOpen, v => !v)}
+              />
+            ) : null}
           </Box>
         </Box>
       ) : null,
@@ -1611,11 +1632,14 @@ export const register: Register = on => {
     // The Skill tool is how most skills run; skill.prompt alone misses those.
     const skill = e.tool === 'Skill' && 'skill' in e && typeof e.skill === 'string' ? e.skill : undefined
     if (skill) await update($, skillsUsed, xs => (xs.includes(skill) ? xs : [...xs, skill]))
+    const server = /^mcp__(.+?)__/.exec(e.tool)?.[1]
+    if (server) await update($, serversUsed, xs => (xs.includes(server) ? xs : [...xs, server]))
     return next(e)
   }).catch(($, e, next) => next(e)) // a counter never blocks a tool call
 
   on('ui.render', { component: 'Pane', requestId: SKILLS_PANE }, async ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e)
+    const isTerminal = e.surface === 'terminal'
     const skTh = (await getPrefs($)).theme
     const ev = await read($, env)
     const usedNames = (await read($, skillsUsed)).map(x => x.split(':').pop() ?? x)
@@ -1627,9 +1651,10 @@ export const register: Register = on => {
       groups.set(g, [...(groups.get(g) ?? []), sk])
     }
     const pr = await getPrefs($)
+    const pinnedHere = ev.skills.filter(sk => pr.pinned.includes(sk.name) && !usedNames.includes(sk.name))
     const row = (sk: (typeof ev.skills)[number], from = '') => (
       <Box key={`sk-${from}${sk.plugin ?? ''}-${sk.name}`} flexDirection="column">
-        <Box flexDirection="row" gap="sm" alignItems="center">
+        <Box flexDirection="row" gap="md" alignItems="center">
           <Button key={`${from}pick-${sk.name}`} plain label={`/${sk.name}`} onPress={() => void $.prompt.fill({ text: `/${sk.name} ` })} />
           <Button
             key={`${from}pin-${sk.name}`}
@@ -1640,18 +1665,24 @@ export const register: Register = on => {
           />
         </Box>
         {sk.description ? (
-          <Text size="caption" dimColor maxLines={2}>{sk.description}</Text>
+          <Text size="caption" dimColor maxLines={isTerminal ? 1 : 2}>{skillAbout(sk.description)}</Text>
         ) : null}
       </Box>
     )
 
     return (
-      <Box flexDirection="column" gap="sm">
-        <Text size="caption" dimColor>Click a skill to put it in your prompt. Pin one to have Claude load it in every session.</Text>
+      <Box flexDirection="column" gap={isTerminal ? 'md' : 'sm'}>
+        <Text size="caption" dimColor>A skill is a guide Claude follows for one kind of task. Click its name to put it in your prompt. Pin it to have Claude load it in every session.</Text>
         {usedNames.length ? (
           <Box key="g-used" flexDirection="column" gap="xs">
             <Text weight="semibold" color={color(skTh, 'accent', e.surface)}>Used this session</Text>
             {ev.skills.filter(sk => usedNames.includes(sk.name)).map(sk => row(sk, 'used-'))}
+          </Box>
+        ) : null}
+        {pinnedHere.length ? (
+          <Box key="g-pinned" flexDirection="column" gap="xs">
+            <Text weight="semibold" color={color(skTh, 'accent', e.surface)}>Pinned: Claude loads these every session</Text>
+            {pinnedHere.map(sk => row(sk, 'pinned-'))}
           </Box>
         ) : null}
         {[...groups].sort((a, b) => a[0].localeCompare(b[0])).map(([g, list]) => (
@@ -2214,6 +2245,8 @@ export const register: Register = on => {
     const strong = 'medium' as const
     const bar = (pct: number, w?: number) => themedBar({ Box, Text }, th, e.surface, pct, w)
 
+    // Many terminals draw ⚠ two cells wide, over the space after it.
+    const warnSign = isTerminal ? '⚠  ' : '⚠ '
     const meter = (key: string, label: string, raw?: number, extra?: string, quiet?: string) => {
       const pct = raw == null ? undefined : clamp(raw)
       const showBar = pr.meters === 'bar'
@@ -2265,7 +2298,7 @@ export const register: Register = on => {
       for (const x of u.limits) {
         const mins = etaOf(x)
         const ahead = aheadOfClock(x, t)
-        const warn = mins != null ? `⚠ full in ~${span(mins)}` : ahead != null ? `${ahead}% ahead` : undefined
+        const warn = mins != null ? `${warnSign}full in ~${span(mins)}` : ahead != null ? `${ahead}% ahead` : undefined
         // Short labels and thinner windows keep the reset time in the details card.
         const resets = x.resetsAt && !pr.compact && isWide ? `resets ${span(minsUntil(Date.parse(x.resetsAt), t))}` : undefined
         const label = short(LABELS[x.kind] ?? x.kind)
@@ -2274,7 +2307,7 @@ export const register: Register = on => {
     }
     const { shown: riskLabels, mode: evMode } = await riskState($, pr.riskOff)
     if (shows('risk') && riskLabels.length) {
-      const label = `⚠ ${riskLabels.join(' · ')}`
+      const label = `${warnSign}${riskLabels.join(' · ')}`
       const hide = () =>
         void update($, riskDismissed, d => ({
           labels: [...new Set([...d.labels, ...riskLabels])].filter(l => l !== BYPASS_LABEL),
@@ -2315,7 +2348,7 @@ export const register: Register = on => {
     if (shows('changes') && !isRunning && changed.length) {
       const plus = changed.reduce((a, c) => a + (c.added ?? 0), 0)
       const minus = changed.reduce((a, c) => a + (c.removed ?? 0), 0)
-      const label = `✎ ${changed.length} file${changed.length === 1 ? '' : 's'}${plus || minus ? ` +${plus} −${minus}` : ''}`
+      const label = `${isTerminal ? '✎  ' : '✎ '}${changed.length} file${changed.length === 1 ? '' : 's'}${plus || minus ? ` +${plus} −${minus}` : ''}`
       add(
         1,
         3,
@@ -2524,7 +2557,7 @@ export const register: Register = on => {
           {limitWarn ? (
             <Text key="hint-limit" size="caption" color={hue('warn')}>{`⚠ ${limitWarn}`}</Text>
           ) : null}
-          {advice?.tip ? <Text key="hint-tip" size="caption" dimColor>{`✎ ${advice.tip}`}</Text> : null}
+          {advice?.tip ? <Text key="hint-tip" size="caption" dimColor>{`${isTerminal ? '✎  ' : '✎ '}${advice.tip}`}</Text> : null}
           {advice?.add ? (
             <Box key="hint-add" flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm">
               <Button key="advice-add" plain label={`+ ${advice.add}`} onPress={() => addToDraft($, advice.add!)} />
