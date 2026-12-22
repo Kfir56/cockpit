@@ -2,6 +2,23 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.19.0
+
+### Added
+- **One tip per kind of task**, from Anthropic's Claude Code guides: bugs, repeated failures, new features, looks, tests, refactors, reviews and big ideas. Tips are in English, or in Hebrew when you type in Hebrew.
+- **One-click additions**: a button that adds a ready sentence to your prompt, such as "Write a failing test that reproduces it, then fix it." No model call.
+- The model and thinking hint reads Korean.
+
+### Changed
+- "Improve this prompt" follows the same guides for each kind of task.
+- New starter prompts, for new installs and "Restore starters". Your saved prompts stay as they are.
+- In a long chat, the hint no longer offers a cheaper model: the new model would have to read the whole chat again.
+- Extra high thinking is suggested only for work that is both hard and big.
+
+### Fixed
+- Clear prompts such as "commit and push", "create a PR" and questions no longer get a tip.
+- The hint recognizes git steps anywhere in a short prompt, and more ways to describe a bug ("not rendered", "can't resolve"). Checked against 3,935 real prompts from a public set of coding sessions.
+
 ## 0.18.0
 
 ### Changed

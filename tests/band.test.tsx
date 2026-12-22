@@ -392,7 +392,7 @@ test('saved prompts: starters fill the box, and the current draft can be saved',
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const p = await pane($, 'usage-prompts')
   await p.press({ key: 'sp-use-0' })
-  expect(filled[0]).toBe('Review the changes you just made and list any bugs or risks')
+  expect(filled[0]).toBe('Review the changes you just made for bugs and missed edge cases. Skip style.')
   await p.press({ key: 'sp-add' })
   expect((await p.find({ type: 'Button', key: 'sp-use-5' }))?.props.label).toBe('Check the logs first')
   await p.unmount()
@@ -420,6 +420,39 @@ test('a vague draft gets a tip', async ($, on) => {
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect((await ui.find({ type: 'Text', text: /^✎/ }))?.text).toBe('✎ Say what is wrong and what it should do instead')
   await ui.unmount()
+})
+
+test('a tip can add a ready sentence to the draft', async ($, on) => {
+  let box = 'fix the login bug'
+  stubEngine(on)
+  on('prompt.edit', () => ({ text: box, cursor: 0 }))
+  on('prompt.read', () => ({ value: { text: box, cursor: 0 } }))
+  on('prompt.fill', (_, e) => ((box = e.text), { isFilled: true, text: e.text, cursor: 0 }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.edit({ origin: { kind: 'person' }, text: '', cursor: 0, start: 0, end: 0, inputText: 'x' })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'advice-add' })
+  expect(box).toBe('fix the login bug. Write a failing test that reproduces it, then fix it.')
+  // once added, it is not offered again
+  expect(await ui.find({ type: 'Button', key: 'advice-add' })).toBe(undefined)
+  await ui.unmount()
+})
+
+test('a long chat is not offered a cheaper model', async ($, on) => {
+  stubEngine(on, { model: 'claude-opus-5-5' })
+  const usage = USAGE as Record<string, unknown>
+  usage.promptCache = { isWarm: true, expiresAt: Date.now() + 3_000_000, ttl: '1h' }
+  try {
+    on('prompt.edit', () => ({ text: 'what is a race condition?', cursor: 0 }))
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    await $.prompt.edit({ origin: { kind: 'person' }, text: '', cursor: 0, start: 0, end: 0, inputText: 'x' })
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await ui.find({ type: 'Button', key: 'improve' })).not.toBe(undefined)
+    expect(await ui.find({ type: 'Button', key: 'model-use' })).toBe(undefined)
+    await ui.unmount()
+  } finally {
+    delete usage.promptCache
+  }
 })
 
 test('a pinned skill reaches the system prompt of the next session', async ($, on) => {

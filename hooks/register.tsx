@@ -8,8 +8,9 @@ import type { Role, ThemeName } from './theme'
 import { IMPROVE_MAX_CHARS, improveRequest } from './improve'
 import { weekForecast } from './pace'
 import { risksOf } from './risk'
-import { isBigJob, isQuestion, isReply, pickModel } from './fit'
-import { CONNECTOR_INFO, suggest, vagueTip } from './suggest'
+import { adviceFor } from './advice'
+import { isBigJob, pickModel } from './fit'
+import { CONNECTOR_INFO, suggest } from './suggest'
 import { CHECK_EVERY_MS, CLAUDE_LATEST_URL, COCKPIT_LATEST_URL, MIN_CLAUDE, buildItems, cmpVersion, isNewer, versionOf } from './updates'
 import type { UpdatesSeen } from './updates'
 import type { AutoSkill, CardSection, FileChange, Todo } from '../types'
@@ -120,11 +121,11 @@ const CHANGELOG_URL = 'https://github.com/Kfir56/cockpit/blob/main/CHANGELOG.md'
 const PROMPTS_PANE = 'usage-prompts'
 /** Starter prompts for a new install; the person edits the list in the Prompts pane. */
 const STARTER_PROMPTS = [
-  'Review the changes you just made and list any bugs or risks',
-  'Write tests for what you just changed, then run them',
-  'Explain this simply, as if I am new to the codebase',
-  'Make the smallest change that fixes this, nothing else',
-  'Before changing anything, tell me your plan in 3 bullets',
+  'Review the changes you just made for bugs and missed edge cases. Skip style.',
+  'Users report [what happens] when [situation]. Find the cause, write a failing test that reproduces it, then fix it.',
+  'Add [feature]. Follow the pattern in [similar file]. No new libraries. Run the tests after, and keep going until they pass.',
+  'Write tests for [behavior], including edge cases. Run them and fix any failures.',
+  'I want to build [idea] but have not thought it through. Interview me until you could write the spec, then write it to SPEC.md.',
 ]
 const EDITORS = new Set(['Edit', 'Write', 'NotebookEdit', 'MultiEdit'])
 const LABELS: Record<string, string> = { five_hour: '5h', seven_day: 'Week', spend_limit: 'Spend' }
@@ -598,6 +599,15 @@ async function pickNow($: EngineInterface, pick: { model?: string; effort?: stri
 }
 
 /** Rewrites the typed prompt for the model and thinking level in use. One small Haiku call, only on a click. */
+/** Adds a sentence to the end of what is typed. */
+async function addToDraft($: EngineInterface, sentence: string) {
+  const text = (await $.prompt.read()).text.trimEnd()
+  if (text.includes(sentence)) return
+  const next = `${text}${/[.!?:;…。？！]$/.test(text) ? '' : '.'} ${sentence}`
+  await $.prompt.fill({ text: next })
+  await rehint($, next)
+}
+
 async function improveDraft($: EngineInterface) {
   const say = (text: string) => $.ui.toast(text, { place: 'bar', key: 'usage-improve' })
   if ((await read($, improved))?.isWorking) return
@@ -1657,7 +1667,7 @@ export const register: Register = on => {
         {group('type', 'While you type', p.suggest ? `suggesting up to ${p.maxSkills} skills, ${p.maxConnectors} connectors` : 'suggestions off', [
           pills('type-pills', [
             pill('suggest', 'Skills and connectors', p.suggest, set({ suggest: !p.suggest })),
-            pill('hints', 'Vague-prompt tips', p.promptHints, set({ promptHints: !p.promptHints })),
+            pill('hints', 'Prompt tips', p.promptHints, set({ promptHints: !p.promptHints })),
             pill('modelhint', 'Model and thinking', p.modelHint, set({ modelHint: !p.modelHint })),
           ]),
           p.suggest ? choose('maxskills', 'Skills shown', p.maxSkills, [1, 2, 3, 4, 5], v => String(v), v => ({ maxSkills: v }), { min: 1, max: 10 }) : null,
@@ -2024,10 +2034,14 @@ export const register: Register = on => {
         await $.store.set('picks', { ...picks, [pick]: (picks[pick] ?? 0) + 1 })
       }
     }
-    const tip = pr.promptHints && !isQuestion(hint.draft) && !isReply(hint.draft) ? vagueTip(hint.draft) : undefined
+    const advice = pr.promptHints ? adviceFor(hint.draft) : undefined
     const nowModel = (mdl ?? '').toLowerCase()
     // Someone on Fable picked it on purpose, so the hint does not send them elsewhere.
-    const fit = pr.modelHint && !nowModel.startsWith('fable') ? pickModel(hint.draft) : undefined
+    const best = pr.modelHint && !nowModel.startsWith('fable') ? pickModel(hint.draft) : undefined
+    // In a long chat a new model reads it all again without the cache, so a cheaper one would not save anything.
+    const rank = (m: string) => ['haiku', 'sonnet', 'opus'].findIndex(x => m.startsWith(x))
+    const isLongChat = cacheWarm && (u.context.tokens ?? 0) >= 50_000
+    const fit = best && isLongChat && rank(best.model) < rank(nowModel) ? undefined : best
     const nowEffort = await read($, effortNow)
     const cap = (w: string) => `${w[0]!.toUpperCase()}${w.slice(1)}`
     const fitLabel = fit ? `${cap(fit.model)} · ${fit.effort}` : ''
@@ -2079,7 +2093,7 @@ export const register: Register = on => {
         ? `This looks like a big job, and the 5h limit is at ${clamp(five.percent)}%${fiveLeft ? ` (resets in ${fiveLeft})` : ''}`
         : undefined
     const hintRow =
-      hint.items.length || tip || limitWarn || modelRow || improveRow || pickerRow ? (
+      hint.items.length || advice || limitWarn || modelRow || improveRow || pickerRow ? (
         <Box key="hints" flexDirection="column" gap="xs">
           {pickerRow}
           {modelRow}
@@ -2087,7 +2101,12 @@ export const register: Register = on => {
           {limitWarn ? (
             <Text key="hint-limit" size="caption" color={hue('warn')}>{`⚠ ${limitWarn}`}</Text>
           ) : null}
-          {tip ? <Text key="hint-tip" size="caption" dimColor>{`✎ ${tip}`}</Text> : null}
+          {advice?.tip ? <Text key="hint-tip" size="caption" dimColor>{`✎ ${advice.tip}`}</Text> : null}
+          {advice?.add ? (
+            <Box key="hint-add" flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm">
+              <Button key="advice-add" plain label={`+ ${advice.add}`} onPress={() => addToDraft($, advice.add!)} />
+            </Box>
+          ) : null}
           {hint.items.length ? (
             <Box key="hint-items" flexDirection="row" alignItems="center" gap="sm" flexWrap="wrap">
               <Text size="caption" dimColor>💡 Fits this prompt:</Text>
