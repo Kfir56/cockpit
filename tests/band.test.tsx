@@ -1155,6 +1155,25 @@ test('the details say what each pinned or used skill does', async ($, on) => {
   await ui.unmount()
 })
 
+test('a reload or an old chat does not add the same time and cost to today again', async ($, on) => {
+  const saved = USAGE.startedAt
+  const today = async () => (await $.command.run({ command: 'band', args: 'stats' })).text.split('\n')[0]
+  try {
+    USAGE.startedAt = Date.now() - 5 * 86400000
+    stubEngine(on, { store: { days: {} } })
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    expect(await today()).toBe('Today: $0.00 · 0m')
+  } finally {
+    USAGE.startedAt = saved
+  }
+})
+
+test('what a chat already banked is remembered across a reload', async ($, on) => {
+  stubEngine(on, { store: { days: {}, bankedBy: { t: { usd: 1.25, mins: 42, tools: 0, turns: 0, at: Date.now() } } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect((await $.command.run({ command: 'band', args: 'stats' })).text).toContain('Today: $0.25')
+})
+
 test('a terminal row never holds more letters than it has columns', async ($, on) => {
   const soon = (d: number) => new Date(Date.now() + d * 86400000).toISOString()
   const saved = USAGE.rateLimits

@@ -13,7 +13,7 @@ import { isBigJob, pickModel } from './fit'
 import { CONNECTOR_INFO, suggest } from './suggest'
 import { CHECK_EVERY_MS, CLAUDE_LATEST_URL, COCKPIT_LATEST_URL, MIN_CLAUDE, buildItems, cmpVersion, isNewer, versionOf } from './updates'
 import type { UpdatesSeen } from './updates'
-import type { AutoSkill, CardSection, FileChange, Todo } from '../types'
+import type { AutoSkill, Banked, CardSection, FileChange, Todo } from '../types'
 import type { Chip, Day, Life, Lifetime, Limit, Pace, Prefs, Records, Stats, Usage } from '../types'
 
 // One meter bar, shared by the band and the theme preview in Settings.
@@ -241,26 +241,47 @@ function bank($: EngineInterface): Promise<void> {
   return run
 }
 
+/** What of this reading is new since the last bank. A figure that went down started over (a restart), so all of it is new. */
+const since = (cur: number, was: number) => (cur >= was ? cur - was : cur)
+
+/** The session's own id, from its transcript's file name: the same after a reload, a restart or a resume. */
+async function sessionKey($: EngineInterface, startedAt: number) {
+  const path = (await $.session.info().catch(() => undefined))?.transcriptPath
+  return path?.split(/[\\/]/).pop() || String(startedAt)
+}
+
 async function bankNow($: EngineInterface) {
   const u = await read($, usage)
   if (!u) return
   const s = await read($, stats)
-  const b = await read($, banked)
   const t = Date.now()
   const mins = Math.floor(minsUntil(t, u.startedAt))
+  // A reload empties the state, so what this session already banked is kept in the store too.
+  // Without that, a chat open for days was added to today again on every reload.
+  const id = await sessionKey($, u.startedAt)
+  const byId = await load<Record<string, Banked & { at: number }>>($, 'bankedBy', {})
+  const isLoaded = await read($, isCounted)
+  // No record of a chat older than half a day: an older version banked it, so only what comes next is new.
+  const b: Banked = isLoaded
+    ? await read($, banked)
+    : (byId[id] ?? (mins > 720 ? { usd: u.usd ?? 0, mins, tools: s.tools, turns: s.turns } : { usd: 0, mins: 0, tools: 0, turns: 0 }))
+  // A reading can come without a cost; that is not a cost of zero.
+  const current: Banked = { usd: u.usd ?? b.usd, mins, tools: s.tools, turns: s.turns }
+  const midnight = new Date(t).setHours(0, 0, 0, 0)
+  const minsToday = Math.floor(minsUntil(t, midnight))
   const d = {
-    usd: Math.max(0, (u.usd ?? 0) - b.usd),
-    mins: Math.max(0, mins - b.mins),
-    tools: Math.max(0, s.tools - b.tools),
-    turns: Math.max(0, s.turns - b.turns),
+    usd: since(current.usd, b.usd),
+    mins: Math.min(since(mins, b.mins), minsToday),
+    tools: since(s.tools, b.tools),
+    turns: since(s.turns, b.turns),
   }
-  const firstTime = !(await read($, isCounted))
+  const firstTime = !isLoaded && !byId[id] && mins <= 720
   const { celebrate, budget } = await getPrefs($)
 
   const days = await load<Record<string, Day>>($, 'days', {})
   const today = dayKey(t)
   const day = days[today] ?? { usd: 0, mins: 0 }
-  days[today] = { usd: day.usd + d.usd, mins: day.mins + d.mins }
+  days[today] = { usd: day.usd + d.usd, mins: Math.min(day.mins + d.mins, minsToday) }
   for (const key of Object.keys(days).sort().slice(0, -60)) delete days[key]
 
   const lt = await load<Lifetime>($, 'lifetime', { usd: 0, mins: 0, tools: 0, turns: 0, sessions: 0 })
@@ -304,15 +325,18 @@ async function bankNow($: EngineInterface) {
   await $.store.set('records', rec)
   if (fresh.length) await $.store.set('unlocked', allUnlocked)
 
-  await update($, banked, () => ({ usd: u.usd ?? 0, mins, tools: s.tools, turns: s.turns }))
-  if (firstTime) await update($, isCounted, () => true)
+  byId[id] = { ...current, at: t }
+  for (const [key] of Object.entries(byId).sort((x, y) => y[1].at - x[1].at).slice(200)) delete byId[key]
+  await $.store.set('bankedBy', byId)
+  await update($, banked, () => current)
+  if (!isLoaded) await update($, isCounted, () => true)
 
   const week = Object.entries(days).filter(([key]) => key > dayKey(t - 7 * 86_400_000))
   const summary: Life = {
     todayUsd: days[today]!.usd,
     todayMins: days[today]!.mins,
     weekUsd: week.reduce((a, [, v]) => a + v.usd, 0),
-    weekMins: week.reduce((a, [, v]) => a + v.mins, 0),
+    weekMins: week.reduce((a, [, v]) => a + Math.min(v.mins, 1440), 0),
     streak,
     records: rec,
     lifetime,
@@ -1084,7 +1108,7 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
       changesLine,
     ]),
     ...group('today', 'Today', [
-    l && has('today') ? line('d-today', 'Today', `${usd(l.todayUsd)} · ${span(l.todayMins)}`, `last 7 days ${usd(l.weekUsd)} · ${span(l.weekMins)} over all sessions`) : null,
+    l && has('today') ? line('d-today', 'Today', `${usd(l.todayUsd)} · ${span(l.todayMins)}`, `last 7 days ${usd(l.weekUsd)} · ${span(l.weekMins)}`) : null,
     l && has('streak')
       ? line(
           'd-streak',
@@ -1468,7 +1492,7 @@ export const register: Register = on => {
 
   on('session.measure', async ($, e, next) => {
     const prev = await read($, usage)
-    await remember($, toUsage(e, prev?.startedAt ?? Date.now()))
+    await remember($, toUsage(e, prev?.startedAt ?? (await $.session.usage()).startedAt))
     await bank($)
     // A /model or /effort that waited for the session to go idle has landed by now.
     await refreshModel($).catch(() => undefined)
