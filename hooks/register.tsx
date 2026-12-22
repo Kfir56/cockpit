@@ -375,10 +375,15 @@ async function bankNow($: EngineInterface) {
  */
 async function toCompactWindow($: EngineInterface, u: Usage): Promise<Usage> {
   const b = (await $.session.usage({ breakdown: 'summary' }).catch(() => undefined))?.context.breakdown
-  if (!b?.rawMaxTokens || (b.rawMaxTokens >= u.context.window && u.context.tokens != null)) return u
+  if (!b?.rawMaxTokens) return u
+  // A new session can name the model's full window until Claude replies, so the size last seen for this model stands in.
+  const kept = ((await $.store.get('lastWindows')) ?? {}) as Record<string, number>
+  const isCounted = u.context.tokens != null
+  if (isCounted && b.model && kept[b.model] !== b.rawMaxTokens) await $.store.set('lastWindows', { ...kept, [b.model]: b.rawMaxTokens })
+  if (isCounted && b.rawMaxTokens >= u.context.window) return u
   // Before the first reply, and right after a compact, there is no count yet: Claude Code's own estimate stands in.
   const tokens = u.context.tokens ?? b.totalTokens
-  const window = Math.min(b.rawMaxTokens, u.context.window)
+  const window = Math.min(b.rawMaxTokens, u.context.window, (!isCounted && kept[b.model]) || Infinity)
   return { ...u, context: { tokens, window, percent: tokens == null ? undefined : (tokens / window) * 100 } }
 }
 
