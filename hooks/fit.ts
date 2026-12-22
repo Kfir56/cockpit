@@ -49,7 +49,7 @@ const HARD = re({
 /** Topics that need care, but are not enough for Opus alone. */
 const CAREFUL = re({
   exact:
-    "security|performance|optimi[sz](?:e|es|ing|ation)|refactor(?:s|ed|ing)?|restructur(?:e|ing)|migrat(?:e|es|ing|ion|ions)|algorithms?|upgrade (?:the|our|my|from)|scaling|scalab(?:le|ility)|(?:not|n'?t) scale|scale to|edge cases?|latency|investigat(?:e|ing|ion)|encrypt(?:ion|ed)?",
+    "security|performance|optimi[sz](?:e|es|ing|ation)|refactor(?:s|ed|ing)?|restructur(?:e|ing)|migrat(?:e|es|ing|ion|ions)|algorithms?|upgrade (?:the|our|my|from)|scaling|scalab(?:le|ility)|(?:not|n'?t) scale|scale to|edge cases?|latency|investigat(?:e|ing|ion)|(?:figure|find) out why|encrypt(?:ion|ed)?",
   stems:
     'rendimiento|seguridad|algoritmo|refactoriz|migrar|optimiza|securite|algorithme|optimise[rz]|leistung|sicherheit|refaktor|refactore|migrier|optimier|desempenho|seguranca|производительност|безопасност|алгоритм|рефактор|миграц|оптимизир|исследу',
   he: 'ביצועים|אבטח|אלגורית|רפקטור|שכתב|תשכתב|תחקו?ר|לחקור|מקרי קצה|מיגרצי',
@@ -61,7 +61,7 @@ const BUG = re({
   exact:
     "bugs?|debug(?:s|ging)?|errors?(?! (?:messages?|handling|pages?|states?|boundar\\w+|codes?|text|screens?))|exceptions?|crash(?:es|ed|ing)?|fail(?:s|ed|ing|ures?)?|broken|(?:does|do|did|is|are)(?: not|n'?t) work(?:ing)?|not working|stopped working|slow(?:ly)?|freez(?:es?|ing)|hangs|stuck|disappear(?:s|ed|ing)?|what'?s wrong|times? out|timeouts?|timed out|out of memory|page is (?:blank|empty)|regressions?|erro|erros|lent",
   stems:
-    'no funciona|no anda|fallo|falla|roto|lento|erreur|ne (?:marche|fonctionne) pas|plante|bogue|fehler|funktioniert (?:\\p{L}+ )?nicht|absturz|sturzt|kaputt|langsam|falha|nao funciona|quebrad|travando|ошибк|не работа|слома|пада|баг|тормоз|медленн',
+    'no funciona|no anda|se bloquea|se cuelga|fallo|falla|roto|lento|erreur|ne (?:marche|fonctionne) pas|plante|bogue|fehler|funktioniert (?:\\p{L}+ )?nicht|absturz|sturzt|kaputt|langsam|falha|nao funciona|quebrad|travando|ошибк|не работа|слома|пада|баг|тормоз|медленн',
   he: 'באג|שגיא|נשבר|לא עובד|קורס|תקוע|איטי|נכשל|נעלמ|לא רץ|בעיה עם|נגמר',
   ar: 'خطأ|لا يعمل|لا تعمل|معطل|بطيء',
   cjk: '错误|报错|不能用|不工作|崩溃|坏了|很慢|失败|エラー|動かない|動作しない|バグ|落ちる|遅い',
@@ -179,7 +179,7 @@ const REPLY =
   /^(?:yes|yep|yeah|yup|ok(?:ay)?|sure|go(?: ahead| on)?|continue|keep going|do it|proceed|next|thanks?(?: you)?|looks good|lgtm|perfect|great|good|nice|cool|approved?|no thanks|si|vale|claro|continua|sigue|gracias|oui|d'accord|continue[rz]?|merci|ja|weiter|mach weiter|danke|sim|obrigad[oa]|да|хорошо|продолжаи|спасибо|כן|אוקיי?|סבבה|מעולה|יאללה|תמשיכ?י?ך?|תודה|קדימה|نعم|حسنا|استمر|تابع|شكرا|好的?|是的?|继续|谢谢|はい|続けて|ありがとう)(?![\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Hebrew}\p{Script=Arabic}])[\s,.!:。，、]*/iu
 
 const NOT =
-  /(?<![\p{L}])(?:(?<!does |do |did |is |are )not|(?:do not|don'?t|no|without|never|nothing|avoid|skip|isn'?t|sin|nada|sans|pas de|ohne|kein\p{L}*|sem|без|не)|בלי|ללא|לא|אל|شيء غير|بدون|لا)(?! (?:sure|know|idea|understand|clear|יודע|בטוח|מבינ?|ברור))\s+(?:[\p{L}'-]+\s+){0,2}[והבלמשכ]{0,2}$|(?:不要|不用|不需要|无需)[^，。\s]{0,4}$/iu
+  /(?<![\p{L}])(?:(?<!does |do |did )not|(?:do not|don'?t|no|without|never|nothing|avoid|skip|isn'?t|sin|nada|sans|pas de|ohne|kein\p{L}*|sem|без|не)|בלי|ללא|לא|אל|شيء غير|بدون|لا)(?! (?:sure|know|idea|understand|clear|יודע|בטוח|מבינ?|ברור))\s+(?:[\p{L}'-]+\s+){0,2}[והבלמשכ]{0,2}$|(?:不要|不用|不需要|无需)[^，。\s]{0,4}$/iu
 
 /** The different matches in a text, leaving out those the person ruled out ("no refactor", "בלי"). */
 function hits(text: string, term: RegExp): number {
@@ -224,6 +224,13 @@ const sentences = (text: string) => text.split(/[.!?؟]+(?:\s+|$)|[。？！\n]+
 /** Words that carry meaning; two Chinese or Japanese characters count as one. */
 const sizeOf = (text: string) => words(text.replace(CJK, ' ')).length + (text.match(CJK)?.length ?? 0) / 2
 
+/** Whether a draft only answers Claude's last message ("yes, continue"). */
+export function isReply(draft: string): boolean {
+  const text = strip(ownWords(draft), POLITE)
+  const rest = strip(text, REPLY)
+  return rest !== text && !hits(rest, DOING) && sizeOf(strip(rest, POLITE)) <= 2
+}
+
 /** Whether every sentence only asks for an answer. */
 export function isQuestion(draft: string): boolean {
   const all = sentences(ownWords(draft))
@@ -248,12 +255,8 @@ export function pickModel(draft: string): ModelPick | undefined {
   const raw = draft.trim()
   if (raw.startsWith('/') || raw.length + (raw.match(CJK)?.length ?? 0) < 12) return undefined
   const hasError = PASTED_ERROR.test(raw)
-  let text = strip(ownWords(raw), POLITE)
-  const afterReply = strip(text, REPLY)
-  if (afterReply !== text) {
-    if (!hits(afterReply, DOING) && sizeOf(strip(afterReply, POLITE)) <= 2) return undefined
-    text = strip(afterReply, POLITE)
-  }
+  if (isReply(raw)) return undefined
+  let text = strip(strip(strip(ownWords(raw), POLITE), REPLY), POLITE)
   const letters = text.match(/\p{L}/gu)?.length ?? 0
   if (!letters) return hasError ? pick('sonnet', 'high', 'bug fix') : undefined
   if ((text.match(READABLE)?.length ?? 0) < letters / 2) return undefined

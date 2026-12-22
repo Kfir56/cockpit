@@ -1,6 +1,6 @@
 // @ts-nocheck
 import { expect, test } from 'claude-code/testing'
-import { isBigJob, isQuestion, pickModel } from '../hooks/fit'
+import { isBigJob, isQuestion, isReply, pickModel } from '../hooks/fit'
 
 /** Real-looking drafts and the model and thinking level each should get. */
 const CASES: Record<string, [string, string][]> = {
@@ -24,6 +24,7 @@ const CASES: Record<string, [string, string][]> = {
     ['run the tests and tell me the result', 'sonnet low'],
   ],
   everyday: [
+    ['this is not a security issue, just hide the banner on mobile', 'sonnet medium'],
     ['create a python script that renames all files in a folder', 'sonnet medium'],
     ['update dependencies to the latest version', 'sonnet medium'],
     ['add an error message under the email field', 'sonnet medium'],
@@ -35,6 +36,7 @@ const CASES: Record<string, [string, string][]> = {
     ['add a settings switch, nothing complex, and do not refactor anything', 'sonnet medium'],
   ],
   bugs: [
+    ['Users in Brazil see old numbers but everyone else is fine. Figure out why and fix it', 'sonnet high'],
     ['users get logged out randomly', 'opus high'],
     ['Azure function times out under load', 'sonnet high'],
     ['make sure there are no errors, then add a footer', 'sonnet medium'],
@@ -113,6 +115,7 @@ const CASES: Record<string, [string, string][]> = {
     ['найди утечку памяти и состояние гонки на сервере', 'opus high'],
   ],
   spanish: [
+    ['La aplicación se bloquea a veces después de unas horas y no sabemos por qué. Encuentra el problema y arréglalo', 'opus high'],
     ['¿Cuál es la capital de Francia?', 'haiku low'],
     ['Encuentra la causa raíz de la condición de carrera en la cola de pagos y rediséñala', 'opus high'],
     ['¿qué es un algoritmo?', 'haiku low'],
@@ -183,10 +186,13 @@ test('big job: pasted text and everyday words do not count', () => {
   expect(isBigJob('תכתוב מחדש את כל הפרויקט')).toBe(true)
 })
 
-test('questions are recognised, so they get no "say what done looks like" tip', () => {
+test('questions and replies are recognised, so they get no "say what done looks like" tip', () => {
   expect(isQuestion('capital of France?')).toBe(false)
   expect(isQuestion('What is the capital of France?')).toBe(true)
   expect(isQuestion('What is this? Add a dark mode')).toBe(false)
+  expect(isQuestion('כמה זה 15 אחוז מ-230?')).toBe(true)
+  expect(isReply('yes, continue with that')).toBe(true)
+  expect(isReply('fix it')).toBe(false)
 })
 
 test('a very long draft is judged quickly', () => {

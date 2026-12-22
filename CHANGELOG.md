@@ -12,7 +12,7 @@ All notable changes to cockpit. Format follows [Keep a Changelog](https://keepac
 ### Fixed
 - Pasted code, logs, links and file names no longer count as part of the task, for the hint or the big-job warning.
 - Things you rule out ("no refactor", "nothing complex") no longer count.
-- Short replies such as "yes, continue" get no model hint, and questions get no "what done looks like" tip.
+- Short replies such as "yes, continue" get no model hint, and replies and questions get no "what done looks like" tip.
 - Skill suggestions read accented and non-English words whole.
 
 ## 0.17.0
