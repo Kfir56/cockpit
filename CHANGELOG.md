@@ -2,6 +2,20 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.15.0
+
+### Added
+- Two new risk warnings, on by default, each with a switch in Settings: **discards changes** (`git clean -f`, `git checkout -- .`, `git restore .`) and **deletes cloud resources** (Terraform, Azure, AWS, Google Cloud and Kubernetes deletes).
+- Fable in the model picker.
+- The Week meter warns when the weekly limit will run out before it resets, from your average pace this week. It shows from half used, after the first day.
+
+### Changed
+- Risk warnings look at the programs a command runs. They now catch `rm -r`, `rd /s`, `git push origin +main`, `git -C app push --force`, `yarn publish`, `terraform apply` and Azure deploys, and show every risk in a command, not just the first.
+- On Fable, the model hint stays quiet instead of suggesting another model.
+
+### Fixed
+- A commit message, search or note that only mentions a risky command no longer raises a warning, and neither does editing `.env.example`.
+
 ## 0.14.0
 
 ### Changed
