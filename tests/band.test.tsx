@@ -1122,6 +1122,28 @@ test('a service connected twice shows once, without the claude.ai prefix', async
   await ui.unmount()
 })
 
+test('a terminal row never holds more letters than it has columns', async ($, on) => {
+  const soon = (d: number) => new Date(Date.now() + d * 86400000).toISOString()
+  const saved = USAGE.rateLimits
+  USAGE.rateLimits = [
+    { kind: 'five_hour', percentUsed: 71, resetsAt: soon(0.1) },
+    { kind: 'seven_day', percentUsed: 6, resetsAt: soon(6.7) },
+  ]
+  try {
+    stubEngine(on)
+    await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+    for (const bodyColumns of [100, 110, 120, 130]) {
+      const ui = await $.ui.mount({ ...BAND, surface: 'terminal', props: { ...BAND.props, bodyColumns } })
+      const row = await ui.find({ type: 'Box', key: 'row' })
+      expect(row?.text.length).toBeGreaterThan(20)
+      expect(row!.text.length).toBeLessThanOrEqual(bodyColumns - 6)
+      await ui.unmount()
+    }
+  } finally {
+    USAGE.rateLimits = saved
+  }
+})
+
 test('context is measured against the size Claude Code compacts at', async ($, on) => {
   stubEngine(on, { context: { percent: 10, tokens: 100000, window: 1000000, breakdown: { rawMaxTokens: 400000 } } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
@@ -1247,12 +1269,16 @@ test('the default theme draws green, orange and red values', async ($, on) => {
   try {
     await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
     for (const surface of ['desktop', 'terminal'] as const) {
-      const track = surface === 'terminal' ? 'userMessageBackground' : 'promptBorder'
+      // The app fills boxes; a terminal draws thin lines.
+      const isLine = surface === 'terminal'
+      const track = isLine ? 'userMessageBackground' : 'promptBorder'
       const ui = await $.ui.mount({ ...BAND, surface })
       expect((await ui.find({ type: 'Text', text: '30%' }))?.props.color).toBe('success')
       expect((await ui.find({ type: 'Text', text: '70%' }))?.props.color).toBe('warning')
       expect((await ui.find({ type: 'Text', text: '90%' }))?.props.color).toBe('error')
-      const fills = (await ui.findAll({ type: 'Box' })).map(b => b.props?.backgroundColor).filter(Boolean)
+      const fills = isLine
+        ? (await ui.findAll({ type: 'Text', text: /^━+$/ })).map(b => b.props?.color)
+        : (await ui.findAll({ type: 'Box' })).map(b => b.props?.backgroundColor).filter(Boolean)
       expect(fills.filter(c => c === track)).toHaveLength(4)
       expect(fills.filter(c => c !== track).sort()).toEqual(['error', 'success', 'success', 'warning'])
       await ui.unmount()

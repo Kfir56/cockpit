@@ -17,13 +17,22 @@ import type { AutoSkill, CardSection, FileChange, Todo } from '../types'
 import type { Chip, Day, Life, Lifetime, Limit, Pace, Prefs, Records, Stats, Usage } from '../types'
 
 // One meter bar, shared by the band and the theme preview in Settings.
-// A bar needs a fill even when the theme draws the role plain, and in a terminal one whole cell even at 5%.
+// A bar needs a fill even when the theme draws the role plain. A terminal draws a thin line, so bars on
+// neighbouring rows do not melt into one block, and fills one whole cell even at 5%.
 const BAR_W = 5
-function themedBar(Box: any, th: ThemeName, surface: string, pct: number, w = BAR_W) {
-  const size = surface === 'terminal' ? 1 : 0.3
+function themedBar({ Box, Text }: any, th: ThemeName, surface: string, pct: number, w = BAR_W) {
+  if (surface === 'terminal') {
+    const n = pct ? Math.max(1, Math.round((pct / 100) * w)) : 0
+    return (
+      <Box flexDirection="row" flexShrink={0}>
+        {n ? <Text color={color(th, roleFor(pct), surface)}>{'━'.repeat(n)}</Text> : null}
+        {n < w ? <Text color={color(th, 'track', surface)}>{'━'.repeat(w - n)}</Text> : null}
+      </Box>
+    )
+  }
   return (
-    <Box width={w} height={size} backgroundColor={color(th, 'track', surface)}>
-      {pct ? <Box width={surface === 'terminal' ? Math.max(1, Math.round((pct / 100) * w)) : `${pct}%`} height={size} backgroundColor={color(th, roleFor(pct), surface) ?? 'text'} /> : null}
+    <Box width={w} height={0.3} backgroundColor={color(th, 'track', surface)}>
+      {pct ? <Box width={`${pct}%`} height={0.3} backgroundColor={color(th, roleFor(pct), surface) ?? 'text'} /> : null}
     </Box>
   )
 }
@@ -158,7 +167,7 @@ const ACHIEVEMENTS: { id: string; name: string; test: (f: Facts) => boolean }[] 
 ]
 
 // ---- formatting ----
-const k = (n?: number) => (n == null ? '–' : n >= 1000 ? Math.round(n / 1000) + 'k' : String(n))
+const k = (n?: number) => (n == null ? '–' : n >= 999_500 ? `${+(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? Math.round(n / 1000) + 'k' : String(n))
 const span = (mins: number) => {
   const d = Math.floor(mins / 1440), hr = Math.floor((mins % 1440) / 60), m = Math.round(mins % 60)
   return d ? `${d}d ${hr}h` : hr ? `${hr}h ${m}m` : `${m}m`
@@ -921,7 +930,7 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
   const hue = (r: Role) => color(pr.theme, r, surface)
   const { hereMins, etaOf, cacheLeft, cacheWarm, lastUsd } = figures(u, p5, tc, t)
 
-  const lead = (pct?: number) => (pct == null || pr.meters !== 'bar' ? null : themedBar(Box, pr.theme, surface, pct, 10))
+  const lead = (pct?: number) => (pct == null || pr.meters !== 'bar' ? null : themedBar({ Box, Text }, pr.theme, surface, pct, 10))
   // A pane is too thin for a note beside its value, so there it goes under it.
   const line = (key: string, label: string, value: string, note?: string, noteColor?: string, pct?: number) => {
     const noteText = note ? <Text key={`${key}-note`} size="caption" tabular color={noteColor} dimColor={!noteColor} wrap={isPane || isNarrow ? 'wrap' : 'truncate'}>{note}</Text> : null
@@ -986,6 +995,7 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
       </Text>
     </Box>
   )
+  const ctxNote = <Text size="caption" dimColor>{`${u.context.tokens != null ? `${k(Math.max(0, u.context.window - u.context.tokens))} left · ` : ''}conversation memory, compacts near full`}</Text>
   return [
     ...group('room', 'Room left', [
     !has('context') ? null : <Box key="d-ctx" flexDirection="row" flexWrap="wrap" gap="sm" alignItems="center">
@@ -995,8 +1005,9 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
       {ctxHistory.length > 1 ? (
         <Box mono><Text size="caption" color={hue(roleFor(clamp(ctxHistory[ctxHistory.length - 1] ?? 0)))}>{sparkline(ctxHistory)}</Text></Box>
       ) : null}
-      <Text size="caption" dimColor>{`${u.context.tokens != null ? `${k(Math.max(0, u.context.window - u.context.tokens))} left · ` : ''}conversation memory, compacts near full`}</Text>
+      {isPane ? null : ctxNote}
     </Box>,
+    has('context') && isPane ? <Box key="d-ctx-note" paddingLeft={12}>{ctxNote}</Box> : null,
     has('limits') && !u.limits.length
       ? emptyRow('d-limits-none', 'Limits', 'No limits yet. They show after Claude replies.')
       : null,
@@ -1056,7 +1067,7 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
       ) : null,
     ]),
     ...group('today', 'Today', [
-    l && has('today') ? line('d-today', 'Today', `${usd(l.todayUsd)} · ${span(l.todayMins)}`, `last 7 days ${usd(l.weekUsd)} · ${span(l.weekMins)}`) : null,
+    l && has('today') ? line('d-today', 'Today', `${usd(l.todayUsd)} · ${span(l.todayMins)}`, `last 7 days ${usd(l.weekUsd)} · ${span(l.weekMins)} over all sessions`) : null,
     l && has('streak')
       ? line(
           'd-streak',
@@ -2094,7 +2105,7 @@ export const register: Register = on => {
                 {isNarrow ? null : <Text size="caption" weight="semibold" color={color(n, 'accent', e.surface)}>Room left</Text>}
                 {[30, 70, 90].map(v => (
                   <Box key={`pv-${n}-${v}`} flexDirection="row" gap="xs" alignItems="center">
-                    {themedBar(Box, n, e.surface, v)}
+                    {themedBar({ Box, Text }, n, e.surface, v)}
                     <Text size="caption" weight="medium" tabular color={color(n, roleFor(v), e.surface)}>{`${v}%`}</Text>
                   </Box>
                 ))}
@@ -2193,7 +2204,7 @@ export const register: Register = on => {
     const th: ThemeName = pr.theme
     const hue = (r: Role) => color(th, r, e.surface)
     const strong = 'medium' as const
-    const bar = (pct: number, w?: number) => themedBar(Box, th, e.surface, pct, w)
+    const bar = (pct: number, w?: number) => themedBar({ Box, Text }, th, e.surface, pct, w)
 
     const meter = (key: string, label: string, raw?: number, extra?: string, quiet?: string) => {
       const pct = raw == null ? undefined : clamp(raw)
@@ -2229,8 +2240,9 @@ export const register: Register = on => {
     // They render in group order, then the order they were added. Room sits on the left, the rest on the right.
     type Item = { key: string; group: 0 | 1 | 2; prio: number; cells: number; node: RenderChildren }
     const items: Item[] = []
+    // A terminal draws one cell per letter; the app's caption face is narrower.
     const add = (group: Item['group'], prio: number, text: string, node: RenderChildren, key: string) =>
-      items.push({ key, group, prio, cells: Math.ceil(text.length * 0.8) + 2, node })
+      items.push({ key, group, prio, cells: isTerminal ? text.length + 2 : Math.ceil(text.length * 0.8) + 2, node })
 
     const short = (full: string) => (pr.compact || isNarrow ? (SHORT[full] ?? full) : full)
     if (shows('context')) add(0, 0, `${short('Context')} ▬▬▬▬▬ 100%`, meter('ctx', short('Context'), u.context.percent), 'ctx')
