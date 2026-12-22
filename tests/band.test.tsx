@@ -280,16 +280,21 @@ test('a risky command shows a warning chip until the next prompt', async ($, on)
   await ui.unmount()
 })
 
-test('a refused risky command leaves no warning', async ($, on) => {
-  const toasts = []
-  stubEngine(on, { toasts, toolCall: () => ({ deny: 'refused' }) })
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  const out = await $.tool.call({ tool: 'Bash', command: 'git push --force origin main' })
-  expect(JSON.stringify({ out, toasts })).toBe('DBG')
-  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect(await ui.find({ type: 'Text', text: /force push/ })).toBe(undefined)
-  await ui.unmount()
-})
+// The test engine raises tool.run for an allowed call, then the stub answers it.
+for (const [title, decision, shown] of [
+  ['a refused risky command leaves no warning', 'deny', false],
+  ['a risky command that ran and failed keeps its warning', 'allow', true],
+] as const) {
+  test(title, async ($, on) => {
+    stubEngine(on, { toolCall: () => ({ deny: 'failed' }) })
+    on('tool.check', () => ({ decision }))
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    await $.tool.call({ tool: 'Bash', command: 'git push --force origin main' })
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect((await ui.find({ type: 'Text', text: /force push/ })) != null).toBe(shown)
+    await ui.unmount()
+  })
+}
 
 test('the permission question names the risk, only with Ask first on', async ($, on) => {
   stubEngine(on, { store: { prefs: { ...DEFAULT_PREFS, riskAsk: true } } })
