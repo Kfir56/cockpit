@@ -15,6 +15,10 @@ a better prompt before you send it.
 
 [Install](#-install) · [Features](#-features) · [Chips](#-every-chip-in-one-sentence) · [Commands](#-commands) · [Settings](#-settings) · [FAQ](#-band-not-showing)
 
+![The band in the Claude desktop app: context at 30%, the 5-hour limit at 33% and when it will be full, the last reply, updates, the model, the weekly limit, git and the cache](docs/screenshots/app-band.png)
+
+*In the Claude desktop app*
+
 </div>
 
 ## ✨ Why cockpit
@@ -57,6 +61,15 @@ The first time it runs, a welcome card lets you pick a preset: **Minimal**, **Ba
 **Everything**. You can change anything afterwards.
 
 ## 🧭 Features
+
+**It helps before you send.** Type a prompt, and cockpit shows a skill that fits, a tip, a
+sentence you can add with one click, and the model and thinking level that suit the job:
+
+![In a terminal, the draft "debug why the cart total is wrong" gets a tip, a sentence to add, the debug skill and a fitting thinking level](docs/screenshots/terminal-typing.png)
+
+**It warns when Claude does something risky.** Here Claude just threw away uncommitted changes:
+
+![The band in a terminal with a red "discards changes" warning](docs/screenshots/terminal-risk.png)
 
 <table>
 <tr>
@@ -115,7 +128,10 @@ each one `/band` command away.
 Click **▸** on the band for context history, limits, cache, session time and cost rate, today
 and the last 7 days, streak and records. Your skills come right after the limits: the ones in
 use and the pinned ones, each with a line on what it does. Connectors start with the ones used
-in this session, and **Show all** opens the full list. In a terminal it opens as a pane beside the chat, where all of it fits.
+in this session, and **Show all** opens the full list. In a
+terminal it opens as a pane beside the chat, where all of it fits.
+
+![The details card in the desktop app: room left in the context and limits, then the skills in use with what each one does](docs/screenshots/app-details.png)
 
 ## 🔎 Every chip, in one sentence
 
@@ -183,7 +199,9 @@ In Mono a 70% value looks the same as 30% (no orange warning); the red at danger
 
 ## ⚙ Settings
 
-`/band settings`, or ⚙ Settings in the details card. Changes save as you click and stay between sessions. Every switch is green when on and plain when off.
+`/band settings`, or ⚙ Settings in the details card. Changes save as you click and stay between sessions. A switch is coloured when on and plain when off.
+
+![Settings in the desktop app: presets, every chip as a switch, and folded groups](docs/screenshots/app-settings.png)
 
 At the top: the Show the band switch, the preset row, and **On the band**, every chip in one place with the ones people check most first (Context, Limits, Model, Risk, Changes…). A line under them names the chips that are on but have nothing to show right now, such as Agents when none are working. "What each chip shows" folds open a sentence for each.
 
