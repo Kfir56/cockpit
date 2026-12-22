@@ -29,7 +29,7 @@ const USAGE = {
 }
 
 // Every engine call the mod makes, answered as the engine would.
-function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown; claude?: string; cockpit?: string; latest?: { claude?: string; cockpit?: string }; fetched?: string[]; toasts?: string[]; gets?: string[]; sets?: unknown[]; ownClock?: boolean; permMode?: () => string } = {}) {
+function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown; claude?: string; cockpit?: string; latest?: { claude?: string; cockpit?: string }; fetched?: string[]; toasts?: string[]; gets?: string[]; sets?: unknown[]; ownClock?: boolean; refuse?: boolean; permMode?: () => string } = {}) {
   // The welcome card is off by default so unrelated tests stay unchanged; a test turns it on with `welcomed: undefined`.
   const store: Record<string, unknown> = { welcomed: true, ...seed.store }
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -83,7 +83,10 @@ function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store
     on('clock.after', () => ({ value: undefined }))
   }
   on('tool.call', () => ({ result: {} }))
-  on('command.run', (_, e) => (seed.ran?.push(`/${e.command} ${e.args}`), { text: seed.ran ? `${e.command} set` : '' }))
+  on('command.run', (_, e) => {
+    if (seed.refuse) throw new Error('no access')
+    return (seed.ran?.push(`/${e.command} ${e.args}`), { text: seed.ran ? `${e.command} set` : '' })
+  })
 }
 
 test('the band shows meters, model, git and counts on every surface', async ($, on) => {
@@ -1203,7 +1206,8 @@ test('the model chip follows a /model that lands later', async ($, on) => {
 
 test('a model switch that has to wait says so instead of naming the old model', async ($, on) => {
   const toasts: string[] = []
-  stubEngine(on, { model: 'claude-sonnet-5-5', toasts })
+  stubEngine(on, { model: 'claude-sonnet-5-5', toasts, ownClock: true })
+  mock.clock(on, { now: Date.now() })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await ui.press({ key: 'model' })
@@ -1211,6 +1215,18 @@ test('a model switch that has to wait says so instead of naming the old model', 
   expect(toasts.at(-1)).toMatch(/Switching to Opus/)
   // one click: the row closes as the switch starts
   expect(await ui.find({ type: 'Button', key: 'pick-model-opus' })).toBe(undefined)
+  // and the chip shows the pick right away
+  expect((await ui.find({ type: 'Button', key: 'model' }))?.props.label).toMatch(/^Opus.*…$/)
+  await ui.unmount()
+})
+
+test('a refused model switch leaves the chip on the real model', async ($, on) => {
+  stubEngine(on, { model: 'claude-sonnet-5-5', refuse: true })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'model' })
+  await ui.press({ key: 'pick-model-fable' })
+  expect((await ui.find({ type: 'Button', key: 'model' }))?.props.label).toMatch(/^Sonnet 5\.5(?!.*…)/)
   await ui.unmount()
 })
 

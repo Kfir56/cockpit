@@ -124,21 +124,27 @@ const BIG = /\b(refactor|rewrite|migrate|build (a|an|the)|from scratch|whole|ent
 export const isBigJob = (draft: string) => BIG.test(draft) || draft.trim().length > 600
 
 const QUICK = /^(what|which|where|when|who|is|are|does|do|can|how do i|how to|explain|rename|translate|typo|list|show)\b|^(מה|איך|איפה|למה|תסביר|תתרגם)/i
-const HARD = /\b(architect|architecture|design (a|the) system|race condition|deadlock|memory leak|performance|security|migrat|refactor|debug|root cause|why (does|is)|concurren|algorithm|optimi[sz]e|from scratch|whole|entire|end[- ]to[- ]end)\b|ארכיטקטורה|מאפס|באג מוזר|ביצועים|אבטחה/i
+const HARD = /\b(architect\w*|design (a|an|the) [\w ]{0,20}(system|schema|protocol)|race conditions?|deadlock|memory leak|performance|security|vulnerabilit\w*|encrypt\w*|migrat\w*|refactor\w*|debug\w*|investigat\w*|root cause|why (does|is)|concurren\w*|distributed|scal(e|ing|able)|algorithms?|optimi[sz]\w*|trade-?offs?|edge cases?|complex|tricky)\b|ארכיטקטורה|באג מוזר|ביצועים|אבטחה|מורכב|אלגוריתם|תחקור/gi
+const DOING = /\b(add|build|create|implement|write|fix|update|change|remove|test|deploy|connect|integrate|support|handle|make sure)\b|תוסיף|תבנה|תכתוב|תתקן|תשנה|תעדכן|תבדוק/gi
+
+const distinct = (text: string, re: RegExp) => new Set((text.match(re) ?? []).map(x => x.toLowerCase())).size
 
 /**
- * A model and effort level that fit a draft: small questions on a fast model,
- * everyday work on the middle one, hard or long jobs on the strongest with
- * more thinking. Undefined for drafts too short to judge.
+ * A model and effort level that fit a draft. The whole text is scored, so an
+ * easy opening does not hide a hard task further down: hard topics, several
+ * things to do and length all add up. Undefined for drafts too short to judge.
  */
 export function pickModel(draft: string): import('../types').ModelPick | undefined {
   const text = draft.trim()
   if (text.length < 12 || text.startsWith('/')) return undefined
   const n = words(text).length
-  const hard = HARD.test(text)
-  const big = isBigJob(text)
-  if (big && hard) return { model: 'opus', effort: 'xhigh', why: 'long, hard job' }
-  if (big || hard) return { model: 'opus', effort: 'high', why: hard ? 'needs deep reasoning' : 'long job' }
-  if (QUICK.test(text) && n < 20 && !CODE_WORDS.test(text)) return { model: 'haiku', effort: 'low', why: 'quick question' }
+  const hard = distinct(text, HARD)
+  const doing = distinct(text, DOING)
+  const score = Math.min(3, hard && hard + 1) + (isBigJob(text) ? 2 : 0) + (doing >= 4 ? 2 : doing >= 3 ? 1 : 0) + (n >= 40 ? 1 : 0)
+  if (score >= 4) return { model: 'opus', effort: 'xhigh', why: hard ? 'long, hard job' : 'long job' }
+  if (score >= 2) return { model: 'opus', effort: 'high', why: hard ? 'needs deep reasoning' : 'long job' }
+  // Quick only when every sentence is a question or a small ask.
+  const isQuick = text.split(/[.!?\n]+\s*/).filter(x => x.trim()).every(x => QUICK.test(x.trim()))
+  if (isQuick && n < 20 && !doing && !CODE_WORDS.test(text)) return { model: 'haiku', effort: 'low', why: 'quick question' }
   return { model: 'sonnet', effort: 'medium', why: 'everyday task' }
 }

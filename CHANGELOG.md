@@ -2,6 +2,14 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.16.1
+
+### Changed
+- The model and thinking hint judges the whole prompt. An easy opening no longer hides a hard task further down: hard topics, several things to do and length all add up.
+
+### Fixed
+- Picking a model or thinking level shows on the chip right away (`Opus…` while it lands), so there is no need to press again. The press now also waits for the switch, so a redraw can't drop it.
+
 ## 0.16.0
 
 ### Changed

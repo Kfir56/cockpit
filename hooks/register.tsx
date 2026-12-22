@@ -59,6 +59,7 @@ const moreOpen = atom({ plugin: 'cockpit', key: 'moreOpen' } as const, false)
 const resetArmed = atom({ plugin: 'cockpit', key: 'resetArmed' } as const, false)
 const pinQuery = atom({ plugin: 'cockpit', key: 'pinQuery' } as const, '')
 const settingsOpen = atom({ plugin: 'cockpit', key: 'settingsOpen' } as const, [] as string[])
+const switching = atom({ plugin: 'cockpit', key: 'switching' } as const, null)
 const picker = atom({ plugin: 'cockpit', key: 'picker' } as const, false)
 // The welcome card. `welcomed` in $.store is what keeps it gone; this atom is only whether it shows now.
 const welcome = atom({ plugin: 'cockpit', key: 'welcome' } as const, false)
@@ -587,7 +588,7 @@ async function compactNow($: EngineInterface) {
   if (u) await remember($, toUsage(u, prev?.startedAt ?? u.startedAt))
 }
 
-/** A pick in the model row: closes the row at once and switches, so one click does it. */
+/** A pick in the model row: closes the row at once and switches. Buttons return this promise, so the press waits for it. */
 async function pickNow($: EngineInterface, pick: { model?: string; effort?: string }) {
   await update($, picker, () => false)
   await switchSession($, pick)
@@ -609,6 +610,9 @@ async function refreshEffort($: EngineInterface) {
  * would; both run once the session is idle. Reports what the engine said.
  */
 async function switchSession($: EngineInterface, pick: { model?: string; effort?: string }) {
+  // Shown on the chip at once: the command itself waits until the session is idle.
+  await update($, switching, () => pick)
+  let isFailed = false
   const said: string[] = []
   for (const [command, args] of [['model', pick.model], ['effort', pick.effort]] as const) {
     if (!args) continue
@@ -616,6 +620,7 @@ async function switchSession($: EngineInterface, pick: { model?: string; effort?
       const r = await $.command.run({ command, args })
       if (r.text) said.push(r.text.split('\n')[0]!)
     } catch (err) {
+      isFailed = true
       said.push(`/${command} ${args} failed: ${err instanceof Error ? err.message : String(err)}`)
     }
   }
@@ -625,16 +630,21 @@ async function switchSession($: EngineInterface, pick: { model?: string; effort?
   const eff = await read($, effortNow)
   // /model and /effort wait while Claude is working: say so instead of naming the old model as if nothing happened.
   const isPending = (pick.model != null && !(id ?? '').toLowerCase().includes(pick.model)) || (pick.effort != null && eff !== pick.effort)
-  if (isPending) {
+  if (isPending && !isFailed) {
     const want = [pick.model && `${pick.model[0]!.toUpperCase()}${pick.model.slice(1)}`, pick.effort].filter(Boolean).join(' · ')
     const isBusy = (await read($, turn)).startedAt != null
     $.ui.toast(`Switching to ${want}${isBusy ? ' once Claude finishes this turn' : ''}…`, { place: 'bar', key: 'usage-switch' })
     // The switch lands a moment after the command returns: look again shortly, so one click is enough.
     for (const ms of [400, 1500, 4000]) {
-      $.clock.after(ms, () => void Promise.allSettled([refreshModel($), refreshEffort($)]))
+      $.clock.after(ms, async () => {
+        await Promise.allSettled([refreshModel($), refreshEffort($)])
+        // A newer pick keeps its own mark.
+        if (ms === 4000) await update($, switching, s => (JSON.stringify(s) === JSON.stringify(pick) ? null : s))
+      })
     }
     return
   }
+  await update($, switching, () => null)
   const now = [id ? modelName(id) : undefined, eff ?? undefined].filter(Boolean).join(' · ')
   $.ui.toast(`Now on ${now || 'unknown'}${said.length ? ` — ${said.join(' / ')}` : ''}`, { place: 'bar', key: 'usage-switch' })
 }
@@ -1847,12 +1857,16 @@ export const register: Register = on => {
     }
     if (shows('model') && mdl) {
       const eff = await read($, effortNow)
-      const label = eff ? `${mdl} · ${eff}` : mdl
+      const want = await read($, switching)
+      const isLanding = want != null && ((want.model != null && !mdl.toLowerCase().startsWith(want.model)) || (want.effort != null && want.effort !== eff))
+      const name = want?.model && !mdl.toLowerCase().startsWith(want.model) ? `${want.model[0]!.toUpperCase()}${want.model.slice(1)}` : mdl
+      const level = want?.effort ?? eff
+      const label = `${name}${level ? ` · ${level}` : ''}${isLanding ? '…' : ''}`
       add(
         2,
         3,
         label,
-        <Button key="model" plain label={label} onPress={() => void update($, picker, v => !v)}>
+        <Button key="model" plain label={label} onPress={() => update($, picker, v => !v)}>
           <Text size="caption" weight={strong} color={hue('accent')}>{label}</Text>
         </Button>,
         'model',
@@ -1989,7 +2003,7 @@ export const register: Register = on => {
           key="model-use"
           plain
           label={`Switch to ${fitLabel}`}
-          onPress={() => void switchSession($, { model: nowModel.startsWith(fit.model) ? undefined : fit.model, effort: fit.effort })}
+          onPress={() => switchSession($, { model: nowModel.startsWith(fit.model) ? undefined : fit.model, effort: fit.effort })}
         />
       </Box>
     ) : null
@@ -1998,13 +2012,13 @@ export const register: Register = on => {
         <Box key="picker-models" flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm">
           <Text size="caption" dimColor>Model</Text>
           {MODELS.map(m => (
-            <Button key={`pick-model-${m}`} plain dimColor={!nowModel.startsWith(m)} label={cap(m)} onPress={() => void pickNow($, { model: m })} />
+            <Button key={`pick-model-${m}`} plain dimColor={!nowModel.startsWith(m)} label={cap(m)} onPress={() => pickNow($, { model: m })} />
           ))}
         </Box>
         <Box key="picker-efforts" flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm">
           <Text size="caption" dimColor>Thinking</Text>
           {EFFORTS.map(x => (
-            <Button key={`pick-effort-${x}`} plain dimColor={nowEffort !== x} label={x} onPress={() => void pickNow($, { effort: x })} />
+            <Button key={`pick-effort-${x}`} plain dimColor={nowEffort !== x} label={x} onPress={() => pickNow($, { effort: x })} />
           ))}
         </Box>
       </Box>

@@ -139,6 +139,8 @@ declare module 'claude-code' {
       settingsOpen: string[]
       /** Whether the model and effort picker row is open. */
       picker: boolean
+      /** The model or effort just picked, shown on the chip until the switch lands. */
+      switching: { model?: string; effort?: string } | null
       /** Whether the one-time welcome card shows now. */
       welcome: boolean
       /** Skills something else loads every session (CLAUDE.md, a plugin hook). */
