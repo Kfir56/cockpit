@@ -45,6 +45,7 @@ export const V060_DEFAULTS: Prefs = Object.freeze({
   breakReminder: false,
   breakMinutes: 90,
   budget: 0,
+  autoCompact: 0,
   compact: false,
   meters: 'bar',
   maxSkills: 3,

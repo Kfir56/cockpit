@@ -86,9 +86,9 @@ const autoSkills = atom({ plugin: 'cockpit', key: 'autoSkills' } as const, [])
 const sessionSkills = atom({ plugin: 'cockpit', key: 'sessionSkills' } as const, { on: [], off: [], told: true, wasTold: false })
 const hints = atom({ plugin: 'cockpit', key: 'hints' } as const, { draft: '', items: [] })
 // Shape tag: prefs from before the settings pane are read again from $.store.
-const prefs = atom({ plugin: 'cockpit', key: 'prefs' } as const, DEFAULT_PREFS, { shape: 'prefs-7' })
+const prefs = atom({ plugin: 'cockpit', key: 'prefs' } as const, DEFAULT_PREFS, { shape: 'prefs-8' })
 // False until prefs are read from $.store: a hot reload resets the atoms but does not run session.start again.
-const prefsLoaded = atom({ plugin: 'cockpit', key: 'prefsLoaded' } as const, false, { shape: 'prefs-7' })
+const prefsLoaded = atom({ plugin: 'cockpit', key: 'prefsLoaded' } as const, false, { shape: 'prefs-8' })
 const life = atom({ plugin: 'cockpit', key: 'life' } as const, null)
 const banked = atom({ plugin: 'cockpit', key: 'banked' } as const, { usd: 0, mins: 0, tools: 0, turns: 0 })
 const isCounted = atom({ plugin: 'cockpit', key: 'isCounted' } as const, false)
@@ -682,10 +682,36 @@ async function costNow($: EngineInterface) {
 
 /** Compacts, then reads the context fill again so the meter drops right away. */
 async function compactNow($: EngineInterface) {
-  await $.session.compact()
+  const done = await $.session.compact()
   const u = await $.session.usage().catch(() => undefined)
   const prev = await read($, usage)
   if (u) await remember($, toUsage(u, prev?.startedAt ?? u.startedAt))
+  return done
+}
+
+/** True after an automatic compact until context is under the limit again, so a chat that stays full isn't compacted every reply. */
+let hasAutoCompacted = false
+
+/** Compacts between turns once context passes the person's limit. Waits while Claude or a helper agent works. */
+async function autoCompact($: EngineInterface) {
+  const { autoCompact: limit } = await getPrefs($)
+  const percent = (await read($, usage))?.context.percent
+  if (!limit || percent == null) return
+  if (percent < limit) {
+    hasAutoCompacted = false
+    return
+  }
+  if (hasAutoCompacted || (await read($, turn)).startedAt != null || (await read($, agents)).length) return
+  hasAutoCompacted = true
+  $.ui.toast(`Context is at ${clamp(percent)}%: compacting to make room…`, { place: 'bar', key: 'usage-compact' })
+  try {
+    const { skip } = await compactNow($)
+    $.ui.toast(skip ? `Not compacted: ${skip}` : 'Compacted. Turn this off in /band settings alerts', { place: 'bar', key: 'usage-compact' })
+  } catch {
+    // A new turn started first: try again after it. Any other failure waits, so it isn't repeated every reply.
+    if ((await read($, turn)).startedAt != null) hasAutoCompacted = false
+    else $.ui.toast('Could not compact. Type /compact to try yourself', { place: 'bar', key: 'usage-compact' })
+  }
 }
 
 /** A pick in the model row: closes the row at once and switches. Buttons return this promise, so the press waits for it. */
@@ -1585,6 +1611,8 @@ export const register: Register = on => {
       ])
     }
     await refreshAgents($, e.agentId).catch(() => undefined)
+    // Compacting is refused while a turn runs, so let this one end first. After Esc the person is about to type: leave it.
+    if (!e.agentId && !e.isAborted && (await getPrefs($)).autoCompact) $.clock.after(1500, () => void autoCompact($).catch(() => undefined))
     return r
   })
 
@@ -2057,6 +2085,7 @@ export const register: Register = on => {
 
     const alertSummary = [
       p.alerts ? `popups at ${p.ctxAlert}% context, ${p.limitAlert}% limits` : 'no context or limits popups',
+      p.autoCompact ? `compacts at ${p.autoCompact}%` : '',
       p.budget ? `$${p.budget} a day` : '',
       p.breakReminder ? `break after ${p.breakMinutes} min` : '',
       p.celebrate ? 'records' : '',
@@ -2132,6 +2161,8 @@ export const register: Register = on => {
           p.alerts ? choose('ctx', 'Context alert at', p.ctxAlert, [50, 60, 70, 80, 85, 90, 95], v => `${v}%`, v => ({ ctxAlert: v }), { min: 1, max: 100 }) : null,
           p.alerts ? choose('limit', '5h and weekly alert at', p.limitAlert, [50, 60, 70, 80, 85, 90, 95], v => `${v}%`, v => ({ limitAlert: v }), { min: 1, max: 100 }) : null,
           p.breakReminder ? choose('breakmin', 'Break after', p.breakMinutes, [45, 60, 90, 120], v => `${v} min`, v => ({ breakMinutes: v }), { min: 5, max: 600 }) : null,
+          choose('autocompact', 'Compact by itself at', p.autoCompact, [0, 60, 70, 80, 90], v => (v ? `${v}%` : 'Off'), v => ({ autoCompact: v }), { min: 0, max: 100 }),
+          p.autoCompact ? note('autocompact-help', 'After a reply, once context passes this, the band shrinks the conversation to a summary, like /compact. Small details can get lost.') : null,
           choose('budget', 'Daily budget', p.budget, [0, 5, 10, 20, 50, 100], v => (v ? `$${v}` : 'Off'), v => ({ budget: v }), { min: 0, max: 10000 }),
           p.budget ? note('budget-help', 'Pops up at 80% and at 100% of the budget. It never stops Claude.') : null,
         ])}

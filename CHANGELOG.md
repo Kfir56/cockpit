@@ -2,6 +2,11 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.25.0
+
+### Added
+- **Compact by itself at**, off by default, in Settings under Alerts. Pick a percent, and after a reply that passes it the band compacts the conversation for you. It waits while Claude or a helper agent is working, and does not compact again until context has dropped below your percent.
+
 ## 0.24.1
 
 ### Fixed
