@@ -476,6 +476,9 @@ const toolLabel = (name: string) => {
   return HIDDEN_SERVER.test(m[1]!) ? undefined : m[2]!
 }
 
+/** Skill descriptions are written for Claude ("You MUST use this before any creative work"); this keeps the part that tells a person when it helps. */
+const skillAbout = (text = '') => text.replace(/^(you must |always )?use (this )?(skill )?(?=(before|when|whenever|for|on|to)\b)/i, '')
+
 const titleCase = (w: string) => w.replace(/[-_]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase()).trim()
 
 /**
@@ -970,7 +973,7 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
   const skillLines = [...new Set([...usedSkills, ...pr.pinned.map(x => x.split(':').pop() ?? x)])].slice(0, 5).map(name => ({
     name,
     isUsed: usedSkills.includes(name),
-    about: ev?.skills.find(x => (x.name.split(':').pop() ?? x.name) === name)?.description ?? '',
+    about: skillAbout(ev?.skills.find(x => (x.name.split(':').pop() ?? x.name) === name)?.description),
   }))
   // A long list of connectors starts folded, with only the ones used in this session.
   const usedServers = await read($, serversUsed)
@@ -1647,9 +1650,10 @@ export const register: Register = on => {
       groups.set(g, [...(groups.get(g) ?? []), sk])
     }
     const pr = await getPrefs($)
+    const pinnedHere = ev.skills.filter(sk => pr.pinned.includes(sk.name) && !usedNames.includes(sk.name))
     const row = (sk: (typeof ev.skills)[number], from = '') => (
       <Box key={`sk-${from}${sk.plugin ?? ''}-${sk.name}`} flexDirection="column">
-        <Box flexDirection="row" gap="sm" alignItems="center">
+        <Box flexDirection="row" gap="md" alignItems="center">
           <Button key={`${from}pick-${sk.name}`} plain label={`/${sk.name}`} onPress={() => void $.prompt.fill({ text: `/${sk.name} ` })} />
           <Button
             key={`${from}pin-${sk.name}`}
@@ -1660,7 +1664,7 @@ export const register: Register = on => {
           />
         </Box>
         {sk.description ? (
-          <Text size="caption" dimColor maxLines={isTerminal ? 1 : 2}>{sk.description}</Text>
+          <Text size="caption" dimColor maxLines={isTerminal ? 1 : 2}>{skillAbout(sk.description)}</Text>
         ) : null}
       </Box>
     )
@@ -1672,6 +1676,12 @@ export const register: Register = on => {
           <Box key="g-used" flexDirection="column" gap="xs">
             <Text weight="semibold" color={color(skTh, 'accent', e.surface)}>Used this session</Text>
             {ev.skills.filter(sk => usedNames.includes(sk.name)).map(sk => row(sk, 'used-'))}
+          </Box>
+        ) : null}
+        {pinnedHere.length ? (
+          <Box key="g-pinned" flexDirection="column" gap="xs">
+            <Text weight="semibold" color={color(skTh, 'accent', e.surface)}>Pinned: Claude loads these every session</Text>
+            {pinnedHere.map(sk => row(sk, 'pinned-'))}
           </Box>
         ) : null}
         {[...groups].sort((a, b) => a[0].localeCompare(b[0])).map(([g, list]) => (
@@ -2234,6 +2244,8 @@ export const register: Register = on => {
     const strong = 'medium' as const
     const bar = (pct: number, w?: number) => themedBar({ Box, Text }, th, e.surface, pct, w)
 
+    // Many terminals draw ⚠ two cells wide, over the space after it.
+    const warnSign = isTerminal ? '⚠  ' : '⚠ '
     const meter = (key: string, label: string, raw?: number, extra?: string, quiet?: string) => {
       const pct = raw == null ? undefined : clamp(raw)
       const showBar = pr.meters === 'bar'
@@ -2285,7 +2297,7 @@ export const register: Register = on => {
       for (const x of u.limits) {
         const mins = etaOf(x)
         const ahead = aheadOfClock(x, t)
-        const warn = mins != null ? `⚠ full in ~${span(mins)}` : ahead != null ? `${ahead}% ahead` : undefined
+        const warn = mins != null ? `${warnSign}full in ~${span(mins)}` : ahead != null ? `${ahead}% ahead` : undefined
         // Short labels and thinner windows keep the reset time in the details card.
         const resets = x.resetsAt && !pr.compact && isWide ? `resets ${span(minsUntil(Date.parse(x.resetsAt), t))}` : undefined
         const label = short(LABELS[x.kind] ?? x.kind)
@@ -2294,7 +2306,7 @@ export const register: Register = on => {
     }
     const { shown: riskLabels, mode: evMode } = await riskState($, pr.riskOff)
     if (shows('risk') && riskLabels.length) {
-      const label = `⚠ ${riskLabels.join(' · ')}`
+      const label = `${warnSign}${riskLabels.join(' · ')}`
       const hide = () =>
         void update($, riskDismissed, d => ({
           labels: [...new Set([...d.labels, ...riskLabels])].filter(l => l !== BYPASS_LABEL),

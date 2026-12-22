@@ -1141,14 +1141,17 @@ test('many connectors start folded with the used ones, and Show all opens the li
 test('the details say what each pinned or used skill does', async ($, on) => {
   stubEngine(on, {
     store: { prefs: { pinned: ['review'] } },
-    commands: [{ name: 'review', description: 'Reads the diff and lists bugs', source: 'user' }],
+    commands: [{ name: 'review', description: 'Use when code is ready: reads the diff and lists bugs', source: 'user' }],
   })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await ui.press({ key: 'toggle' })
-  expect(await ui.find({ type: 'Text', text: 'every session · Reads the diff and lists bugs' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'every session · when code is ready: reads the diff and lists bugs' })).toBeDefined()
+  const p = await pane($, 'usage-skills')
+  expect(await p.find({ type: 'Button', key: 'pinned-pick-review' })).toBeDefined()
+  await p.unmount()
   await $.tool.call({ tool: 'Skill', skill: 'review' })
-  expect(await ui.find({ type: 'Text', text: 'used · Reads the diff and lists bugs' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'used · when code is ready: reads the diff and lists bugs' })).toBeDefined()
   await ui.unmount()
 })
 
