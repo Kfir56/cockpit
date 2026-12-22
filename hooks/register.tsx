@@ -731,13 +731,15 @@ async function autoCompact($: EngineInterface) {
   }
 }
 
-/** A pick in the model row: closes the row at once and switches. Buttons return this promise, so the press waits for it. */
+/**
+ * A pick in the model row: closes the row at once and switches. Its button does not wait for this:
+ * Claude Code may ask "Switch model?", and a press that takes over 10 seconds is reported as an error.
+ */
 async function pickNow($: EngineInterface, pick: { model?: string; effort?: string }) {
   await update($, picker, () => false)
   await switchSession($, pick)
 }
 
-/** Rewrites the typed prompt for the model and thinking level in use. One small Haiku call, only on a click. */
 /** Adds a sentence to the end of what is typed. */
 async function addToDraft($: EngineInterface, sentence: string) {
   const text = (await $.prompt.read()).text.trimEnd()
@@ -747,11 +749,12 @@ async function addToDraft($: EngineInterface, sentence: string) {
   await rehint($, next)
 }
 
+/** Rewrites the typed prompt for the model and thinking level in use. One small Haiku call, only on a click. */
 async function improveDraft($: EngineInterface) {
   const say = (text: string) => $.ui.toast(text, { place: 'bar', key: 'usage-improve' })
   if ((await read($, improved))?.isWorking) return
   const before = (await $.prompt.read()).text
-  if (!before.trim()) return
+  if (!before.trim()) return say('The prompt box looks empty. Press Improve again.')
   if (before.length > IMPROVE_MAX_CHARS) return say('This prompt is too long to improve in one go.')
   await update($, improved, () => ({ isWorking: true, before, after: '' }))
   let after = ''
@@ -1439,6 +1442,13 @@ async function storeSaved($: EngineInterface, list: string[]) {
 
 let typing: Timer | undefined
 
+/** Risky calls that were allowed and started, by call id. */
+const ranRisky = new Set<string>()
+
+/** The risks in a call that the person asked to be asked about. */
+const risksToAsk = (p: Prefs, tool: string, input: unknown) =>
+  p.riskAsk ? risksOf(tool, (input ?? {}) as Record<string, unknown>).filter(x => !p.riskOff.includes(x)) : []
+
 /** Suggestions are computed once per pause in typing, whichever event reports the text. */
 function suggestAfterPause($: EngineInterface, text: string) {
   typing?.cancel()
@@ -1557,6 +1567,7 @@ export const register: Register = on => {
 
   on('prompt.submit', async ($, e, next) => {
     const t = Date.now()
+    typing?.cancel() // a prompt sent right after typing would get its suggestions back
     await update($, hints, () => ({ draft: '', items: [] }))
     await update($, improved, () => null)
     await update($, risks, () => [])
@@ -1604,7 +1615,8 @@ export const register: Register = on => {
       fast?.cancel()
       fast = undefined
       const usdNow = await costNow($)
-      await update($, turn, x => ({
+      // Compacting ends a "turn" of no length: keep the time and cost of the last real reply.
+      await update($, turn, x => e.durationMs < 1000 ? { lastMs: x.lastMs, lastUsd: x.lastUsd } : ({
         lastMs: e.durationMs,
         lastUsd: usdNow != null && x.fromUsd != null ? Math.max(0, usdNow - x.fromUsd) : undefined,
       }))
@@ -1642,9 +1654,27 @@ export const register: Register = on => {
     const r = await next(e)
     if (r.decision === 'deny') return r
     const p = await getPrefs($)
-    if (!p.riskAsk) return r
-    const found = risksOf(e.tool, (e.input ?? {}) as Record<string, unknown>).filter(x => !p.riskOff.includes(x))
+    const found = risksToAsk(p, e.tool, e.input)
     return found.length ? { decision: 'ask' as const, reason: `cockpit: ${found.join(', ')}. Ask first is on in /band settings risk.` } : r
+  }).catch(($, e, next) => next(e))
+
+  // The dialog does not show that reason, so say above it why Claude is asking. Terminal only.
+  on('ui.render', { component: 'Ask' }, async ($, e, next) => {
+    const found = risksToAsk(await getPrefs($), e.props.tool, e.props.input)
+    if (!found.length) return next(e)
+    const { Box, Text } = $.ui.resolve(e)
+    return (
+      <Box flexDirection="column">
+        <Text color="error">{`⚠ cockpit: ${found.join(', ')}. You chose to be asked first (/band settings risk).`}</Text>
+        {await next(e)}
+      </Box>
+    )
+  }).catch(($, e, next) => next(e))
+
+  // Heard only for a call that was allowed, so a refused one can be told from one that failed.
+  on('tool.run', ($, e, next) => {
+    if (e.tool_use_id && risksOf(e.tool, e as unknown as Record<string, unknown>).length) ranRisky.add(e.tool_use_id)
+    return next(e)
   }).catch(($, e, next) => next(e))
 
   // Pinned skills: one short section at the end of the system prompt. It is
@@ -1687,6 +1717,7 @@ export const register: Register = on => {
     if (file) await update($, turnFiles, xs => (xs.includes(file) ? xs : [...xs, file]))
     const input = e as unknown as Record<string, unknown>
     const found = risksOf(e.tool, input)
+    const before = await read($, risks)
     if (found.length) {
       await update($, risks, xs => [...new Set([...xs, ...found])])
       // A new risky action brings its warning back, even one that was hidden before.
@@ -1700,7 +1731,11 @@ export const register: Register = on => {
     if (skill) await update($, skillsUsed, xs => (xs.includes(skill) ? xs : [...xs, skill]))
     const server = /^mcp__(.+?)__/.exec(e.tool)?.[1]
     if (server) await update($, serversUsed, xs => (xs.includes(server) ? xs : [...xs, server]))
-    return next(e)
+    const r = await next(e)
+    const hasRun = e.tool_use_id != null && ranRisky.delete(e.tool_use_id)
+    // Refused, so nothing happened: take back the warnings this call added.
+    if (found.length && !hasRun && (r.deny != null || r.isError)) await update($, risks, xs => xs.filter(l => before.includes(l) || !found.includes(l)))
+    return r
   }).catch(($, e, next) => next(e)) // a counter never blocks a tool call
 
   on('ui.render', { component: 'Pane', requestId: SKILLS_PANE }, async ($, e) => {
@@ -2562,7 +2597,7 @@ export const register: Register = on => {
           key="model-use"
           plain
           label={isSameModel ? `Set thinking to ${fit.effort}` : `Switch to ${fitLabel}`}
-          onPress={() => switchSession($, { model: isSameModel ? undefined : fit.model, effort: fit.effort })}
+          onPress={() => void switchSession($, { model: isSameModel ? undefined : fit.model, effort: fit.effort })}
         />
       </Box>
     ) : null
@@ -2575,7 +2610,7 @@ export const register: Register = on => {
         {isImproved ? (
           <Button key="improve-undo" plain label="Undo" onPress={() => undoImprove($)} />
         ) : (
-          <Button key="improve" plain label={imp?.isWorking ? 'Improving…' : `Improve this prompt for ${level}`} onPress={() => improveDraft($)} />
+          <Button key="improve" plain label={imp?.isWorking ? 'Improving…' : `Improve this prompt for ${level}`} onPress={() => void improveDraft($)} />
         )}
       </Box>
     ) : null
@@ -2584,15 +2619,16 @@ export const register: Register = on => {
         <Box key="picker-models" flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm">
           <Text size="caption" dimColor>Model</Text>
           {MODELS.map(m => (
-            <Button key={`pick-model-${m}`} plain dimColor={!nowModel.startsWith(m)} label={cap(m)} onPress={() => pickNow($, { model: m })} />
+            <Button key={`pick-model-${m}`} plain dimColor={!nowModel.startsWith(m)} label={cap(m)} onPress={() => void pickNow($, { model: m })} />
           ))}
         </Box>
         <Box key="picker-efforts" flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm">
           <Text size="caption" dimColor>Thinking</Text>
           {EFFORTS.map(x => (
-            <Button key={`pick-effort-${x}`} plain dimColor={nowEffort !== x} label={x} onPress={() => pickNow($, { effort: x })} />
+            <Button key={`pick-effort-${x}`} plain dimColor={nowEffort !== x} label={x} onPress={() => void pickNow($, { effort: x })} />
           ))}
         </Box>
+        <Text key="picker-note" size="caption" dimColor>Also becomes your default for new sessions. For this session only, type /model and press s.</Text>
       </Box>
     ) : null
     const fiveLeft = five?.resetsAt ? span(minsUntil(Date.parse(five.resetsAt), t)) : undefined

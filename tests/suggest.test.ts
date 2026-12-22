@@ -46,3 +46,14 @@ test('an everyday verb in a skill name is not enough to suggest it', () => {
   expect(names('review our brand voice on the site')).toEqual(['marketing:brand-review'])
   expect(names('debug the login screen')).toEqual(['debug'])
 })
+
+test('a skill with a long description needs more than two shared words', () => {
+  const skills = [
+    { name: 'xlsx', description: 'Use this skill any time a spreadsheet file is the primary input or output: open, read, edit or fix an existing .xlsx or .csv file, adding columns, computing formulas, formatting, charting, cleaning messy data, create a new spreadsheet from scratch, convert between tabular formats, restructuring malformed rows, misplaced headers and junk, reference by name or path, casually, deliverable, total, price, items' },
+    { name: 'invoice-tool', description: 'Total the price of items' },
+  ]
+  const names = (draft: string) => suggest(draft, skills, []).map(x => x.name)
+  expect(names('the cart shows a wrong total when two items have a discount')).toEqual(['invoice-tool'])
+  expect(names('fix the formulas and columns in this csv spreadsheet, rows are malformed')).toEqual(['xlsx'])
+  expect(names('open the budget xlsx please')).toEqual(['xlsx'])
+})

@@ -56,7 +56,7 @@ function indexOf(skills: SkillEntry[]): Index {
 
 /**
  * The best few skills and connectors for a draft. A skill needs its name in the
- * draft, or two rare description words; words most skills share count for nothing,
+ * draft, or two rare description words (more for a long description, which shares words with any prompt); words most skills share count for nothing,
  * and an everyday verb in the name ("write", "review") needs a second word with it.
  */
 export function suggest(
@@ -77,18 +77,22 @@ export function suggest(
   for (const d of idx.docs) {
     let score = 0
     let descHits = 0
+    let nameHits = 0
     for (const w of ws) {
       // A generic word counts like a word from the description, unless it is the whole name.
       if (d.name.has(w) && GENERIC.has(w) && d.name.size > 1) {
-        descHits += 1
+        nameHits += 1
         score += 1
-      } else if (d.name.has(w)) score += 3
+      } else if (d.name.has(w)) {
+        nameHits += 2
+        score += 3
+      }
       else if (d.desc.has(w) && (idx.df.get(w) ?? 0) <= common) {
         descHits += 1
         score += 1
       }
     }
-    if (score >= 3 || descHits >= 2) skillHits.push({ kind: 'skill', name: d.skill.name, score: score + (used.includes(d.skill.name) ? 1 : 0) })
+    if (nameHits >= 2 || nameHits + descHits >= 2 + Math.floor(d.desc.size / 25)) skillHits.push({ kind: 'skill', name: d.skill.name, score: score + (used.includes(d.skill.name) ? 1 : 0) })
   }
   skillHits.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name))
 

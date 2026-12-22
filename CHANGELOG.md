@@ -2,6 +2,20 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.26.1
+
+### Changed
+- The model picker, the Model chip's help and the README now say that a model or thinking level picked on the band also becomes your default for new sessions. Claude Code gives mods no way to switch only one session; typing `/model` and pressing `s` does.
+- With **Ask me before these run** on, the terminal shows a line above Claude Code's question that names the risk.
+
+### Fixed
+- An error appeared in the chat when Claude Code's "Switch model?" question stayed open for more than 10 seconds.
+- A risky command you refused still showed its warning on the band.
+- Suggestions could come back after a prompt was sent right after typing it.
+- "Last reply" showed 0:00 after the conversation was compacted.
+- Skills with long descriptions were suggested for prompts they have nothing to do with.
+- Improve this prompt says so when it finds the prompt box empty, instead of doing nothing.
+
 ## 0.26.0
 
 ### Added

@@ -30,7 +30,7 @@ const USAGE = {
 }
 
 // Every engine call the mod makes, answered as the engine would.
-function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown; claude?: string; latest?: { claude?: string; cockpit?: string }; fetched?: string[]; toasts?: string[]; gets?: string[]; sets?: unknown[]; ownClock?: boolean; refuse?: boolean; permMode?: () => string; agents?: unknown[]; context?: unknown; tools?: unknown[] } = {}) {
+function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown; claude?: string; latest?: { claude?: string; cockpit?: string }; fetched?: string[]; toasts?: string[]; gets?: string[]; sets?: unknown[]; ownClock?: boolean; refuse?: boolean; permMode?: () => string; agents?: unknown[]; toolCall?: () => unknown; context?: unknown; tools?: unknown[] } = {}) {
   // The welcome card is off by default so unrelated tests stay unchanged; a test turns it on with `welcomed: undefined`.
   const store: Record<string, unknown> = { welcomed: true, ...seed.store }
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -81,7 +81,7 @@ function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store
     on('clock.every', () => ({ value: undefined }))
     on('clock.after', () => ({ value: undefined }))
   }
-  on('tool.call', () => ({ result: {} }))
+  on('tool.call', () => seed.toolCall?.() ?? { result: {} })
   on('agent.list', () => ({ value: seed.agents ?? [] }))
   on('command.run', (_, e) => {
     if (seed.refuse) throw new Error('no access')
@@ -277,6 +277,46 @@ test('a risky command shows a warning chip until the next prompt', async ($, on)
   expect((await ui.find({ type: 'Text', text: /force push/ }))?.text).toBe('⚠ force push')
   await $.prompt.submit({ text: 'next thing' })
   expect(await ui.find({ type: 'Text', text: /force push/ })).toBe(undefined)
+  await ui.unmount()
+})
+
+// The test engine raises tool.run for an allowed call, then the stub answers it.
+for (const [title, decision, shown] of [
+  ['a refused risky command leaves no warning', 'deny', false],
+  ['a risky command that ran and failed keeps its warning', 'allow', true],
+] as const) {
+  test(title, async ($, on) => {
+    stubEngine(on, { toolCall: () => ({ deny: 'failed' }) })
+    on('tool.check', () => ({ decision }))
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    await $.tool.call({ tool: 'Bash', command: 'git push --force origin main' })
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect((await ui.find({ type: 'Text', text: /force push/ })) != null).toBe(shown)
+    await ui.unmount()
+  })
+}
+
+test('the permission question names the risk, only with Ask first on', async ($, on) => {
+  stubEngine(on, { store: { prefs: { ...DEFAULT_PREFS, riskAsk: true } } })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const ask = (command: string) => $.ui.mount({ plugin: 'cockpit', component: 'Ask', surface: 'terminal', props: { tool: 'Bash', input: { command }, tool_use_id: 'u1' } })
+  const risky = await ask('git push --force')
+  expect(await risky.find({ type: 'Text', text: /cockpit: force push/ })).toBeDefined()
+  await risky.unmount()
+  const plain = await ask('npm test')
+  expect(await plain.find({ type: 'Text', text: /cockpit/ })).toBe(undefined)
+  await plain.unmount()
+})
+
+test('a turn of no length, as compacting ends with, keeps the last reply time', async ($, on) => {
+  stubEngine(on, { store: { prefs: { off: [] } } })
+  on('turn.complete', () => ({ text: '' }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const end = (durationMs: number) => $.turn.complete({ turnId: 't', durationMs, reason: 'answer', answer: '', isAborted: false })
+  await end(65_000)
+  await end(0)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: '1:05' })).toBeDefined()
   await ui.unmount()
 })
 
@@ -724,6 +764,20 @@ test('typing events are computed once per pause, whichever event fires', async (
   await clock.advance(400)
   expect(gets.filter(k => k === 'picks').length).toBe(before + 1)
   expect((await ui.find({ type: 'Button', key: 'hint-frontend-design' }))?.key).toBe('hint-frontend-design')
+  await ui.unmount()
+})
+
+test('a prompt sent right after typing does not get its suggestions back', async ($, on) => {
+  stubEngine(on, { ownClock: true })
+  const clock = mock.clock(on, { now: Date.now() })
+  on('prompt.edit', () => ({ text: 'deploy the frontend design to vercel production', cursor: 0 }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.edit({ origin: { kind: 'person' }, text: '', cursor: 0, start: 0, end: 0, inputText: 'x' })
+  await $.prompt.submit({ text: 'deploy the frontend design to vercel production' })
+  await clock.advance(1000)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Button', key: 'hint-frontend-design' })).toBe(undefined)
   await ui.unmount()
 })
 
