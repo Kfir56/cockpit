@@ -18,11 +18,11 @@ import type { Chip, Day, Life, Lifetime, Limit, Pace, Prefs, Records, Stats, Usa
 
 // One meter bar, shared by the band and the theme preview in Settings.
 // A bar needs a fill even when the theme draws the role plain. A terminal draws a thin line in half cells, so
-// bars on neighbouring rows do not melt into one block and 70% is shorter than 90%.
+// bars on neighbouring rows do not melt into one block and 70% is shorter than 90%. Only 100% has no empty part.
 const BAR_W = 5
 function themedBar({ Box, Text }: any, th: ThemeName, surface: string, pct: number, w = BAR_W) {
   if (surface === 'terminal') {
-    const halves = pct ? Math.min(pct < 100 ? 2 * w - 1 : 2 * w, Math.max(1, Math.round((pct / 100) * 2 * w))) : 0
+    const halves = pct ? Math.min(pct < 100 ? 2 * w - 2 : 2 * w, Math.max(1, Math.round((pct / 100) * 2 * w))) : 0
     const n = Math.ceil(halves / 2)
     return (
       <Box flexDirection="row" flexShrink={0}>
@@ -1978,11 +1978,13 @@ export const register: Register = on => {
         </Box>
       )
     }
+    // `sm` is no row at all in a terminal, so sections there need a step more.
+    const sectionTop = e.surface === 'terminal' ? 'md' : 'sm'
     // A group folds open and shut; its header says what is inside at a glance.
     const group = (id: string, title: string, summary: string, body: RenderChildren[]) => {
       const isOpenGroup = openGroups.includes(id)
       return (
-        <Box key={`g-${id}`} flexDirection="column" gap="xs" paddingTop="sm">
+        <Box key={`g-${id}`} flexDirection="column" gap="xs" paddingTop={sectionTop}>
           <Box key={`gh-${id}`} flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm">
             <Button key={`grp-${id}`} plain label={`${isOpenGroup ? '▾' : '▸'} ${title}`} onPress={() => void update($, settingsOpen, xs => toggleGroup(xs, id))}>
               <Text weight="semibold" color={sTint('accent')}>{`${isOpenGroup ? '▾' : '▸'} ${title}`}</Text>
@@ -2044,7 +2046,7 @@ export const register: Register = on => {
           ) : null}
         </Box>
 
-        <Box key="chips" flexDirection="column" gap="xs" paddingTop="sm">
+        <Box key="chips" flexDirection="column" gap="xs" paddingTop={sectionTop}>
           <Box key="chips-head" flexDirection="row" alignItems="center" gap="sm">
             <Text weight="semibold" color={sTint('accent')}>On the band</Text>
             <Text size="caption" dimColor>{`${onBand} of ${CHIP_ORDER.length} on`}</Text>

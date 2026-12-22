@@ -1279,8 +1279,7 @@ test('the default theme draws green, orange and red values', async ($, on) => {
       const fills = isLine
         ? (await ui.findAll({ type: 'Text', text: /^[━╸]+$/ })).map(b => b.props?.color)
         : (await ui.findAll({ type: 'Box' })).map(b => b.props?.backgroundColor).filter(Boolean)
-      // In a terminal the 90% line ends on half a cell, so it has no empty part of its own.
-      expect(fills.filter(c => c === track)).toHaveLength(isLine ? 3 : 4)
+      expect(fills.filter(c => c === track)).toHaveLength(4)
       expect(fills.filter(c => c !== track).sort()).toEqual(['error', 'success', 'success', 'warning'])
       await ui.unmount()
     }

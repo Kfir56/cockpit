@@ -9,6 +9,7 @@ All notable changes to cockpit. Format follows [Keep a Changelog](https://keepac
 - Context and limits have meter bars in the details.
 
 ### Changed
+- In a terminal, Settings has a blank line between sections.
 - In a terminal the details leave a blank line between sections and list connectors by name only, so they take a line or two.
 - In a terminal, meters are thin lines. Bars on neighbouring rows no longer melt into one block, and a low percent still shows.
 - A million tokens reads `1M`, not `1000k`.
