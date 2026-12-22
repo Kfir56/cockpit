@@ -41,5 +41,5 @@ three on every pull request.
 
 ## Security
 
-Please don't open a public issue for a security problem. Use
-[Report a vulnerability](https://github.com/Kfir56/cockpit/security/advisories/new) instead.
+Please don't write the details of a security problem in a public issue. Open one that only asks for a
+private way to reach the maintainer, and send the details there.
