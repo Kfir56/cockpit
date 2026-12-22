@@ -15,6 +15,7 @@ const TIPS = {
   bug: ['Say when it happens and what should happen instead, or paste the exact error', 'כדאי לכתוב מתי זה קורה ומה היה צריך לקרות, או להדביק את השגיאה'],
   feature: ['Name a similar file or screen to follow, and anything to leave alone', 'כדאי לציין קובץ או מסך דומה לחקות, ומה לא לגעת בו'],
   look: ['Paste a screenshot of how it should look, or say what bothers you now', 'כדאי להדביק צילום מסך של איך זה צריך להיראות, או לכתוב מה מפריע'],
+  speed: ['Say what is slow, and how fast it should be', 'כדאי לכתוב מה איטי, וכמה מהיר זה צריך להיות'],
   test: ['Say which behavior matters and which edge cases to cover', 'כדאי לכתוב איזו התנהגות חשובה ואילו מקרי קצה לבדוק'],
   effort: ['The thinking level sets how hard Claude thinks, not words like "be thorough"', 'רמת החשיבה קובעת כמה Claude חושב, לא מילים כמו "תחשוב טוב"'],
 } satisfies Record<string, Both>
@@ -41,6 +42,9 @@ const LOOK = /\b(?:make|improve|redesign|restyle|style)\b[^.\n]{0,40}\b(?:look|p
 const FEATURE = /^(?:(?:ok|okay|yes|please|now|also|and|can you|could you|let'?s|i (?:want|need|would like)(?: you)? to|i'?d like(?: you)? to|we (?:need|should|want) to|בבקשה|אפשר|אני רוצה)[\s,]+)*(?:add|build|create|implement|תוסי[ףפ]|תבנ[היו]|להוסיף|לבנות|תיצו?ר|ליצור)(?![\w-])/i
 /** Things people add or create that need no tests and no pattern to follow. */
 const NOT_CODE = /\b(prs?|pull requests?|issues?|commits?|branch|readme|docs?|documentation|documents?|comments?|changelog|notes?|plan|spec|list|summary|report|emails?|posts?|event|reminder|tickets?|description|logo|image|file|folder|skill|sure|dependency|license)\b|\.md\b|gitignore|^(?:yes,? )?\w+ (?:it|this|that)\b|קומיט|מסמך|רשימה|סיכום|מייל|פוסט|תזכורת|קובץ|תיקייה/i
+/** A new site or app has no files to copy yet, so the person's wishes come first. */
+const NEW_SITE = /\b(?:build|create|make|design)(?: me| us)? (?:a|an|my|our) (?:[\w-]+ ){0,3}(?:site|website|app|application|landing page|portfolio|store|shop|game|dashboard)\b(?! (?:page|button|icon|name|widget|component))|(?:תבנ[היו]|לבנות|תיצו?ר|ליצור)(?: לי| לנו)? (?:אתר|אפליקציה|דף נחיתה|חנות|משחק)/i
+const FASTER = /^(?:please )?(?:make|get) (?:it|this|that|the [\w ]{1,20}) (?:faster|quicker)[.!?]*$|^(?:תעש[היו]|שיהיה) .{0,20}(?:מהיר|יותר מהר)/i
 const SPEC = /\b(spec|plan|requirements?|mockup|interview|prd)\b|אפיון|תוכנית|ראיין/i
 /** A finished fix or a list of past ones is not a bug to fix. */
 const DONE = /\b(works? now|has been fixed|(?:bugs|errors) (?:that )?(?:you|we) (?:found|fixed)|fixed now)\b/i
@@ -84,7 +88,8 @@ export function adviceFor(draft: string): Advice | undefined {
   if (kind.isSmall) return undefined
   if (TESTS.test(text)) return say(isSpecific || SYMPTOM.test(text) || /edge case|מקרי קצה/i.test(text) ? undefined : 'test', /\brun\b|תריצ|תריץ/i.test(text) ? undefined : 'test')
   if (REFACTOR.test(text)) return isChecked || /same|behaviou?r|התנהגות/i.test(text) ? undefined : say(undefined, 'refactor')
-  if (kind.isBig && !isLong && !SPEC.test(text) && FEATURE.test(text)) return say(undefined, 'interview')
+  if (FASTER.test(text)) return say('speed')
+  if ((NEW_SITE.test(text) || (kind.isBig && FEATURE.test(text))) && !isLong && !SPEC.test(text)) return say(undefined, 'interview')
   if (LOOK.test(text) && !SPECIFIC.test(raw) && !isLong) return say('look')
   if (FEATURE.test(text) && !NOT_CODE.test(raw) && hits(text, kind.doing) > 0 && n >= 2) return say(isSpecific ? undefined : 'feature', isChecked ? undefined : 'check')
   return undefined

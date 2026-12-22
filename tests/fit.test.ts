@@ -144,6 +144,7 @@ const CASES: Record<string, [string, string][]> = {
   'real prompts, reworded from a public set of coding sessions': [
     ["ok now let's commit the changes and create a PR", 'sonnet low'],
     ['Yes, commit this and push', 'sonnet low'],
+    ['the export button downloads an empty file', 'sonnet high'],
     ['the logo is not rendered correctly', 'sonnet high'],
     ["Module not found: Can't resolve 'date-fns'", 'sonnet high'],
     ['the voice button says no speech detected', 'sonnet high'],

@@ -441,15 +441,18 @@ test('a tip can add a ready sentence to the draft', async ($, on) => {
 test('a long chat is not offered a cheaper model', async ($, on) => {
   stubEngine(on, { model: 'claude-opus-5-5' })
   const usage = USAGE as Record<string, unknown>
-  usage.promptCache = { isWarm: true, expiresAt: new Date(Date.now() + 3_000_000).toISOString(), ttl: '1h' }
-  on('prompt.edit', () => ({ text: 'what is a race condition?', cursor: 0 }))
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await $.prompt.edit({ origin: { kind: 'person' }, text: '', cursor: 0, start: 0, end: 0, inputText: 'x' })
-  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect(await ui.find({ type: 'Button', key: 'improve' })).not.toBe(undefined)
-  expect(await ui.find({ type: 'Button', key: 'model-use' })).toBe(undefined)
-  await ui.unmount()
-  delete usage.promptCache
+  usage.promptCache = { isWarm: true, expiresAt: Date.now() + 3_000_000, ttl: '1h' }
+  try {
+    on('prompt.edit', () => ({ text: 'what is a race condition?', cursor: 0 }))
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    await $.prompt.edit({ origin: { kind: 'person' }, text: '', cursor: 0, start: 0, end: 0, inputText: 'x' })
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect(await ui.find({ type: 'Button', key: 'improve' })).not.toBe(undefined)
+    expect(await ui.find({ type: 'Button', key: 'model-use' })).toBe(undefined)
+    await ui.unmount()
+  } finally {
+    delete usage.promptCache
+  }
 })
 
 test('a pinned skill reaches the system prompt of the next session', async ($, on) => {
