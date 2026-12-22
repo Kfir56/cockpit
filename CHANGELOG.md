@@ -2,6 +2,11 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.24.1
+
+### Fixed
+- **Today and the last 7 days counted long chats more than once.** Each reload, such as an update, added the chat's whole time and cost to today again. What a chat already counted is now remembered, and a day never shows more hours than it has had.
+
 ## 0.24.0
 
 ### Changed
