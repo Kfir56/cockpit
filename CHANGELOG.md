@@ -2,6 +2,13 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.24.0
+
+### Changed
+- **Skills come second in the details**, right after the limits. Each used or pinned skill has a line that says what it does, and an empty list explains what a skill is.
+- **Connectors start folded** when there are more than four: only the ones used in this session show, and "Show all" opens the rest.
+- The Skills pane says what a skill is. In a terminal it has one line per description and a blank line between groups.
+
 ## 0.23.0
 
 ### Added

@@ -29,7 +29,8 @@ export type Updates = { checkedAt?: number; items: UpdateItem[]; isBelowMinimum:
 /** A plugin mode from its `.<name>-active` flag: `level` is 'off' when the flag is gone. */
 export type Mode = { name: string; level: string }
 export type FileChange = { path: string; added?: number; removed?: number }
-export type Connector = { name: string; tools: number }
+/** `servers` are the MCP server names behind it: two when the same service is connected twice. */
+export type Connector = { name: string; tools: number; servers: string[] }
 export type SkillEntry = { name: string; description: string; plugin?: string }
 export type Env = { connectors: Connector[]; plugins: string[]; skills: SkillEntry[]; commands: number; mode?: string }
 export type Todo = { content: string; status: string }
@@ -150,6 +151,10 @@ declare module 'claude-code' {
       pinQuery: string
       /** Which Settings groups are unfolded (ids: alerts, risk, type, look, skills, help; custom-<key> opens a number field). */
       settingsOpen: string[]
+      /** The MCP servers Claude called in this session. */
+      serversUsed: string[]
+      /** Whether the details list every connector, not only the ones used in this session. */
+      connectorsOpen: boolean
       /** Whether the model and effort picker row is open. */
       picker: boolean
       /** The model or effort just picked, shown on the chip until the switch lands. */
