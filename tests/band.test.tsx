@@ -30,9 +30,9 @@ const USAGE = {
 }
 
 // Every engine call the mod makes, answered as the engine would.
-function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown; claude?: string; latest?: { claude?: string; cockpit?: string }; fetched?: string[]; toasts?: string[]; gets?: string[]; sets?: unknown[]; ownClock?: boolean; refuse?: boolean; permMode?: () => string; agents?: unknown[]; toolCall?: () => unknown; context?: unknown; tools?: unknown[] } = {}) {
+function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown; claude?: string; latest?: { claude?: string; cockpit?: string }; fetched?: string[]; toasts?: string[]; gets?: string[]; sets?: unknown[]; ownClock?: boolean; refuse?: boolean; permMode?: () => string; agents?: unknown[]; toolCall?: () => unknown; live?: Record<string, unknown>; context?: unknown; tools?: unknown[] } = {}) {
   // The welcome card is off by default so unrelated tests stay unchanged; a test turns it on with `welcomed: undefined`.
-  const store: Record<string, unknown> = { welcomed: true, ...seed.store }
+  const store: Record<string, unknown> = seed.live ?? { welcomed: true, ...seed.store }
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.usage', () => ({ value: seed.context ? { ...USAGE, context: seed.context } : USAGE }))
   on('session.model', () => ({ value: seed.model ?? 'claude-opus-5-5' }))
@@ -1808,7 +1808,7 @@ test('Undo takes back Settings changes one at a time, and a pin made in between 
   expect(await p.find({ type: 'Button', key: 'undo' })).toBe(undefined)
   await p.press({ key: 'set-chip-git' })
   await p.press({ key: 'preset-everything' })
-  await $.command.run({ command: 'band', args: 'pin tdd' })
+  await $.command.run({ command: 'band', args: 'pin frontend-design' })
   await p.press({ key: 'undo' })
   expect(await label(p, 'preset-custom')).toBe('● Custom')
   expect(await label(p, 'set-chip-git')).toBe('○ Git')
@@ -1816,8 +1816,108 @@ test('Undo takes back Settings changes one at a time, and a pin made in between 
   expect(await label(p, 'preset-balanced')).toBe('● Balanced')
   expect(await label(p, 'set-chip-git')).toBe('● Git')
   expect(await p.find({ type: 'Button', key: 'undo' })).toBe(undefined)
-  expect((await $.command.run({ command: 'band', args: 'pin' })).text).toContain('/tdd')
+  expect((await $.command.run({ command: 'band', args: 'pin' })).text).toContain('/frontend-design')
   await p.unmount()
+})
+
+test('a change keeps what another open session saved', async ($, on) => {
+  const sets: Record<string, unknown>[] = []
+  const live: Record<string, unknown> = { welcomed: true, prefs: { ...DEFAULT_PREFS } }
+  stubEngine(on, { sets, live })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  live.prefs = { ...DEFAULT_PREFS, pinned: ['frontend-design'], theme: 'mono' }
+  const p = await pane($, 'usage-settings')
+  await p.press({ key: 'set-chip-git' })
+  expect(sets.at(-1)).toMatchObject({ pinned: ['frontend-design'], theme: 'mono' })
+  await p.unmount()
+})
+
+test('This session on a pinned skill keeps it on here and unpins it', async ($, on) => {
+  stubEngine(on, { store: { prefs: { pinned: ['frontend-design'] } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const p = await pane($, 'usage-settings')
+  await p.press({ key: 'grp-skills' })
+  await p.press({ key: 'sk-frontend-design-this' })
+  expect(await label(p, 'sk-frontend-design-this')).toBe('● This session')
+  await p.unmount()
+})
+
+test("a background task's notification is not the person's prompt", async ($, on) => {
+  stubEngine(on)
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.tool.call({ tool: 'Bash', command: 'git push --force origin main' })
+  await $.prompt.submit({ text: 'task done', origin: { kind: 'task-notification' } })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /force push/ })).toBeDefined()
+  await $.prompt.submit({ text: 'go on', origin: { kind: 'composer' } })
+  expect(await ui.find({ type: 'Text', text: /force push/ })).toBe(undefined)
+  await ui.unmount()
+})
+
+test('a skill picked in the Skills pane goes in front of what is typed', async ($, on) => {
+  let box = 'build a landing page'
+  stubEngine(on)
+  on('prompt.read', () => ({ value: { text: box, cursor: 0 } }))
+  on('prompt.fill', (_, e) => ((box = e.text), { isFilled: true, text: e.text, cursor: 0 }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const p = await pane($, 'usage-skills')
+  for (const _ of [1, 2]) await p.press({ key: 'pick-frontend-design' })
+  expect(box).toBe('/frontend-design build a landing page')
+  await p.unmount()
+})
+
+test('the context alert comes back after a compact', async ($, on) => {
+  const toasts: string[] = []
+  const context = { percent: 90, tokens: 180000, window: 200000 }
+  stubEngine(on, { toasts, context })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  for (const percent of [91, 10, 92, 93]) await $.session.measure({ ...USAGE, context: { ...context, percent }, changed: [] })
+  expect(toasts.filter(x => x.startsWith('Context is at') || x.startsWith('Context is 9')).length).toBe(2)
+})
+
+test('one file outside the repository does not hide the line counts of the rest', async ($, on) => {
+  const run = (e: { argv: string[] }) =>
+    !e.argv.includes('--numstat') ? undefined
+      : { value: e.argv.includes('--') ? { exitCode: 128, stdout: '', stderr: 'outside repository' } : { exitCode: 0, stdout: '7\t2\tsrc/app.ts\n', stderr: '' } }
+  stubEngine(on, { run })
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', () => ({ text: '' }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.turn.start({ text: 'go', turnId: 't1' })
+  for (const file_path of ['/repo/src/app.ts', '/home/me/plan.md']) await $.tool.call({ tool: 'Edit', file_path, old_string: 'a', new_string: 'b' })
+  await $.turn.complete({ turnId: 't1', durationMs: 5000, reason: 'answer', answer: 'done', isAborted: false })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await label(ui, 'changes')).toBe('✎ 2 files +7 −2')
+  await ui.unmount()
+})
+
+test('the Compact button says why it could not compact', async ($, on) => {
+  const toasts: string[] = []
+  stubEngine(on, { toasts, context: { percent: 85, tokens: 170000, window: 200000 } })
+  on('session.compact', () => { throw new Error('a turn is running') })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'compact' })
+  expect(toasts.at(-1)).toMatch(/Could not compact/)
+  await ui.unmount()
+})
+
+test('an update check without a connection is not remembered as done', async ($, on) => {
+  const toasts: string[] = []
+  stubEngine(on, { toasts })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const p = await pane($, 'usage-updates')
+  expect(await p.find({ type: 'Text', text: /Could not reach/ })).toBeDefined()
+  await p.press({ key: 'upd-check' })
+  expect(toasts.at(-1)).toMatch(/Could not reach/)
+  await p.unmount()
+})
+
+test('/band pin refuses a skill that does not exist', async ($, on) => {
+  stubEngine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect((await $.command.run({ command: 'band', args: 'pin nope' })).text).toMatch(/No skill is called nope/)
 })
 
 test('Undo brings back what Back to defaults reset, the ask-first switch included', async ($, on) => {
