@@ -20,7 +20,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  manifest:
+  plugin:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,9 +33,21 @@ jobs:
             [ -f "$f" ] || continue
             node -e "JSON.parse(require('fs').readFileSync(process.argv[1]))" "$f"
           done
-      # The tests and the type check run on the maintainer's PC, not here.
-      - name: Validate plugin
-        continue-on-error: true
+      - name: The version is the same in every place
         run: |
-          npm i -g @anthropic-ai/claude-code
-          claude plugin validate .
+          v=$(node -p "require('./.claude-plugin/plugin.json').version")
+          grep -q "COCKPIT_VERSION = '$v'" hooks/updates.ts
+          grep -q "^## $v$" CHANGELOG.md
+      - name: Install Claude Code
+        run: npm i -g @anthropic-ai/claude-code
+      - name: Validate plugin
+        run: claude plugin validate --strict .
+      - name: Tests
+        run: claude plugin test .
+      # Claude Code writes these types when it loads the mod from a folder. Here they come from its public repository.
+      - name: Type check
+        run: |
+          mkdir -p .claude-plugin/types/claude-code
+          curl -fsSL https://raw.githubusercontent.com/anthropics/claude-code/main/mods/types/claude-code.d.ts -o .claude-plugin/types/claude-code/index.d.ts
+          cp .github/types-tsconfig.json .claude-plugin/types/tsconfig.json
+          npx -y -p typescript tsc -p .claude-plugin/types/tsconfig.json --noEmit

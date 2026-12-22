@@ -34,10 +34,10 @@ export const CHIP_HELP: Record<Chip, string> = {
   counts: 'Counts: prompts sent, tools Claude ran and files it touched in this session. A count shows once it is above zero.',
   cache: "Cache: replies are cheaper and faster while it's warm. Orange means it's about to cool. Once cold, it shows how many tokens the next reply rereads.",
   streak: 'Streak: how many days in a row you have used Claude.',
-  cost: 'Cost: what this session has cost so far, in dollars, and what the last prompt added.',
+  cost: 'Cost: what this session has cost so far, in dollars at API prices, and what the last prompt added. On a Pro or Max plan it is an estimate, not a bill.',
   modes: 'Modes: modes that plugins add (like caveman). A filled dot is on. Click one to switch it.',
-  changes: 'Changes: the files Claude edited in its last turn, and how many lines. Click it to see them.',
-  risk: 'Risk: a red warning when Claude does something hard to undo, like a force push or a recursive delete. Most warnings clear on your next prompt; "bypass permissions on" stays while that mode is on. The ✕ hides a warning until a new risky action (for bypass, until the mode changes).',
+  changes: 'Changes: the files Claude edited in its last turn, and how many uncommitted lines they hold. Click it to see them.',
+  risk: 'Risk: a red warning when Claude does something hard to undo, like a force push or a recursive delete. Most warnings clear on your next prompt; "bypass permissions on" stays while that mode is on, checked at each prompt. The ✕ hides a warning until a new risky action (for bypass, until the mode changes).',
   updates: 'Updates: shows when a newer Claude Code or cockpit is out. Red means Claude Code is too old for the band.',
   agents: 'Agents: how many helper agents are working for Claude right now. Click it to see what each one does. Hidden when none are.',
 }

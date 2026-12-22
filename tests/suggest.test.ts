@@ -2,6 +2,7 @@
 import { expect, test } from 'claude-code/testing'
 import { improveRequest } from '../hooks/improve'
 import { pickModel } from '../hooks/fit'
+import { suggest } from '../hooks/suggest'
 
 const HARD_TASK = 'Find the root cause of the race condition in the payment queue, then redesign it so it stays correct with several workers.'
 
@@ -29,4 +30,19 @@ test('Improve asks for a rewrite that fits the model and thinking level', () => 
   expect(r.system.includes('Extra high:')).toBe(true)
   expect(r.prompt.includes('fix login in src/auth.ts')).toBe(true)
   expect(improveRequest('x', 'Haiku 5.5', null).system.includes('Medium:')).toBe(true)
+})
+
+test('an everyday verb in a skill name is not enough to suggest it', () => {
+  const skills = [
+    { name: 'superpowers:writing-plans', description: 'Use when you have a spec for a multi-step task' },
+    { name: 'marketing:brand-review', description: 'Review content against your brand voice' },
+    { name: 'code-review', description: 'Review the current diff for correctness bugs' },
+    { name: 'debug', description: 'Reproduce, isolate and fix a bug' },
+  ]
+  const names = (draft: string) => suggest(draft, skills, []).map(x => x.name)
+  expect(names('write a function that adds two numbers')).toEqual([])
+  expect(names('review the login page please')).toEqual([])
+  expect(names('review the code in this branch')).toEqual(['code-review'])
+  expect(names('review our brand voice on the site')).toEqual(['marketing:brand-review'])
+  expect(names('debug the login screen')).toEqual(['debug'])
 })

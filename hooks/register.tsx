@@ -11,7 +11,7 @@ import { risksOf } from './risk'
 import { adviceFor } from './advice'
 import { isBigJob, pickModel } from './fit'
 import { CONNECTOR_INFO, suggest } from './suggest'
-import { CHECK_EVERY_MS, CLAUDE_LATEST_URL, COCKPIT_LATEST_URL, MIN_CLAUDE, buildItems, cmpVersion, isNewer, versionOf } from './updates'
+import { CHECK_EVERY_MS, CLAUDE_LATEST_URL, COCKPIT_LATEST_URL, COCKPIT_VERSION, MIN_CLAUDE, buildItems, cmpVersion, isNewer, versionOf } from './updates'
 import type { UpdatesSeen } from './updates'
 import type { AutoSkill, Banked, CardSection, FileChange, Todo } from '../types'
 import type { Chip, Day, Life, Lifetime, Limit, Pace, Prefs, Records, Stats, Usage } from '../types'
@@ -179,6 +179,12 @@ const clockFmt = (ms: number) => {
   const sec = Math.floor(ms / 1000)
   return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`
 }
+/** A text button in the band's own small type: a bare label draws larger than the words beside it. */
+const smallButton = ({ Text, Button }: any, key: string, label: string, onPress: (press: any) => unknown, look: { dimColor?: boolean; color?: string; weight?: string } = {}) => (
+  <Button key={key} plain label={label} onPress={onPress}>
+    <Text size="caption" {...look}>{label}</Text>
+  </Button>
+)
 /** Every "nothing here" message: one short grey line, the same everywhere. */
 const emptyLine = (Text: any, key: string, text: string) => <Text key={key} size="caption" dimColor>{text}</Text>
 const usd = (n: number) => `$${n.toFixed(2)}`
@@ -217,11 +223,14 @@ const forecast = (l: Limit, p: Pace | null, t: number) => {
 
 const streakOf = (days: Record<string, Day>, t: number) => {
   let n = 0
-  let at = t
-  if (!(days[dayKey(at)]?.mins ?? 0)) at -= 86_400_000 // today not started yet: count from yesterday
-  while ((days[dayKey(at)]?.mins ?? 0) > 0) {
+  // Steps by calendar day, from noon: a day with a clock change is not 24 hours long.
+  const at = new Date(t)
+  at.setHours(12, 0, 0, 0)
+  const worked = () => (days[dayKey(at.getTime())]?.mins ?? 0) > 0
+  if (!worked()) at.setDate(at.getDate() - 1) // today not started yet: count from yesterday
+  while (worked()) {
     n += 1
-    at -= 86_400_000
+    at.setDate(at.getDate() - 1)
   }
   return n
 }
@@ -534,6 +543,15 @@ async function riskState($: EngineInterface, riskOff: string[]) {
   return { all, shown, mode: ev?.mode }
 }
 
+/** The permission mode the last prompt ran in. The settings only hold the one a session starts in. */
+let liveMode: string | undefined
+
+/** Stores the mode. A hidden "bypass permissions on" comes back once the mode has changed. */
+async function setMode($: EngineInterface, mode: string | undefined) {
+  await update($, env, ev => ev && { ...ev, mode })
+  await update($, riskDismissed, d => (d.mode && d.mode !== mode ? { ...d, mode: undefined } : d))
+}
+
 async function refreshEnv($: EngineInterface) {
   const [tools, commands, enabled] = await Promise.all([
     $.tool.list().catch(() => []),
@@ -564,7 +582,7 @@ async function refreshEnv($: EngineInterface) {
     .map(([id]) => id.split('@')[0]!)
     .sort()
 
-  const modeNow = typeof permissions?.defaultMode === 'string' ? permissions.defaultMode : undefined
+  const modeNow = liveMode ?? (typeof permissions?.defaultMode === 'string' ? permissions.defaultMode : undefined)
   await update($, env, () => ({
     connectors,
     plugins,
@@ -575,8 +593,7 @@ async function refreshEnv($: EngineInterface) {
     commands: commands.length,
     mode: modeNow,
   }))
-  // A hidden "bypass permissions on" comes back once the mode has changed.
-  await update($, riskDismissed, d => (d.mode && d.mode !== modeNow ? { ...d, mode: undefined } : d))
+  await setMode($, modeNow)
 }
 
 /** Branch and uncommitted line changes of the session's folder; null outside Git. */
@@ -1059,7 +1076,7 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
       <Text size="caption" tabular>
         {changedNow.length ? `✎ ${changedNow.length} file${changedNow.length === 1 ? '' : 's'}${changedPlus || changedMinus ? ` +${changedPlus} −${changedMinus}` : ''}` : 'No changes yet.'}
       </Text>
-      <Button key="card-see" plain dimColor label="[see]" onPress={() => void $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' })} />
+      {smallButton({ Text, Button }, 'card-see', '[see]', () => void $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' }), { dimColor: true })}
       <Text size="caption" color={riskCard.shown.length ? 'error' : undefined} dimColor={!riskCard.shown.length}>
         {riskCard.shown.length ? `⚠ ${riskCard.shown.join(' · ')}` : riskCard.all.length ? `⚠ ${riskCard.all.join(' · ')} (hidden)` : 'no warnings'}
       </Text>
@@ -1112,7 +1129,7 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
       ...skillLines.map(({ name, isUsed, about }) => (
         <Box key={`d-skill-${name}`} flexDirection="row" gap="sm" alignItems="center">
           <Box flexShrink={0}>
-            <Button key={`used-${name}`} plain label={`/${name}`} onPress={() => void $.prompt.fill({ text: `/${name} ` })} />
+            {smallButton({ Text, Button }, `used-${name}`, `/${name}`, () => void $.prompt.fill({ text: `/${name} ` }), { weight: 'medium' })}
           </Box>
           <Text size="caption" dimColor wrap="truncate">{[isUsed ? 'used' : 'every session', about].filter(Boolean).join(' · ')}</Text>
         </Box>
@@ -1121,7 +1138,7 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
         {skillLines.length ? 'Click one to start a prompt with it.' : 'None used yet. A skill is a guide Claude follows for one kind of task, like a code review.'}
       </Text>,
       <Box key="d-skill-all" flexDirection="row">
-        <Button key="browse" plain label={`Browse all ${ev.skills.length} skills ▸`} onPress={() => void $.ui.open({ id: SKILLS_PANE, title: 'Skills' })} />
+        {smallButton({ Text, Button }, 'browse', `Browse all ${ev.skills.length} skills ▸`, () => void $.ui.open({ id: SKILLS_PANE, title: 'Skills' }), { weight: 'medium' })}
       </Box>,
     ]),
     ...group('session', 'This session', [
@@ -1192,18 +1209,12 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
     <Box key="d-foot" flexDirection="row" justifyContent="space-between" alignItems="center" paddingTop={isTerminal ? 1 : 'xs'}>
       {isNarrow || isPane ? null : <Text size="caption" dimColor>/band stats · /band skills · /band settings</Text>}
       <Box flexDirection="row" flexWrap="wrap" columnGap="md" rowGap="xs" alignItems="center" flexShrink={1}>
-        <Button key="card-changes" plain dimColor label="Changes" onPress={() => void $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' })} />
-        <Button key="card-updates" plain dimColor label="Updates" onPress={() => void $.ui.open({ id: UPDATES_PANE, title: 'Updates' })} />
-        <Button key="recap" plain dimColor label="Recap" onPress={() => void $.ui.open({ id: RECAP_PANE, title: 'This session' })} />
-        <Button key="prompts" plain dimColor label="Prompts" onPress={() => void $.ui.open({ id: PROMPTS_PANE, title: 'Saved prompts' })} />
-        <Button
-          key="settings"
-          plain
-          dimColor
-          label={isTerminal ? 'Settings' : '⚙ Settings'}
-          onPress={() => void $.ui.open({ id: SETTINGS_PANE, title: 'Band settings' })}
-        />
-        <Button key="hide" plain dimColor label="Hide" onPress={() => void usageCommand($, 'hide')} />
+        {smallButton({ Text, Button }, 'card-changes', 'Changes', () => void $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' }), { dimColor: true })}
+        {smallButton({ Text, Button }, 'card-updates', 'Updates', () => void $.ui.open({ id: UPDATES_PANE, title: 'Updates' }), { dimColor: true })}
+        {smallButton({ Text, Button }, 'recap', 'Recap', () => void $.ui.open({ id: RECAP_PANE, title: 'This session' }), { dimColor: true })}
+        {smallButton({ Text, Button }, 'prompts', 'Prompts', () => void $.ui.open({ id: PROMPTS_PANE, title: 'Saved prompts' }), { dimColor: true })}
+        {smallButton({ Text, Button }, 'settings', isTerminal ? 'Settings' : '⚙ Settings', () => void $.ui.open({ id: SETTINGS_PANE, title: 'Band settings' }), { dimColor: true })}
+        {smallButton({ Text, Button }, 'hide', 'Hide', () => void usageCommand($, 'hide'), { dimColor: true })}
       </Box>
     </Box>,
   ]
@@ -1321,8 +1332,6 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
 let checking = false
 let lastCheck = 0
 
-const READ_VERSION = `console.log(require(process.argv[1]).version || '')`
-
 /** The newest version a URL's JSON names, or undefined when it cannot be read. */
 async function fetchVersion($: EngineInterface, url: string) {
   try {
@@ -1351,11 +1360,7 @@ async function checkUpdates($: EngineInterface, force = false) {
     }
     const v = await $.session.version()
     const claude = v.base ?? v.version
-    // Read through node, not $.fs: the plugin's folder is outside the project (see READ_FLAGS).
-    const manifest = `${$.plugin.root}/.claude-plugin/plugin.json`
-    const run = await $.process.run(['node', '-e', READ_VERSION, manifest], { timeoutMs: 3000 }).catch(() => undefined)
-    const cockpit = run?.exitCode === 0 ? run.stdout.trim() || undefined : undefined
-    const items = buildItems({ claude, cockpit, root: $.plugin.root }, seen)
+    const items = buildItems({ claude, cockpit: COCKPIT_VERSION, root: $.plugin.root }, seen)
     await update($, updates, () => ({ checkedAt: seen.checkedAt, items, isBelowMinimum: cmpVersion(claude, MIN_CLAUDE) < 0 }))
   } finally {
     checking = false
@@ -1405,7 +1410,7 @@ function nextTodos(prev: Todo[], tool: string, input: Record<string, unknown>): 
 async function measureChanges($: EngineInterface, files: string[]): Promise<FileChange[]> {
   if (!files.length) return []
   try {
-    const run = await $.process.run(['git', 'diff', '--numstat', 'HEAD', '--', ...files], { timeoutMs: 3000 })
+    const run = await $.process.run(['git', '-c', 'core.quotepath=off', 'diff', '--numstat', 'HEAD', '--', ...files], { timeoutMs: 3000 })
     if (run.exitCode !== 0) throw new Error('not git')
     const counts = new Map<string, { added: number; removed: number }>()
     for (const line of run.stdout.split(/\r?\n/)) {
@@ -1414,7 +1419,7 @@ async function measureChanges($: EngineInterface, files: string[]): Promise<File
     }
     return files.map(f => {
       const norm = f.replace(/\\/g, '/')
-      const hit = [...counts].find(([path]) => norm.endsWith(path))?.[1]
+      const hit = [...counts].find(([path]) => norm === path || norm.endsWith(`/${path}`))?.[1]
       return { path: f, ...hit }
     })
   } catch {
@@ -1570,6 +1575,15 @@ export const register: Register = on => {
     await update($, sessionSkills, s => ({ ...s, told: true, wasTold: true }))
     return next({ ...e, context: [...(e.context ?? []), sessionSkillNote(here)] })
   }).catch(($, e, next) => next(e)) // a counter never blocks a prompt
+
+  // Shift+Tab and --dangerously-skip-permissions change the mode without touching the settings.
+  on('classic.UserPromptSubmit', async ($, e, next) => {
+    if (e.permission_mode) {
+      liveMode = e.permission_mode
+      await setMode($, liveMode)
+    }
+    return next(e)
+  }).catch(($, e, next) => next(e))
 
   on('turn.start', async ($, e, next) => {
     if (!e.agentId) {
@@ -1840,7 +1854,7 @@ export const register: Register = on => {
           )
         })}
         <Text key="upd-note" size="caption" dimColor>
-          Run the command in a terminal, then restart Claude Code. Other plugins: Claude Code does not tell mods their versions, so run claude plugin marketplace update, then claude plugin update with the plugin's name.
+          Run the command in a terminal, then restart Claude Code. To get new cockpit versions by themselves, type /plugin, open Marketplaces, pick cockpit and turn on auto-update. Other plugins: Claude Code does not tell mods their versions, so run claude plugin marketplace update, then claude plugin update with the plugin's name.
         </Text>
         <Box key="upd-foot" flexDirection="row" gap="md" alignItems="center">
           <Text size="caption" dimColor>{when}</Text>
@@ -1968,7 +1982,7 @@ export const register: Register = on => {
     // A switch drawn as a pill: ● on, ○ off. Pills wrap, so a group stays short.
     // On is green with a filled dot; off is plain and dim with an empty dot.
     const pill = (key: string, label: string, isOn: boolean, flip: () => void) => (
-      <Button key={`set-${key}`} plain label={`${isOn ? '●' : '○'} ${label}`} onPress={flip}>
+      <Button key={key.startsWith('preset-') ? key : `set-${key}`} plain label={`${isOn ? '●' : '○'} ${label}`} onPress={flip}>
         <Text size="caption" weight={isOn ? 'medium' : 'regular'} color={isOn ? sTint('good') : undefined} dimColor={!isOn}>{`${isOn ? '●' : '○'} ${label}`}</Text>
       </Button>
     )
@@ -2117,16 +2131,10 @@ export const register: Register = on => {
         <Box key="presets" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap="md" rowGap="xs">
           <Text size="caption" dimColor>Start from:</Text>
           {(['minimal', 'balanced', 'everything'] as PresetName[]).map(n => (
-            <Button
-              key={`preset-${n}`}
-              plain
-              dimColor={p.preset !== n}
-              label={`${p.preset === n ? '●' : '○'} ${n[0]!.toUpperCase()}${n.slice(1)}`}
-              onPress={() => void changePrefs($, q => applyPreset(q, n))}
-            />
+            pill(`preset-${n}`, `${n[0]!.toUpperCase()}${n.slice(1)}`, p.preset === n, () => void changePrefs($, q => applyPreset(q, n)))
           ))}
           {p.preset === 'custom' || p.custom ? (
-            <Button key="preset-custom" plain dimColor={p.preset !== 'custom'} label={`${p.preset === 'custom' ? '●' : '○'} Custom`} onPress={() => void changePrefs($, applyCustom)} />
+            pill('preset-custom', 'Custom', p.preset === 'custom', () => void changePrefs($, applyCustom))
           ) : null}
         </Box>
 
@@ -2137,13 +2145,7 @@ export const register: Register = on => {
           </Box>
           {pills('chip-pills', CHIP_ORDER.map(c => pill(`chip-${c}`, CHIP_SHORT[c], !p.off.includes(c), set(q => ({ off: flipIn(q.off, c) as Prefs['off'] })))))}
           {idle.length ? note('chips-idle', `On, but nothing to show right now: ${idle.map(c => CHIP_SHORT[c]).join(', ')}.`) : null}
-          <Button
-            key="grp-help"
-            plain
-            dimColor
-            label={`${chipsHelpOpen ? '▾' : '▸'} What each chip shows`}
-            onPress={() => void update($, settingsOpen, xs => flipIn(xs, 'help'))}
-          />
+          {smallButton({ Text, Button }, 'grp-help', `${chipsHelpOpen ? '▾' : '▸'} What each chip shows`, () => void update($, settingsOpen, xs => flipIn(xs, 'help')), { dimColor: true })}
           {chipsHelpOpen ? (
             <Box key="chips-help" flexDirection="column" gap="xs" paddingLeft="md">
               {CHIP_ORDER.map(c => note(`help-${c}`, CHIP_HELP[c]))}
@@ -2244,17 +2246,11 @@ export const register: Register = on => {
         ])}
 
         <Box key="defaults" paddingTop="sm" flexDirection="row" flexWrap="wrap" gap="sm" alignItems="center">
-          <Button
-            key="set-defaults"
-            plain
-            dimColor={!armed}
-            label={armed ? 'Sure? Resets all but pinned skills and hidden modes' : 'Back to defaults'}
-            onPress={() => {
-              if (!armed) return void update($, resetArmed, () => true)
-              void update($, resetArmed, () => false)
-              void changePrefs($, q => resetPrefs(q, false))
-            }}
-          />
+          {smallButton({ Text, Button }, 'set-defaults', armed ? 'Sure? Resets all but pinned skills and hidden modes' : 'Back to defaults', () => {
+            if (!armed) return void update($, resetArmed, () => true)
+            void update($, resetArmed, () => false)
+            void changePrefs($, q => resetPrefs(q, false))
+          }, { dimColor: !armed })}
           <Text size="caption" dimColor>Saved on this computer, kept between sessions.</Text>
         </Box>
       </Box>
@@ -2343,7 +2339,7 @@ export const register: Register = on => {
     const short = (full: string) => (pr.compact || isNarrow ? (SHORT[full] ?? full) : full)
     if (shows('context')) add(0, 0, `${short('Context')} ▬▬▬▬▬ 100%`, meter('ctx', short('Context'), u.context.percent), 'ctx')
     if (shows('context') && ctxPct != null && ctxPct >= 80) {
-      add(0, 1, 'Compact', <Button key="compact" plain label="Compact" onPress={() => void compactNow($)} />, 'compact')
+      add(0, 1, 'Compact', smallButton({ Text, Button }, 'compact', 'Compact', () => void compactNow($), { weight: strong }), 'compact')
     }
     if (shows('limits') && !u.limits.length) {
       // No reading yet (before Claude's first reply), or an API key with no subscription limits.
@@ -2397,7 +2393,7 @@ export const register: Register = on => {
     const working = await read($, agents)
     if (shows('agents') && working.length) {
       const label = `${working.length} agent${working.length === 1 ? '' : 's'}`
-      add(1, 4, label, <Button key="agents" plain label={label} onPress={() => void $.ui.open({ id: AGENTS_PANE, title: 'Agents' })} />, 'agents')
+      add(1, 4, label, smallButton({ Text, Button }, 'agents', label, () => void $.ui.open({ id: AGENTS_PANE, title: 'Agents' }), { weight: strong }), 'agents')
     }
     const changed = await read($, lastTurn)
     if (shows('changes') && !isRunning && changed.length) {
@@ -2408,7 +2404,7 @@ export const register: Register = on => {
         1,
         3,
         label,
-        <Button key="changes" plain label={label} onPress={() => void $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' })} />,
+        smallButton({ Text, Button }, 'changes', label, () => void $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' }), { weight: strong }),
         'changes',
       )
     }
@@ -2438,7 +2434,7 @@ export const register: Register = on => {
           4,
           label,
           <Button key={`mode-${m.name}`} plain label={label} onPress={() => void toggleMode($, m.name)}>
-            <Text size="caption" color={isOn ? 'success' : undefined} dimColor={!isOn}>{label}</Text>
+            <Text size="caption" color={isOn ? hue('good') : undefined} dimColor={!isOn}>{label}</Text>
           </Button>,
           `mode-${m.name}`,
         )
@@ -2556,7 +2552,8 @@ export const register: Register = on => {
     const nowEffort = await read($, effortNow)
     const cap = (w: string) => `${w[0]!.toUpperCase()}${w.slice(1)}`
     const fitLabel = fit ? `${cap(fit.model)} · ${fit.effort}` : ''
-    const isFit = fit != null && nowModel.startsWith(fit.model) && nowEffort === fit.effort
+    const isSameModel = fit != null && nowModel.startsWith(fit.model)
+    const isFit = isSameModel && nowEffort === fit.effort
     const pickerOpen = await read($, picker)
     const modelRow = fit && !isFit ? (
       <Box key="hint-model" flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm">
@@ -2564,8 +2561,8 @@ export const register: Register = on => {
         <Button
           key="model-use"
           plain
-          label={`Switch to ${fitLabel}`}
-          onPress={() => switchSession($, { model: nowModel.startsWith(fit.model) ? undefined : fit.model, effort: fit.effort })}
+          label={isSameModel ? `Set thinking to ${fit.effort}` : `Switch to ${fitLabel}`}
+          onPress={() => switchSession($, { model: isSameModel ? undefined : fit.model, effort: fit.effort })}
         />
       </Box>
     ) : null

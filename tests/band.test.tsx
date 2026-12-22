@@ -3,6 +3,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import { PRESETS, V060_DEFAULTS, applyPreset } from '../hooks/presets'
 import { CHIPS, CHIP_HELP, CHIP_ORDER, DEFAULT_PREFS, normalizePrefs } from '../hooks/prefs'
 import { THEMES, THEME_NAMES, color } from '../hooks/theme'
+import { COCKPIT_VERSION } from '../hooks/updates'
 
 const BAND = {
   plugin: 'cockpit',
@@ -29,7 +30,7 @@ const USAGE = {
 }
 
 // Every engine call the mod makes, answered as the engine would.
-function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown; claude?: string; cockpit?: string; latest?: { claude?: string; cockpit?: string }; fetched?: string[]; toasts?: string[]; gets?: string[]; sets?: unknown[]; ownClock?: boolean; refuse?: boolean; permMode?: () => string; agents?: unknown[]; context?: unknown; tools?: unknown[] } = {}) {
+function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown; claude?: string; latest?: { claude?: string; cockpit?: string }; fetched?: string[]; toasts?: string[]; gets?: string[]; sets?: unknown[]; ownClock?: boolean; refuse?: boolean; permMode?: () => string; agents?: unknown[]; context?: unknown; tools?: unknown[] } = {}) {
   // The welcome card is off by default so unrelated tests stay unchanged; a test turns it on with `welcomed: undefined`.
   const store: Record<string, unknown> = { welcomed: true, ...seed.store }
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -43,9 +44,7 @@ function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store
   })
   on('process.run', (_, e) =>
     seed.run?.(e) ??
-    (e.argv[0] === 'node' && String(e.argv[2]).includes('.version')
-      ? { value: { exitCode: 0, stdout: `${seed.cockpit ?? '0.5.0'}\n`, stderr: '' } }
-      : e.argv[0] === 'node'
+    (e.argv[0] === 'node'
       ? { value: { exitCode: 0, stdout: 'ponytail=full\n', stderr: '' } }
       : e.argv.includes('--numstat')
       ? { value: { exitCode: 0, stdout: '7\t2\tsrc/app.ts\n', stderr: '' } }
@@ -597,7 +596,7 @@ test('this session and off reach Claude with the next message only', async ($, o
 const NPM = 'https://registry.npmjs.org/@anthropic-ai/claude-code/latest'
 
 test('the updates chip stays hidden when everything is up to date', async ($, on) => {
-  stubEngine(on, { latest: { claude: '2.1.353', cockpit: '0.5.0' } })
+  stubEngine(on, { latest: { claude: '2.1.353', cockpit: COCKPIT_VERSION } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect(await ui.find({ type: 'Button', key: 'updates' })).toBe(undefined)
@@ -610,7 +609,7 @@ test('the updates chip stays hidden when everything is up to date', async ($, on
 })
 
 test('newer Claude Code and cockpit show as updates, with the command to copy', async ($, on) => {
-  stubEngine(on, { latest: { claude: '2.1.360', cockpit: '0.6.0' } })
+  stubEngine(on, { latest: { claude: '2.1.360', cockpit: '99.0.0' } })
   const opened: string[] = []
   const copied: string[] = []
   on('ui.open', (_, e) => (opened.push(e.id), { value: { isPlaced: true } }))
@@ -625,7 +624,7 @@ test('newer Claude Code and cockpit show as updates, with the command to copy', 
 
   const p = await pane($, 'usage-updates')
   expect((await p.find({ type: 'Text', text: '2.1.353 → 2.1.360' }))?.text).toBe('2.1.353 → 2.1.360')
-  expect((await p.find({ type: 'Text', text: '0.5.0 → 0.6.0' }))?.text).toBe('0.5.0 → 0.6.0')
+  expect((await p.find({ type: 'Text', text: `${COCKPIT_VERSION} → 99.0.0` }))?.text).toBe(`${COCKPIT_VERSION} → 99.0.0`)
   expect((await p.find({ type: 'Text', text: 'claude update' }))?.text).toBe('claude update')
   await p.press({ key: 'upd-copy-0' })
   expect(copied[0]).toBe('claude update')
@@ -664,7 +663,7 @@ test('a recent check is reused: the web is not asked again within a few hours', 
   stubEngine(on, {
     fetched,
     latest: { claude: '2.1.999' },
-    store: { updatesSeen: { checkedAt: Date.now() - 60_000, claude: '2.1.360', cockpit: '0.5.0' } },
+    store: { updatesSeen: { checkedAt: Date.now() - 60_000, claude: '2.1.360', cockpit: COCKPIT_VERSION } },
   })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   expect(fetched).toEqual([])
@@ -1843,4 +1842,39 @@ test('/band settings <group> opens that group, and an unknown one lists the name
   expect(await label(p, 'grp-risk')).toBe('▾ Risky commands')
   expect((await $.command.run({ command: 'band', args: 'settings nope' })).text).toContain('alerts, risk, type, look, skills')
   await p.unmount()
+})
+
+test('bypass turned on during the session shows, though the settings do not say so', async ($, on) => {
+  stubEngine(on)
+  on('classic.UserPromptSubmit', () => ({}))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const send = (permission_mode: string) => $.classic.UserPromptSubmit({ prompt: 'go', permission_mode })
+  expect(await ui.find({ type: 'Text', text: /bypass/ })).toBe(undefined)
+  await send('bypassPermissions')
+  expect((await ui.find({ type: 'Text', text: /bypass permissions on/ }))?.text).toBe('⚠ bypass permissions on')
+  await send('default')
+  expect(await ui.find({ type: 'Text', text: /bypass/ })).toBe(undefined)
+  await ui.unmount()
+})
+
+test('without Node on the computer the band still draws and knows its own version', async ($, on) => {
+  stubEngine(on, { latest: { claude: '2.1.353', cockpit: '99.0.0' }, run: e => (e.argv[0] === 'node' ? { deny: 'cannot start node' } : undefined) })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: '⬆ 1 update' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '31%' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('when only the thinking level differs, the button says just that', async ($, on) => {
+  stubEngine(on, { model: 'claude-sonnet-5-6', ownClock: true })
+  const clock = mock.clock(on, { now: Date.now() })
+  on('prompt.change', (_, e) => ({ text: e.text }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await $.prompt.change({ text: 'the login button is broken on the settings screen', cursor: 0, origin: { kind: 'history' } })
+  await clock.advance(500)
+  expect((await ui.find({ type: 'Button', key: 'model-use' }))?.props.label).toBe('Set thinking to high')
+  await ui.unmount()
 })

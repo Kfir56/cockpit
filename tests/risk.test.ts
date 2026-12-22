@@ -5,6 +5,14 @@ import { aheadOfClock, weekForecast } from '../hooks/pace'
 import { RISK_LABELS } from '../hooks/prefs'
 
 const CASES: [string, string[]][] = [
+  ['find . -name "*.tmp" -delete', ['recursive delete']],
+  ['git switch --discard-changes main', ['discards changes']],
+  ['git switch -c new-branch', []],
+  ['git stash clear', ['discards changes']],
+  ['git stash pop', []],
+  ['dropdb shop', ['drops data']],
+  ['npx prisma migrate reset --force', ['drops data']],
+  ['npx prisma migrate dev', []],
   // recursive delete
   ['rm -rf build', ['recursive delete']],
   ['rm -r build', ['recursive delete']],
@@ -173,4 +181,10 @@ test('ahead of the clock: only from 10 points, after the first tenth of the wind
   expect(aheadOfClock({ kind: 'seven_day', percent: 50, resetsAt: new Date(t + 5 * 1440 * 60000).toISOString() }, t)).toBe(21)
   expect(aheadOfClock({ kind: 'five_hour', percent: 90 }, t)).toBe(undefined)
   expect(aheadOfClock({ kind: 'spend_limit', percent: 90, resetsAt: new Date(t + 60000).toISOString() }, t)).toBe(undefined)
+})
+
+test('a database connector that drops a table is a risk, a select is not', () => {
+  const sql = (query: string) => risksOf('mcp__supabase__execute_sql', { query })
+  expect(sql('drop table users')).toEqual(['drops data'])
+  expect(sql('select * from users')).toEqual([])
 })

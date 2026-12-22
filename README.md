@@ -32,7 +32,8 @@ The band answers three questions without you going to look:
 | 💡 | **Is my prompt good?** | Skill suggestions, tips for vague prompts, the right model, and a warning before a big job. |
 
 Works in the **Claude desktop app**, the **terminal** and **VS Code**. Everything runs on your
-computer, with no model calls unless you click Improve this prompt.
+computer. It uses a model only when you click **Improve this prompt** or **Compact**, or turn on
+automatic compacting.
 
 ## 🚀 Install
 
@@ -50,8 +51,12 @@ Install once and the band shows in every Claude Code session on your computer.
 claude plugin install cockpit --marketplace Kfir56/cockpit --scope user
 ```
 
-**In the desktop app** (where `/plugin` does not run): click **+** next to the prompt box, then
-**Plugins**, **Add marketplace** with `Kfir56/cockpit`, then **Add plugin**.
+**In the desktop app**, if `/plugin` does not run there: use the shell command above, or click **+**
+next to the prompt box, open **Plugins**, add the marketplace `Kfir56/cockpit`, and install cockpit
+from it. Then start a new session.
+
+**You need** Claude Code 2.1.352 or later. Git is optional (for the Git chip and line counts), and so
+is [Node.js](https://nodejs.org) (for the Modes chip and for finding skills your setup already loads).
 
 > [!TIP]
 > Keep the default `--scope user`, which turns cockpit on in every folder. `--scope project` or
@@ -59,6 +64,9 @@ claude plugin install cockpit --marketplace Kfir56/cockpit --scope user
 
 The first time it runs, a welcome card lets you pick a preset: **Minimal**, **Balanced** or
 **Everything**. You can change anything afterwards.
+
+**To update:** run `claude plugin update cockpit@cockpit`, then restart Claude Code. To get updates by
+themselves, type `/plugin`, open **Marketplaces**, pick cockpit and turn on auto-update.
 
 ## 🧭 Features
 
@@ -144,15 +152,15 @@ Every chip can be turned off with `/band off <chip>`.
 | Context | How full the conversation is, measured against the size Claude Code compacts at (the same as `/context`). Green is fine, orange from 60%, red from 85%. From 80% a Compact button appears: it shrinks the conversation to make room. |
 | Limits (5h and week) | How much of your 5-hour and weekly usage is spent. Orange from 60%, red from 85%, when each resets, and a warning when you are ahead of an even pace or will run out (the weekly one from half used). Shows – until Claude first replies, and stays – with an API key, which has no such limits. |
 | Cache | Replies are cheaper and faster while it's warm. Orange means it's about to cool. Once cold, it shows how many tokens the next reply rereads. |
-| Cost | What this session has cost so far, in dollars, and what the last prompt added. |
-| Risk | A red warning when Claude does something hard to undo, like a force push or a recursive delete. Most warnings clear on your next prompt; "bypass permissions on" stays while that mode is on. The ✕ hides a warning until a new risky action (for bypass, until the mode changes). |
-| Changes | The files Claude edited in its last turn, and how many lines. Click it to see them. |
+| Cost | What this session has cost so far, in dollars at API prices, and what the last prompt added. On a Pro or Max plan it is an estimate, not a bill. |
+| Risk | A red warning when Claude does something hard to undo, like a force push or a recursive delete. Most warnings clear on your next prompt; "bypass permissions on" stays while that mode is on, checked at each prompt. The ✕ hides a warning until a new risky action (for bypass, until the mode changes). |
+| Changes | The files Claude edited in its last turn, and how many uncommitted lines they hold. Click it to see them. |
 | Agents | How many helper agents are working for Claude right now. Click it to see what each one does. |
 | Git | The branch you are on and how many lines are uncommitted. Hidden outside a git folder. |
 | Timer | "Working" counts up while Claude answers; "Last reply" is how long the last answer took. |
 | Updates | Shows when a newer Claude Code or cockpit is out. Red means Claude Code is too old for the band. |
 | Model | The model and thinking level this session uses. Click it to switch. A switch asked for while Claude is working lands when the turn ends, and the chip follows. |
-| Modes | Modes that plugins add (like caveman). Green with a filled dot is on, plain with an empty dot is off. Click one to switch it. |
+| Modes | Modes that plugins add (like caveman). A filled dot is on, an empty dot is off. Click one to switch it. |
 | Time | "Session": how long this session has been open. |
 | Counts | Prompts sent, tools Claude ran and files it touched in this session. A count shows once it is above zero. |
 | Streak | How many days in a row you have used Claude. |
@@ -220,7 +228,7 @@ Below that, five folded groups for the finer settings. One is open at a time, an
 
 Every number (alert percents, budget, Break after, how many skills and connectors) offers ready values plus **Custom…**, which opens a field for your own number.
 
-Back to defaults and `/band reset` return to Balanced and reset the theme to Default too. Pinned skills and hidden modes stay.
+Back to defaults and `/band reset` return to Balanced and to the Claude theme. Pinned skills and hidden modes stay.
 
 </details>
 
@@ -276,6 +284,8 @@ It only sees the current session, so totals, streaks and records stay with the b
 - Run `/band show`: the band may be hidden.
 - Check cockpit is installed with user scope (`claude plugin install cockpit --marketplace Kfir56/cockpit --scope user`). A project or local install only works in one folder.
 - Restart Claude Code after installing.
+- Mods may be off: `"disableAllHooks": true` in your settings, `--safe-mode`, or your organization's policy stops them all.
+- The band can't show in cloud sessions, in claude.ai or in the phone app. `/cockpit:recap` works there.
 
 **Something looks off?**
 
@@ -296,8 +306,15 @@ folder only.
 ## 🔒 Privacy
 
 Everything stays on your computer. Usage totals, settings and saved prompts are kept in
-Claude Code's own plugin storage. Nothing is sent anywhere, with one exception: when you click Improve this
-prompt, your draft goes to Claude through your own Claude Code session.
+Claude Code's own plugin storage. There is no account, no tracking and no server.
+
+What goes to Claude, always through your own Claude Code session:
+
+- your draft, when you click **Improve this prompt**
+- the names of skills you pin or switch on or off, so Claude loads them or leaves them
+
+To find skills your setup already loads, cockpit reads your `CLAUDE.md` files and the first lines of
+the session's transcript. It keeps only the skill names.
 
 The updates chip reads two public files to learn the newest versions: Claude Code's entry on
 npm (`registry.npmjs.org`) and cockpit's `plugin.json` on GitHub. It sends nothing about you,
@@ -308,9 +325,9 @@ the same file the plugin's own commands use.
 
 ## 🤝 Contributing
 
-Issues and pull requests are welcome. See [CLAUDE.md](CLAUDE.md) for how the code is laid out
-and the checks every change must pass, and [CHANGELOG.md](CHANGELOG.md) for what changed in
-each release.
+Found a bug or have an idea? [Open an issue](https://github.com/Kfir56/cockpit/issues/new/choose).
+Pull requests are welcome too: [CONTRIBUTING.md](CONTRIBUTING.md) shows how to run cockpit from a
+folder and the checks a change must pass. [CHANGELOG.md](CHANGELOG.md) lists what changed in each release.
 
 ## 📄 License
 
