@@ -1,5 +1,6 @@
 // @ts-nocheck
 import { expect, test } from 'claude-code/testing'
+import { improveRequest } from '../hooks/improve'
 import { pickModel } from '../hooks/suggest'
 
 const HARD_TASK = 'Find the root cause of the race condition in the payment queue, then redesign it so it stays correct with several workers.'
@@ -13,7 +14,19 @@ test('the model hint judges the whole prompt, not its opening', () => {
   expect(model('explain what a closure is')).toBe('haiku')
   expect(model('מה ההבדל בין שני הדברים האלה')).toBe('haiku')
   expect(model('What is this? Add a dark mode switch to the header')).toBe('sonnet')
-  expect(model('fix the typo in the header')).toBe('sonnet')
+  const fit = (x: string) => `${pickModel(x)?.model} ${pickModel(x)?.effort}`
+  expect(fit('fix the typo in the header')).toBe('sonnet low')
+  expect(fit('add a dark mode switch to the header')).toBe('sonnet medium')
+  expect(fit('the login button is broken on the settings screen')).toBe('sonnet high')
+  expect(fit('build a landing page, connect the form, write tests and deploy it')).toBe('opus medium')
   expect(pickModel('refactor the whole auth module and find the root cause of the race condition')).toEqual({ model: 'opus', effort: 'xhigh', why: 'long, hard job' })
   expect(pickModel('hi')).toBe(undefined)
+})
+
+test('Improve asks for a rewrite that fits the model and thinking level', () => {
+  const r = improveRequest('fix login in src/auth.ts', 'Opus 5.6', 'xhigh')
+  expect(r.system.includes('Opus: best on complex')).toBe(true)
+  expect(r.system.includes('Extra high:')).toBe(true)
+  expect(r.prompt.includes('fix login in src/auth.ts')).toBe(true)
+  expect(improveRequest('x', 'Haiku 5.5', null).system.includes('Medium:')).toBe(true)
 })

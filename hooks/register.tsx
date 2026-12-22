@@ -5,6 +5,7 @@ import { applyPreset, startingPrefs, withPatch, type PresetName } from './preset
 import { CARD_LABELS, CARD_SECTIONS, CHIPS, CHIP_HELP, CHIP_ORDER, CHIP_SHORT, DEFAULT_PREFS, RISK_LABELS, normalizePrefs, resetPrefs } from './prefs'
 import { THEME_LABELS, THEME_NAMES, color, roleFor } from './theme'
 import type { Role, ThemeName } from './theme'
+import { IMPROVE_MAX_CHARS, improveRequest } from './improve'
 import { weekForecast } from './pace'
 import { risksOf } from './risk'
 import { CONNECTOR_INFO, isBigJob, pickModel, suggest, vagueTip } from './suggest'
@@ -60,6 +61,7 @@ const resetArmed = atom({ plugin: 'cockpit', key: 'resetArmed' } as const, false
 const pinQuery = atom({ plugin: 'cockpit', key: 'pinQuery' } as const, '')
 const settingsOpen = atom({ plugin: 'cockpit', key: 'settingsOpen' } as const, [] as string[])
 const switching = atom({ plugin: 'cockpit', key: 'switching' } as const, null)
+const improved = atom({ plugin: 'cockpit', key: 'improved' } as const, null)
 const picker = atom({ plugin: 'cockpit', key: 'picker' } as const, false)
 // The welcome card. `welcomed` in $.store is what keeps it gone; this atom is only whether it shows now.
 const welcome = atom({ plugin: 'cockpit', key: 'welcome' } as const, false)
@@ -594,6 +596,39 @@ async function pickNow($: EngineInterface, pick: { model?: string; effort?: stri
   await switchSession($, pick)
 }
 
+/** Rewrites the typed prompt for the model and thinking level in use. One small Haiku call, only on a click. */
+async function improveDraft($: EngineInterface) {
+  const say = (text: string) => $.ui.toast(text, { place: 'bar', key: 'usage-improve' })
+  if ((await read($, improved))?.isWorking) return
+  const before = (await $.prompt.read()).text
+  if (!before.trim()) return
+  if (before.length > IMPROVE_MAX_CHARS) return say('This prompt is too long to improve in one go.')
+  await update($, improved, () => ({ isWorking: true, before, after: '' }))
+  let after = ''
+  try {
+    const r = await $.model.complete(improveRequest(before, (await read($, model)) ?? '', await read($, effortNow)))
+    if (r.isAnswered) after = r.text.trim()
+  } catch {
+    // Reported below: no text came back.
+  }
+  const isChanged = (await $.prompt.read()).text !== before
+  if (!after || isChanged) {
+    await update($, improved, () => null)
+    return say(isChanged ? 'You kept typing, so your text was left as it is.' : 'Could not improve the prompt. Your text is unchanged.')
+  }
+  await $.prompt.fill({ text: after })
+  await update($, improved, () => ({ isWorking: false, before, after }))
+  await rehint($, after)
+}
+
+async function undoImprove($: EngineInterface) {
+  const x = await read($, improved)
+  if (!x || x.isWorking) return
+  await $.prompt.fill({ text: x.before })
+  await update($, improved, () => null)
+  await rehint($, x.before)
+}
+
 /** Reads the session's model again: /model, the picker or another client can change it at any time. */
 async function refreshModel($: EngineInterface) {
   const id = await $.session.model().catch(() => undefined)
@@ -1097,6 +1132,7 @@ export const register: Register = on => {
   on('prompt.submit', async ($, e, next) => {
     const t = Date.now()
     await update($, hints, () => ({ draft: '', items: [] }))
+    await update($, improved, () => null)
     await update($, risks, () => [])
     await update($, riskDismissed, d => ({ ...d, labels: [] }))
     const sent = (e as unknown as { text?: unknown }).text
@@ -2007,6 +2043,19 @@ export const register: Register = on => {
         />
       </Box>
     ) : null
+    const imp = await read($, improved)
+    const isImproved = imp != null && !imp.isWorking && imp.after === hint.draft.trim()
+    const level = `${cap(nowModel.split(' ')[0] || 'claude')}${nowEffort ? ` · ${nowEffort}` : ''}`
+    const improveRow = pr.modelHint && !hint.draft.startsWith('/') && hint.draft.trim().length >= 12 ? (
+      <Box key="hint-improve" flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm">
+        {isImproved ? <Text size="caption" dimColor>Prompt improved.</Text> : null}
+        {isImproved ? (
+          <Button key="improve-undo" plain label="Undo" onPress={() => undoImprove($)} />
+        ) : (
+          <Button key="improve" plain label={imp?.isWorking ? 'Improving…' : `Improve this prompt for ${level}`} onPress={() => improveDraft($)} />
+        )}
+      </Box>
+    ) : null
     const pickerRow = pickerOpen ? (
       <Box key="picker" flexDirection="column" gap="xs">
         <Box key="picker-models" flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm">
@@ -2029,10 +2078,11 @@ export const register: Register = on => {
         ? `This looks like a big job, and the 5h limit is at ${clamp(five.percent)}%${fiveLeft ? ` (resets in ${fiveLeft})` : ''}`
         : undefined
     const hintRow =
-      hint.items.length || tip || limitWarn || modelRow || pickerRow ? (
+      hint.items.length || tip || limitWarn || modelRow || improveRow || pickerRow ? (
         <Box key="hints" flexDirection="column" gap="xs">
           {pickerRow}
           {modelRow}
+          {improveRow}
           {limitWarn ? (
             <Text key="hint-limit" size="caption" color={hue('warn')}>{`⚠ ${limitWarn}`}</Text>
           ) : null}
