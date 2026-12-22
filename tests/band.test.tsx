@@ -1206,6 +1206,42 @@ test('context is measured against the size Claude Code compacts at', async ($, o
   await ui.unmount()
 })
 
+// Ends two replies at 85% context; returns how often the band compacted.
+async function compactsAt85($, on, prefs: object, seed: object = {}, end: object = {}) {
+  let count = 0
+  stubEngine(on, { store: { prefs }, context: { percent: 85, tokens: 170000, window: 200000 }, ownClock: true, ...seed })
+  const clock = mock.clock(on, { now: Date.now() })
+  on('session.compact', () => (count++, { messages: [] }))
+  on('turn.complete', () => ({ text: '' }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  for (const turnId of ['t1', 't2']) {
+    await $.turn.complete({ turnId, durationMs: 5000, reason: 'answer', answer: 'done', isAborted: false, ...end })
+    await clock.advance(2000)
+  }
+  return count
+}
+
+test('auto-compact is off by default', async ($, on) => {
+  expect(await compactsAt85($, on, {})).toBe(0)
+})
+
+test('auto-compact runs once past its percent, even when context stays high', async ($, on) => {
+  expect(await compactsAt85($, on, { autoCompact: 80 })).toBe(1)
+})
+
+test('auto-compact leaves a chat under its percent alone', async ($, on) => {
+  expect(await compactsAt85($, on, { autoCompact: 90 })).toBe(0)
+})
+
+test('auto-compact waits while a helper agent works', async ($, on) => {
+  const agents = [{ id: 'a1', type: 'Explore', description: 'look', status: 'running', startTime: Date.now() }]
+  expect(await compactsAt85($, on, { autoCompact: 80 }, { agents })).toBe(0)
+})
+
+test('auto-compact stays out of the way after Esc', async ($, on) => {
+  expect(await compactsAt85($, on, { autoCompact: 80 }, {}, { reason: 'aborted', isAborted: true })).toBe(0)
+})
+
 test('the card never says none while bypass permissions is on', async ($, on) => {
   stubEngine(on, { permMode: () => 'bypassPermissions' })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })

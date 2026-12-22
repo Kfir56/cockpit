@@ -51,6 +51,8 @@ export type Prefs = {
   breakMinutes: number
   /** Daily budget in USD; 0 is off. */
   budget: number
+  /** Compact by itself after a reply once context passes this percent; 0 is off. */
+  autoCompact: number
   /** Short labels (Ctx, Wk) to save room. */
   compact: boolean
   /** How meters draw: a bar with its percent, or the percent alone. */
