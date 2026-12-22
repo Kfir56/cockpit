@@ -2267,7 +2267,7 @@ export const register: Register = on => {
         // Short labels and thinner windows keep the reset time in the details card.
         const resets = x.resetsAt && !pr.compact && isWide ? `resets ${span(minsUntil(Date.parse(x.resetsAt), t))}` : undefined
         const label = short(LABELS[x.kind] ?? x.kind)
-        add(0, x === five ? 1 : 2, `${label} ▬▬▬▬▬ 100% ${resets ?? ''} ${warn ?? ''}`, meter(x.kind, label, x.percent, warn, resets), x.kind)
+        add(0, x === five ? 1 : isTerminal ? 2 : 4, `${label} ▬▬▬▬▬ 100% ${resets ?? ''} ${warn ?? ''}`, meter(x.kind, label, x.percent, warn, resets), x.kind)
       }
     }
     const { shown: riskLabels, mode: evMode } = await riskState($, pr.riskOff)
