@@ -1821,12 +1821,10 @@ test('Undo takes back Settings changes one at a time, and a pin made in between 
 })
 
 test('a change keeps what another open session saved', async ($, on) => {
-  const store: Record<string, unknown> = { prefs: { ...DEFAULT_PREFS } }
   const sets: Record<string, unknown>[] = []
   stubEngine(on, { sets })
-  on('store.get', (_, e) => ({ value: store[e.key] }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  store.prefs = { ...DEFAULT_PREFS, pinned: ['frontend-design'], theme: 'mono' }
+  await $.store.set({ key: 'prefs', value: { ...DEFAULT_PREFS, pinned: ['frontend-design'], theme: 'mono' } })
   const p = await pane($, 'usage-settings')
   await p.press({ key: 'set-chip-git' })
   expect(sets.at(-1)).toMatchObject({ pinned: ['frontend-design'], theme: 'mono' })
