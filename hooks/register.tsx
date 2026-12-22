@@ -8,7 +8,8 @@ import type { Role, ThemeName } from './theme'
 import { IMPROVE_MAX_CHARS, improveRequest } from './improve'
 import { weekForecast } from './pace'
 import { risksOf } from './risk'
-import { CONNECTOR_INFO, isBigJob, pickModel, suggest, vagueTip } from './suggest'
+import { isBigJob, isQuestion, pickModel } from './fit'
+import { CONNECTOR_INFO, suggest, vagueTip } from './suggest'
 import { CHECK_EVERY_MS, CLAUDE_LATEST_URL, COCKPIT_LATEST_URL, MIN_CLAUDE, buildItems, cmpVersion, isNewer, versionOf } from './updates'
 import type { UpdatesSeen } from './updates'
 import type { AutoSkill, CardSection, FileChange, Todo } from '../types'
@@ -2023,7 +2024,7 @@ export const register: Register = on => {
         await $.store.set('picks', { ...picks, [pick]: (picks[pick] ?? 0) + 1 })
       }
     }
-    const tip = pr.promptHints ? vagueTip(hint.draft) : undefined
+    const tip = pr.promptHints && !isQuestion(hint.draft) ? vagueTip(hint.draft) : undefined
     const nowModel = (mdl ?? '').toLowerCase()
     // Someone on Fable picked it on purpose, so the hint does not send them elsewhere.
     const fit = pr.modelHint && !nowModel.startsWith('fable') ? pickModel(hint.draft) : undefined

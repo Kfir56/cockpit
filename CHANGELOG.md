@@ -2,6 +2,19 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.18.0
+
+### Changed
+- The model and thinking hint now reads ten languages: English, Hebrew, Arabic, Russian, Spanish, French, German, Portuguese, Chinese and Japanese. It says nothing about a draft it cannot read.
+- It knows more kinds of work: reviews, planning, writing, translating and summarizing, small tweaks, routine commands and bugs that only happen sometimes.
+- One hard word in a small ask no longer means Opus ("fix the typo in the security page title").
+
+### Fixed
+- Pasted code, logs, links and file names no longer count as part of the task, for the hint or the big-job warning.
+- Things you rule out ("no refactor", "nothing complex") no longer count.
+- Short replies such as "yes, continue" get no model hint, and questions get no "what done looks like" tip.
+- Skill suggestions read accented and non-English words whole.
+
 ## 0.17.0
 
 ### Added
