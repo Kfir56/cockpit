@@ -158,6 +158,8 @@ const clockFmt = (ms: number) => {
   const sec = Math.floor(ms / 1000)
   return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`
 }
+/** Every "nothing here" message: one short grey line, the same everywhere. */
+const emptyLine = (Text: any, key: string, text: string) => <Text key={key} size="caption" dimColor>{text}</Text>
 const usd = (n: number) => `$${n.toFixed(2)}`
 const minsUntil = (at: number, from: number) => Math.max(0, (at - from) / 60000)
 const clamp = (v: number) => Math.min(100, Math.max(0, Math.round(v)))
@@ -684,6 +686,15 @@ async function togglePin($: EngineInterface, name: string) {
   )
 }
 
+/** The folding groups in Settings. One is open at a time. */
+const SETTINGS_GROUPS = ['alerts', 'type', 'look', 'skills', 'fun']
+
+/** Opens a group and closes the others, or closes it. Chip help and Custom… fields share the list and stay as they are. */
+function toggleGroup(open: string[], id: string) {
+  const rest = open.filter(x => !SETTINGS_GROUPS.includes(x))
+  return open.includes(id) ? rest : [...rest, id]
+}
+
 export type SkillUse = 'all' | 'this' | 'off'
 
 /**
@@ -1189,7 +1200,7 @@ export const register: Register = on => {
     const skTh = (await getPrefs($)).theme
     const ev = await read($, env)
     const usedNames = (await read($, skillsUsed)).map(x => x.split(':').pop() ?? x)
-    if (!ev) return <Text dimColor>Loading skills…</Text>
+    if (!ev) return emptyLine(Text, 'no-skills', 'Loading skills…')
 
     const groups = new Map<string, typeof ev.skills>()
     for (const sk of ev.skills) {
@@ -1262,19 +1273,19 @@ export const register: Register = on => {
             </Text>
           ))
         ) : (
-          <Text size="caption" dimColor>{list.length ? 'Everything on the task list is done.' : 'No task list in this session.'}</Text>
+          emptyLine(Text, 'no-todos', list.length ? 'Everything on the task list is done.' : 'No task list yet.')
         )}
         {head('You asked')}
         {sent.length ? (
           sent.map((x, i) => <Text key={`asked-${i}`} size="caption">{`${i + 1}. ${short(x)}`}</Text>)
         ) : (
-          <Text size="caption" dimColor>No prompts recorded yet.</Text>
+          emptyLine(Text, 'no-asked', 'No prompts yet.')
         )}
         {head('Files edited')}
-        <Text size="caption" dimColor>{s.files.length ? s.files.map(f => f.split(/[\\/]/).pop()).join(', ') : 'none'}</Text>
+        {emptyLine(Text, 'files', s.files.length ? s.files.map(f => f.split(/[\\/]/).pop()).join(', ') : 'No files edited yet.')}
         {skillList.length ? head('Skills used') : null}
         {skillList.length ? <Text size="caption" dimColor>{skillList.join(', ')}</Text> : null}
-        <Box key="recap-actions" flexDirection="row" gap="md" paddingTop="sm">
+        <Box key="recap-actions" flexDirection="row" flexWrap="wrap" gap="md" paddingTop="sm">
           <Button
             key="recap-ask"
             plain
@@ -1294,7 +1305,7 @@ export const register: Register = on => {
     const up = await read($, updates)
     const th = (await getPrefs($)).theme
     const recheck = <Button key="upd-check" plain label="Check now" onPress={() => void checkUpdates($, true).catch(() => undefined)} />
-    if (!up) return <Box flexDirection="column" gap="xs"><Text dimColor>Not checked yet.</Text>{recheck}</Box>
+    if (!up) return <Box flexDirection="column" gap="xs">{emptyLine(Text, 'no-check', 'No update check yet.')}{recheck}</Box>
     const when = up.checkedAt ? `Checked ${new Date(up.checkedAt).toLocaleString()}.` : 'Could not reach the update sources yet.'
     return (
       <Box flexDirection="column" gap="xs">
@@ -1305,20 +1316,20 @@ export const register: Register = on => {
           const isDue = isNewer(x.latest, x.current)
           return (
             <Box key={`upd-${i}`} flexDirection="column" gap="xs" paddingTop="sm">
-              <Box key={`upd-head-${i}`} flexDirection="row" gap="sm" alignItems="center">
+              <Box key={`upd-head-${i}`} flexDirection="row" flexWrap="wrap" gap="sm" alignItems="center">
                 <Text weight="medium">{x.name}</Text>
                 <Text size="caption" tabular color={isDue ? color(th, 'warn', e.surface) : undefined} dimColor={!isDue}>
                   {isDue ? `${x.current} → ${x.latest}` : x.latest ? `${x.current} · up to date` : `${x.current} · newest unknown`}
                 </Text>
               </Box>
               {isDue && x.name.startsWith('cockpit') ? (
-                <Box key={`upd-news-${i}`} flexDirection="row" gap="sm" alignItems="center">
+                <Box key={`upd-news-${i}`} flexDirection="row" flexWrap="wrap" gap="sm" alignItems="center">
                   <Text size="caption" dimColor>{`What's new: ${CHANGELOG_URL}`}</Text>
                   <Button key="upd-notes" plain label="Copy" onPress={press => void $.ui.copy({ text: CHANGELOG_URL, surface: press.surface })} />
                 </Box>
               ) : null}
               {isDue ? (
-                <Box key={`upd-cmd-${i}`} flexDirection="row" gap="sm" alignItems="center">
+                <Box key={`upd-cmd-${i}`} flexDirection="row" flexWrap="wrap" gap="sm" alignItems="center">
                   <Box mono><Text size="caption">{x.command}</Text></Box>
                   <Button key={`upd-copy-${i}`} plain label="Copy" onPress={press => void $.ui.copy({ text: x.command, surface: press.surface })} />
                 </Box>
@@ -1340,13 +1351,13 @@ export const register: Register = on => {
   on('ui.render', { component: 'Pane', requestId: CHANGES_PANE }, async ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e)
     const changes = await read($, lastTurn)
-    if (!changes.length) return <Text dimColor>The last turn edited no files.</Text>
+    if (!changes.length) return emptyLine(Text, 'no-changes', 'No changes yet.')
     const names = changes.map(c => c.path.split(/[\\/]/).pop() ?? c.path)
     return (
       <Box flexDirection="column" gap="xs">
         <Text size="caption" dimColor>Click a file to ask about it.</Text>
         {changes.map((c, i) => (
-          <Box key={`chg-${i}`} flexDirection="row" gap="sm" alignItems="center">
+          <Box key={`chg-${i}`} flexDirection="row" flexWrap="wrap" gap="sm" alignItems="center">
             <Button
               key={`chg-file-${i}`}
               plain
@@ -1358,7 +1369,7 @@ export const register: Register = on => {
             <Text size="caption" dimColor wrap="truncate-start">{c.path}</Text>
           </Box>
         ))}
-        <Box key="chg-actions" flexDirection="row" gap="md" paddingTop="sm">
+        <Box key="chg-actions" flexDirection="row" flexWrap="wrap" gap="md" paddingTop="sm">
           <Button
             key="chg-review"
             plain
@@ -1388,8 +1399,8 @@ export const register: Register = on => {
             <Button key={`sp-del-${i}`} plain dimColor label="✕" onPress={() => void storeSaved($, list.filter((_, j) => j !== i))} />
           </Box>
         ))}
-        {list.length ? null : <Text dimColor>No saved prompts.</Text>}
-        <Box key="sp-actions" flexDirection="row" gap="md" paddingTop="sm">
+        {list.length ? null : emptyLine(Text, 'no-prompts', 'No saved prompts yet.')}
+        <Box key="sp-actions" flexDirection="row" flexWrap="wrap" gap="md" paddingTop="sm">
           <Button
             key="sp-add"
             plain
@@ -1415,6 +1426,7 @@ export const register: Register = on => {
     const openGroups = await read($, settingsOpen)
     const sTint = (r: Role) => color(p.theme, r, e.surface)
     const armed = await read($, resetArmed)
+    const isNarrow = (e.props.bodyColumns ?? 60) < 50
     const query = (await read($, pinQuery)).trim().toLowerCase()
     const { Input } = $.ui.resolve(e)
     const set = (patch: Partial<Prefs>) => () => void savePrefs($, withPatch(p, patch))
@@ -1507,7 +1519,7 @@ export const register: Register = on => {
       return (
         <Box key={`skill-${name}`} flexDirection="column">
           <Text wrap="truncate">{`/${name}  `}<Text size="caption" dimColor>{sub}</Text></Text>
-          <Box key={`skill-${name}-use`} flexDirection="row" columnGap="md">
+          <Box key={`skill-${name}-use`} flexDirection="row" flexWrap="wrap" columnGap="md">
             {opt('all', 'Every session')}
             {opt('this', 'This session')}
             {opt('off', 'Off')}
@@ -1520,8 +1532,8 @@ export const register: Register = on => {
       const isOpenGroup = openGroups.includes(id)
       return (
         <Box key={`g-${id}`} flexDirection="column" gap="xs" paddingTop="sm">
-          <Box key={`gh-${id}`} flexDirection="row" alignItems="center" gap="sm">
-            <Button key={`grp-${id}`} plain label={`${isOpenGroup ? '▾' : '▸'} ${title}`} onPress={() => void update($, settingsOpen, xs => flipIn(xs, id))}>
+          <Box key={`gh-${id}`} flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm">
+            <Button key={`grp-${id}`} plain label={`${isOpenGroup ? '▾' : '▸'} ${title}`} onPress={() => void update($, settingsOpen, xs => toggleGroup(xs, id))}>
               <Text weight="semibold" color={sTint('accent')}>{`${isOpenGroup ? '▾' : '▸'} ${title}`}</Text>
             </Button>
             <Text size="caption" dimColor>{summary}</Text>
@@ -1535,13 +1547,19 @@ export const register: Register = on => {
       )
     }
 
+    const alertSummary = [
+      p.alerts ? `popups at ${p.ctxAlert}% context, ${p.limitAlert}% limits` : 'popups off',
+      p.budget ? `$${p.budget} a day` : '',
+      p.off.includes('risk') ? 'Risk chip off' : `${RISK_LABELS.filter(x => !p.riskOff.includes(x)).length} of ${RISK_LABELS.length} risks`,
+    ].filter(Boolean).join(' · ')
+
     const onBand = CHIP_ORDER.filter(c => !p.off.includes(c)).length
     // Every chip in one place, most checked first; what each one shows folds open below.
     const chipsHelpOpen = openGroups.includes('help')
 
     return (
       <Box flexDirection="column" gap="xs">
-        <Box key="top" flexDirection="row" alignItems="center" gap="md">
+        <Box key="top" flexDirection="row" flexWrap="wrap" alignItems="center" gap="md">
           {pill('shown', 'Show the band', !p.isHidden, set({ isHidden: !p.isHidden }))}
           <Text size="caption" dimColor>Changes save as you click.</Text>
         </Box>
@@ -1580,15 +1598,12 @@ export const register: Register = on => {
           ) : null}
         </Box>
 
-        {group('room', 'Alerts and budget', [p.alerts ? `popups at ${p.ctxAlert}% context, ${p.limitAlert}% limits` : 'popups off', p.budget ? `$${p.budget} a day` : ''].filter(Boolean).join(' · '), [
+        {group('alerts', 'Alerts and warnings', alertSummary, [
           pills('alert-pills', [pill('alerts', 'Context and limits popups', p.alerts, set({ alerts: !p.alerts }))]),
           p.alerts ? choose('ctx', 'Context alert at', p.ctxAlert, [50, 60, 70, 80, 85, 90, 95], v => `${v}%`, v => ({ ctxAlert: v }), { min: 1, max: 100 }) : null,
           p.alerts ? choose('limit', '5h and weekly alert at', p.limitAlert, [50, 60, 70, 80, 85, 90, 95], v => `${v}%`, v => ({ limitAlert: v }), { min: 1, max: 100 }) : null,
           choose('budget', 'Daily budget', p.budget, [0, 5, 10, 20, 50, 100], v => (v ? `$${v}` : 'Off'), v => ({ budget: v }), { min: 0, max: 10000 }),
-        ])}
-
-        {group('safety', 'Risk warnings', p.off.includes('risk') ? 'Risk chip off' : `${RISK_LABELS.filter(r => !p.riskOff.includes(r)).length} of ${RISK_LABELS.length} on`, [
-          note('risk-help', p.off.includes('risk') ? 'The Risk chip is off, so none of these show. Turn it on above.' : 'Warn when Claude does any of these:'),
+          note('risk-help', p.off.includes('risk') ? 'The Risk chip is off, so no risk warnings show. Turn it on above.' : 'Warn when Claude does any of these:'),
           pills('risk-pills', RISK_LABELS.map(r => pill(`risk-${r}`, r, !p.riskOff.includes(r), set({ riskOff: flipIn(p.riskOff, r) })))),
         ])}
 
@@ -1618,34 +1633,28 @@ export const register: Register = on => {
             pill('meters', 'Meter bars', p.meters === 'bar', set({ meters: p.meters === 'bar' ? 'number' : 'bar' })),
           ]),
           note('look-help', 'No second row: chips that do not fit fold behind “+N more”.'),
-          <Box key="theme-row" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap="md" rowGap="xs">
-            <Text size="caption" dimColor>Colours:</Text>
+          <Box key="themes" flexDirection="column" gap="xs">
             {THEME_NAMES.map(n => (
-              <Button
-                key={`theme-${n}`}
-                plain
-                label={`${p.theme === n ? '●' : '○'} ${THEME_LABELS[n]}`}
-                onPress={() => void savePrefs($, withPatch(p, { theme: n }))}
-              >
-                {/* Each name is drawn in its own theme's title colour, so the row is a set of swatches. */}
-                <Text size="caption" weight={p.theme === n ? 'semibold' : 'regular'} color={color(n, 'accent', e.surface)}>
-                  {`${p.theme === n ? '●' : '○'} ${THEME_LABELS[n]}`}
-                </Text>
-              </Button>
-            ))}
-          </Box>,
-          <Box key="theme-preview" flexDirection="row" columnGap="md" alignItems="center">
-            {[30, 70, 90].map(v => (
-              <Box key={`pv-${v}`} flexDirection="row" gap="xs" alignItems="center">
-                {themedBar(Box, p.theme, e.surface, v)}
-                <Text size="caption" weight="medium" tabular color={color(p.theme, roleFor(v), e.surface)}>{`${v}%`}</Text>
+              <Box key={`theme-line-${n}`} flexDirection="row" flexWrap="wrap" columnGap="md" alignItems="center">
+                <Box width={10} flexShrink={0}>
+                  <Button key={`theme-${n}`} plain label={`${p.theme === n ? '●' : '○'} ${THEME_LABELS[n]}`} onPress={set({ theme: n })}>
+                    <Text size="caption" weight={p.theme === n ? 'semibold' : 'regular'} color={color(n, 'accent', e.surface)}>
+                      {`${p.theme === n ? '●' : '○'} ${THEME_LABELS[n]}`}
+                    </Text>
+                  </Button>
+                </Box>
+                {isNarrow ? null : <Text size="caption" weight="semibold" color={color(n, 'accent', e.surface)}>Room left</Text>}
+                {[30, 70, 90].map(v => (
+                  <Box key={`pv-${n}-${v}`} flexDirection="row" gap="xs" alignItems="center">
+                    {themedBar(Box, n, e.surface, v)}
+                    <Text size="caption" weight="medium" tabular color={color(n, roleFor(v), e.surface)}>{`${v}%`}</Text>
+                  </Box>
+                ))}
               </Box>
             ))}
           </Box>,
-          note('theme-help', 'A theme colours the whole mod: the band, the details card, Settings and the other panes. Claude is green and orange with Claude orange titles; Ocean is blue; Grape is purple; Mono has no colour but red. Red always means danger.'),
-        ])}
-
-        {group('card', 'Details card', `${CARD_SECTIONS.length - p.cardOff.length} of ${CARD_SECTIONS.length} sections`, [
+          note('theme-help', 'Click a theme to use it everywhere in cockpit. Red always means danger.'),
+          note('card-help', 'Show in the details card:'),
           pills('card-pills', CARD_SECTIONS.map(c => pill(`card-${c}`, CARD_LABELS[c], !p.cardOff.includes(c), set({ cardOff: flipIn(p.cardOff, c) as Prefs['cardOff'] })))),
         ])}
 
@@ -1678,7 +1687,7 @@ export const register: Register = on => {
           p.breakReminder ? choose('breakmin', 'Remind after', p.breakMinutes, [45, 60, 90, 120], v => `${v} min`, v => ({ breakMinutes: v }), { min: 5, max: 600 }) : null,
         ])}
 
-        <Box key="defaults" paddingTop="sm" flexDirection="row" gap="sm" alignItems="center">
+        <Box key="defaults" paddingTop="sm" flexDirection="row" flexWrap="wrap" gap="sm" alignItems="center">
           <Button
             key="set-defaults"
             plain
@@ -1974,7 +1983,7 @@ export const register: Register = on => {
     const isFit = fit != null && nowModel.startsWith(fit.model) && nowEffort === fit.effort
     const pickerOpen = await read($, picker)
     const modelRow = fit && !isFit ? (
-      <Box key="hint-model" flexDirection="row" alignItems="center" gap="sm">
+      <Box key="hint-model" flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm">
         <Text size="caption" dimColor>{`Fits: ${fitLabel} (${fit.why})`}</Text>
         <Button
           key="model-use"
@@ -1986,13 +1995,13 @@ export const register: Register = on => {
     ) : null
     const pickerRow = pickerOpen ? (
       <Box key="picker" flexDirection="column" gap="xs">
-        <Box key="picker-models" flexDirection="row" alignItems="center" gap="sm">
+        <Box key="picker-models" flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm">
           <Text size="caption" dimColor>Model</Text>
           {MODELS.map(m => (
             <Button key={`pick-model-${m}`} plain dimColor={!nowModel.startsWith(m)} label={cap(m)} onPress={() => void pickNow($, { model: m })} />
           ))}
         </Box>
-        <Box key="picker-efforts" flexDirection="row" alignItems="center" gap="sm">
+        <Box key="picker-efforts" flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm">
           <Text size="caption" dimColor>Thinking</Text>
           {EFFORTS.map(x => (
             <Button key={`pick-effort-${x}`} plain dimColor={nowEffort !== x} label={x} onPress={() => void pickNow($, { effort: x })} />
@@ -2110,6 +2119,13 @@ export const register: Register = on => {
       </Box>
     )
 
+    const emptyRow = (key: string, label: string, text: string) => (
+      <Box key={key} flexDirection="row" gap="sm" alignItems="flex-start">
+        <Box width={10} flexShrink={0}><Text size="caption" dimColor>{label}</Text></Box>
+        <Box flexShrink={1}>{emptyLine(Text, `${key}-text`, text)}</Box>
+      </Box>
+    )
+
     const perHour = hereMins >= 5 && u.usd ? u.usd / (hereMins / 60) : undefined
     const perPrompt = s.turns && u.usd ? u.usd / s.turns : undefined
     const ctxHistory = await read($, history)
@@ -2137,10 +2153,10 @@ export const register: Register = on => {
     const changedPlus = changedNow.reduce((n, c) => n + (c.added ?? 0), 0)
     const changedMinus = changedNow.reduce((n, c) => n + (c.removed ?? 0), 0)
     const changesLine = !has('session') ? null : (
-      <Box key="d-changes" flexDirection="row" gap="sm" alignItems="center">
+      <Box key="d-changes" flexDirection="row" flexWrap="wrap" gap="sm" alignItems="center">
         <Box width={10} flexShrink={0}><Text size="caption" dimColor>Changes</Text></Box>
         <Text size="caption" tabular>
-          {changedNow.length ? `✎ ${changedNow.length} file${changedNow.length === 1 ? '' : 's'}${changedPlus || changedMinus ? ` +${changedPlus} −${changedMinus}` : ''}` : 'none yet'}
+          {changedNow.length ? `✎ ${changedNow.length} file${changedNow.length === 1 ? '' : 's'}${changedPlus || changedMinus ? ` +${changedPlus} −${changedMinus}` : ''}` : 'No changes yet.'}
         </Text>
         <Button key="card-see" plain dimColor label="[see]" onPress={() => void $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' })} />
         <Text size="caption" color={riskCard.shown.length ? 'error' : undefined} dimColor={!riskCard.shown.length}>
@@ -2150,7 +2166,7 @@ export const register: Register = on => {
     )
     const details = [
       ...group('room', 'Room left', [
-      !has('context') ? null : <Box key="d-ctx" flexDirection="row" gap="sm" alignItems="center">
+      !has('context') ? null : <Box key="d-ctx" flexDirection="row" flexWrap="wrap" gap="sm" alignItems="center">
         <Box width={10} flexShrink={0}><Text size="caption" dimColor>Context</Text></Box>
         <Text size="caption" tabular>{`${k(u.context.tokens)} of ${k(u.context.window)} tokens`}</Text>
         {ctxHistory.length > 1 ? (
@@ -2159,7 +2175,7 @@ export const register: Register = on => {
         <Text size="caption" dimColor>{`${u.context.tokens != null ? `${k(Math.max(0, u.context.window - u.context.tokens))} left · ` : ''}conversation memory, compacts near full`}</Text>
       </Box>,
       has('limits') && !u.limits.length
-        ? line('d-limits-none', 'Limits', '–', 'no reading yet: shows after Claude replies')
+        ? emptyRow('d-limits-none', 'Limits', 'No limits yet. They show after Claude replies.')
         : null,
       ...(!has('limits') ? [] : u.limits).map(x => {
         const resets = x.resetsAt ? span(minsUntil(Date.parse(x.resetsAt), t)) : undefined
@@ -2244,7 +2260,7 @@ export const register: Register = on => {
                       </Text>
                     </Box>
                   ))
-                : <Text size="caption" dimColor>none</Text>}
+                : emptyLine(Text, 'no-conn', 'No connectors yet.')}
             </Box>
           </Box>
         ) : null,

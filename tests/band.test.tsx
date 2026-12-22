@@ -1,7 +1,7 @@
 // @ts-nocheck -- stubs answer only the fields the mod reads; the module itself is fully type-checked.
 import { expect, mock, test } from 'claude-code/testing'
 import { PRESETS, V060_DEFAULTS, applyPreset } from '../hooks/presets'
-import { CHIPS, CHIP_HELP, CHIP_ORDER, DEFAULT_PREFS, SETTINGS_GROUPS, normalizePrefs } from '../hooks/prefs'
+import { CHIPS, CHIP_HELP, CHIP_ORDER, DEFAULT_PREFS, normalizePrefs } from '../hooks/prefs'
 import { THEMES, THEME_NAMES, color } from '../hooks/theme'
 
 const BAND = {
@@ -248,10 +248,9 @@ test('the settings pane turns a chip off and the choice is saved', async ($, on)
   stubEngine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const p = await pane($, 'usage-settings')
-  await p.press({ key: 'grp-safety' })
+  await p.press({ key: 'grp-alerts' })
   expect((await p.find({ type: 'Button', key: 'set-chip-git' }))?.props.label).toBe('● Git')
   await p.press({ key: 'set-chip-git' })
-  await p.press({ key: 'grp-room' })
   await p.select({ key: 'set-budget', value: '20' })
   await p.unmount()
 
@@ -445,7 +444,7 @@ test('settings from an older version and many skills still draw', async ($, on) 
   })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const p = await pane($, 'usage-settings')
-  await p.press({ key: 'grp-safety' })
+  await p.press({ key: 'grp-alerts' })
   expect((await p.find({ type: 'Button', key: 'set-chip-git' }))?.props.label).toBe('○ Git')
   await p.press({ key: 'grp-skills' })
   expect((await p.find({ type: 'Input', key: 'pin-find' }))?.props.label).toBe('Add a skill')
@@ -489,7 +488,7 @@ test('alert percents take any number from 1 to 100, and skills are pinned by sea
   stubEngine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const p = await pane($, 'usage-settings')
-  await p.press({ key: 'grp-room' })
+  await p.press({ key: 'grp-alerts' })
   await p.select({ key: 'set-ctx', value: '70' })
   expect((await p.find({ type: 'Select', key: 'set-ctx' }))?.props.value).toBe('70')
   expect(await p.find({ type: 'Input', key: 'set-ctx-custom' })).toBe(undefined)
@@ -662,7 +661,7 @@ test('Back to defaults needs a second click', async ($, on) => {
   stubEngine(on, { store: { prefs: { off: ['git'] } } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const p = await pane($, 'usage-settings')
-  await p.press({ key: 'grp-safety' })
+  await p.press({ key: 'grp-alerts' })
   await p.press({ key: 'set-defaults' })
   expect((await p.find({ type: 'Button', key: 'set-defaults' }))?.props.label).toBe('Sure? Back to Balanced (pins and hidden modes stay)')
   expect((await p.find({ type: 'Button', key: 'set-chip-git' }))?.props.label).toBe('○ Git')
@@ -769,7 +768,7 @@ test('stored prefs keep their values and read as Custom', async ($, on) => {
   stubEngine(on, { store: { prefs: { off: ['git'] } } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const p = await pane($, 'usage-settings')
-  await p.press({ key: 'grp-safety' })
+  await p.press({ key: 'grp-alerts' })
   expect((await p.find({ type: 'Button', key: 'set-chip-git' }))?.props.label).toBe('○ Git')
   expect((await p.find({ type: 'Button', key: 'preset-custom' }))?.props.label).toBe('● Custom')
 })
@@ -781,7 +780,7 @@ test('picking Minimal then flipping a chip shows Custom', async ($, on) => {
   expect((await p.find({ type: 'Button', key: 'preset-balanced' }))?.props.label).toBe('● Balanced')
   await p.press({ key: 'preset-minimal' })
   expect((await p.find({ type: 'Button', key: 'preset-minimal' }))?.props.label).toBe('● Minimal')
-  await p.press({ key: 'grp-safety' })
+  await p.press({ key: 'grp-alerts' })
   await p.press({ key: 'set-chip-git' })
   expect((await p.find({ type: 'Button', key: 'preset-custom' }))?.props.label).toBe('● Custom')
 })
@@ -899,12 +898,8 @@ test('the welcome card drops its extra buttons on a narrow band and uses the lon
   expect(await wide.find({ type: 'Text', text: 'tips while you type', match: 'contains' })).toBeDefined()
 })
 
-test('every chip has help and sits in one group', async ($, on) => {
-  for (const c of CHIPS) {
-    expect(CHIP_HELP[c].length).toBeGreaterThan(10)
-    expect(SETTINGS_GROUPS.filter(g => g.chips.includes(c)).length).toBe(1)
-  }
-  expect(SETTINGS_GROUPS.flatMap(g => g.chips).length).toBe(CHIPS.length)
+test('every chip has help', async ($, on) => {
+  for (const c of CHIPS) expect(CHIP_HELP[c].length).toBeGreaterThan(10)
   stubEngine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const p = await pane($, 'usage-settings')
@@ -986,7 +981,6 @@ test('every preset and the 0.6.0 defaults show Context', () => {
   expect(V060_DEFAULTS.off).not.toContain('context')
   expect(DEFAULT_PREFS.off).not.toContain('context')
   expect(CHIPS[0]).toBe('context')
-  expect(SETTINGS_GROUPS[0].chips[0]).toBe('context')
 })
 
 test('the safety chips sit before model and cost', async ($, on) => {
@@ -1129,10 +1123,11 @@ test('picking a theme in Settings saves it', async ($, on) => {
   expect((await p.find({ type: 'Button', key: 'theme-calm' }))?.props.label).toBe('● Ocean')
   // the folded Look header names the theme, so it can be found without unfolding
   expect(await p.find({ type: 'Text', text: 'theme: Ocean, two rows, full labels' })).not.toBe(undefined)
-  // preview strip: three meters in the chosen theme
-  expect((await p.find({ type: 'Text', text: '30%' }))?.text).toBe('30%')
-  expect((await p.find({ type: 'Text', text: '70%' }))?.props.color).toBe(THEMES.calm.warn)
-  expect((await p.find({ type: 'Text', text: /^90%$/ }))?.props.color).toBe('error')
+  // one line per theme, each in its own colours
+  const colours = async (v: string) => (await p.findAll({ type: 'Text', text: v })).map(x => x.props.color)
+  expect(await colours('30%')).toEqual(THEME_NAMES.map(n => THEMES[n].good))
+  expect(await colours('70%')).toEqual(THEME_NAMES.map(n => THEMES[n].warn))
+  expect(await colours('90%')).toEqual(THEME_NAMES.map(() => 'error'))
   await p.unmount()
 })
 
@@ -1252,7 +1247,7 @@ test('the details card says when there is no limit reading yet', async ($, on) =
     await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
     const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
     await ui.press({ key: 'toggle' })
-    expect(await ui.find({ type: 'Text', text: 'no reading yet', match: 'contains' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'No limits yet. They show after Claude replies.' })).toBeDefined()
     await ui.unmount()
   } finally {
     USAGE.rateLimits = saved
@@ -1342,4 +1337,56 @@ test('after a reload with no session start, the band reads the session itself', 
   ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect((await ui.find({ type: 'Text', text: '5h' }))?.text).toBe('5h')
   await ui.unmount()
+})
+
+test('Settings opens one group at a time and keeps an open Custom field', async ($, on) => {
+  stubEngine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const p = await pane($, 'usage-settings')
+  await p.press({ key: 'grp-help' })
+  await p.press({ key: 'grp-alerts' })
+  expect(await p.find({ type: 'Button', key: 'set-risk-discards changes' })).toBeDefined()
+  await p.select({ key: 'set-ctx', value: 'custom' })
+  await p.press({ key: 'grp-look' })
+  expect((await p.find({ type: 'Button', key: 'grp-alerts' }))?.props.label).toBe('▸ Alerts and warnings')
+  expect((await p.find({ type: 'Button', key: 'grp-look' }))?.props.label).toBe('▾ Look')
+  expect(await p.find({ type: 'Button', key: 'set-card-today' })).toBeDefined()
+  expect(await p.find({ type: 'Text', text: CHIP_HELP.risk })).toBeDefined()
+  await p.press({ key: 'grp-alerts' })
+  expect(await p.find({ type: 'Input', key: 'set-ctx-custom' })).toBeDefined()
+  await p.press({ key: 'grp-alerts' })
+  expect(await p.find({ type: 'Input', key: 'set-ctx-custom' })).toBe(undefined)
+  await p.unmount()
+})
+
+test('the band, card and Settings draw at every width', async ($, on) => {
+  stubEngine(on, { store: { prefs: { off: [] } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  for (const bodyColumns of [40, 60, 80, 120]) {
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop', props: { ...BAND.props, bodyColumns } })
+    expect(await ui.find({ type: 'Text', text: bodyColumns < 46 ? 'Ctx' : 'Context' })).toBeDefined()
+    await ui.press({ key: 'model' })
+    expect((await ui.find({ type: 'Box', key: 'picker-efforts' }))?.props.flexWrap).toBe('wrap')
+    await ui.press({ key: 'model' })
+    await ui.press({ key: 'toggle' })
+    expect((await ui.find({ type: 'Box', key: 'd-changes' }))?.props.flexWrap).toBe('wrap')
+    expect(await ui.find({ type: 'Button', key: 'settings' })).toBeDefined()
+    await ui.press({ key: 'toggle' })
+    await ui.unmount()
+    const p = await $.ui.mount({ plugin: 'cockpit', component: 'Pane', requestId: 'usage-settings', surface: 'desktop', props: { ...PANE, bodyColumns } })
+    await p.press({ key: 'grp-look' })
+    expect((await p.findAll({ type: 'Text', text: 'Room left' })).length).toBe(bodyColumns < 50 ? 0 : THEME_NAMES.length)
+    await p.press({ key: 'grp-look' })
+    await p.unmount()
+  }
+})
+
+test('empty panes say so the same way', async ($, on) => {
+  stubEngine(on, { store: { saved: [] } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  for (const [id, text] of [['usage-changes', 'No changes yet.'], ['usage-prompts', 'No saved prompts yet.'], ['usage-recap', 'No task list yet.']]) {
+    const p = await pane($, id)
+    expect((await p.find({ type: 'Text', text }))?.props).toMatchObject({ size: 'caption', dimColor: true })
+    await p.unmount()
+  }
 })

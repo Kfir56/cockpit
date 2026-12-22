@@ -22,7 +22,7 @@ export const CHIP_SHORT: Record<Chip, string> = {
   updates: 'Updates',
 }
 
-/** One plain sentence per chip, shown under its Settings group and in the README. */
+/** One plain sentence per chip, shown in Settings and in the README. */
 export const CHIP_HELP: Record<Chip, string> = {
   context: 'Context: how full the conversation is. Green is fine, orange from 60%, red from 85%. From 80% a Compact button appears: it shrinks the conversation to make room.',
   limits: 'Limits: how much of your 5-hour and weekly usage is spent. Orange from 60%, red from 85%, with a warning when one will run out at your pace (the weekly one from half used). It shows – until Claude first replies, and stays – with an API key, which has no such limits.',
@@ -39,23 +39,6 @@ export const CHIP_HELP: Record<Chip, string> = {
   risk: 'Risk: a red warning when Claude does something hard to undo, like a force push or a recursive delete. Most warnings clear on your next prompt; "bypass permissions on" stays while that mode is on. The ✕ hides a warning until a new risky action (for bypass, until the mode changes).',
   updates: 'Updates: shows when a newer Claude Code or cockpit is out. Red means Claude Code is too old for the band.',
 }
-
-export type SettingsGroup = {
-  id: 'room' | 'safety' | 'type' | 'look' | 'card' | 'skills' | 'fun'
-  title: string
-  chips: Chip[]
-}
-
-/** Settings groups, in order. Every chip sits in exactly one. */
-export const SETTINGS_GROUPS: SettingsGroup[] = [
-  { id: 'room', title: 'Room left', chips: ['context', 'limits', 'cache', 'cost'] },
-  { id: 'safety', title: 'Safety', chips: ['risk', 'changes', 'git', 'turn', 'updates'] },
-  { id: 'type', title: 'While you type', chips: ['model'] },
-  { id: 'look', title: 'Look', chips: ['modes'] },
-  { id: 'card', title: 'Details card', chips: [] },
-  { id: 'skills', title: 'Skills in every session', chips: [] },
-  { id: 'fun', title: 'Fun', chips: ['streak', 'time', 'counts'] },
-]
 
 /** The chips as Settings lists them at the top: the ones people check most come first. */
 export const CHIP_ORDER: Chip[] = ['context', 'limits', 'model', 'risk', 'changes', 'git', 'turn', 'cache', 'cost', 'updates', 'modes', 'time', 'counts', 'streak']
