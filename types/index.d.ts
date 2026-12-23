@@ -79,6 +79,11 @@ export type Prefs = {
   hiddenModes: string[]
   /** Skills Claude is told to load at the start of every session. */
   pinned: string[]
+  /** The band's chips in the person's own order; empty is the built-in one. */
+  order: Chip[]
+  /** From these percents a meter turns orange and red. */
+  warnAt: number
+  badAt: number
   /** Rows the band may use: 1 puts chips that don't fit behind a +N button. */
   rows: number
   /** Suggest a model and effort level while typing. */

@@ -25,7 +25,7 @@ export const CHIP_SHORT: Record<Chip, string> = {
 
 /** One plain sentence per chip, shown in Settings and in the README. */
 export const CHIP_HELP: Record<Chip, string> = {
-  context: 'Context: how full the conversation is. Green is fine, orange from 60%, red from 85%. From 80% a Compact button appears: it shrinks the conversation to make room.',
+  context: 'Context: how full the conversation is. Plain is fine, orange from 60%, red from 85% (your own levels: Look). From 80% a Compact button appears: it shrinks the conversation to make room.',
   limits: 'Limits: how much of your 5-hour and weekly usage is spent. Orange from 60%, red from 85%, when each resets, and a warning when you are ahead of an even pace or will run out. It shows – until Claude first replies, and stays – with an API key, which has no such limits.',
   model: 'Model: the model and thinking level this session uses. Click it to switch. In a terminal the switch also becomes your default for new sessions.',
   git: 'Git: the branch you are on and how many lines are uncommitted. Hidden outside a git folder.',
@@ -99,6 +99,9 @@ export const DEFAULT_PREFS: Prefs = {
   riskAsk: false,
   hiddenModes: [],
   pinned: [],
+  order: [],
+  warnAt: 60,
+  badAt: 85,
   rows: 2,
   modelHint: true,
   preset: 'balanced',
@@ -124,6 +127,7 @@ function readLook(raw: object, d: Prefs): Prefs['custom'] {
 /** Reads any stored prefs, from any earlier version, into the current shape. */
 export function normalizePrefs(raw: unknown, d: Prefs = DEFAULT_PREFS): Prefs {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const badAt = Math.max(6, Math.min(num(r.badAt, DEFAULT_PREFS.badAt), 100))
   return {
     isHidden: bool(r.isHidden, d.isHidden),
     off: Array.isArray(r.off) ? (r.off.filter(c => CHIPS.includes(c as Chip)) as Chip[]) : d.off,
@@ -148,6 +152,10 @@ export function normalizePrefs(raw: unknown, d: Prefs = DEFAULT_PREFS): Prefs {
     riskAsk: bool(r.riskAsk, d.riskAsk),
     hiddenModes: strings(r.hiddenModes, d.hiddenModes),
     pinned: strings(r.pinned, d.pinned),
+    order: Array.isArray(r.order) ? [...new Set(r.order.filter(c => CHIPS.includes(c as Chip)) as Chip[])] : d.order,
+    // Orange always starts below red.
+    warnAt: Math.max(1, Math.min(num(r.warnAt, d.warnAt), badAt - 1)),
+    badAt,
     rows: r.rows === 1 ? 1 : 2,
     modelHint: bool(r.modelHint, d.modelHint),
     preset: r.preset === 'minimal' || r.preset === 'balanced' || r.preset === 'everything' ? r.preset : 'custom',

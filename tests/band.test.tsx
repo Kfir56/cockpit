@@ -345,6 +345,36 @@ test('a reopened chat measures its context against the size last seen, as an est
   await ui.unmount()
 })
 
+test('chips follow the order picked in Settings, and the built-in order comes back', async ($, on) => {
+  const live: Record<string, unknown> = { welcomed: true, days: {}, prefs: { off: CHIPS.filter(c => !['context', 'cost', 'model'].includes(c)) } }
+  stubEngine(on, { live })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const p = await pane($, 'usage-settings')
+  await p.press({ key: 'grp-order' })
+  expect(await p.find({ type: 'Button', key: 'up-context' })).toBe(undefined)
+  await p.press({ key: 'up-cost' })
+  await p.press({ key: 'up-cost' })
+  const wide = { ...BAND, surface: 'desktop', props: { ...BAND.props, bodyColumns: 160 } }
+  const ui = await $.ui.mount(wide)
+  const words = async () => (await ui.findAll({ type: 'Text', text: /^(Context|Cost|Opus 5\.5)$/ })).map(x => x.text)
+  expect(await words()).toEqual(['Cost', 'Context', 'Opus 5.5'])
+  await p.press({ key: 'order-reset' })
+  expect(await words()).toEqual(['Context', 'Opus 5.5', 'Cost'])
+  expect((live.prefs as { order: string[] }).order).toEqual([])
+  await ui.unmount()
+  await p.unmount()
+})
+
+test('in your own order, a small chip does not jump ahead of one that did not fit', async ($, on) => {
+  const shown = ['cost', 'context', 'model']
+  stubEngine(on, { live: { welcomed: true, days: {}, prefs: { off: CHIPS.filter(c => !shown.includes(c)), rows: 1, order: shown } } })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal', props: { ...BAND.props, bodyColumns: 34 } })
+  expect(await ui.find({ type: 'Button', key: 'more' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^Opus/ })).toBe(undefined)
+  await ui.unmount()
+})
+
 test('a look picked in one session reaches another that is open', async ($, on) => {
   const live: Record<string, unknown> = { welcomed: true, days: {} }
   stubEngine(on, { live, ownClock: true })
@@ -553,6 +583,24 @@ test('beside Changes, the band says what the last test run showed, and a new edi
   expect(await chip('t1', async () => { await edit(); await run({ result: { stdout: '1 failed, 5 passed' } }) })).toBe('tests failed')
   expect(await chip('t2', async () => { await edit(); await run({ result: { stdout: '6 passed' } }) })).toBe('tests passed')
   expect(await chip('t3', async () => { await run({ result: { stdout: '6 passed' } }); await edit() })).toBe('not tested')
+  await ui.unmount()
+})
+
+test('with chips in your own order, failed tests keep their room when Changes comes last', async ($, on) => {
+  let answer: unknown = { result: {} }
+  const order = CHIPS.filter(c => c !== 'changes')
+  stubEngine(on, { toolCall: () => answer, live: { welcomed: true, days: {}, prefs: { off: [], rows: 1, order: [...order, 'changes'] } } })
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', () => ({ text: '' }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.turn.start({ text: 'go', turnId: 't1' })
+  await $.tool.call({ tool: 'Edit', file_path: '/repo/src/app.ts', old_string: 'a', new_string: 'b' })
+  answer = { result: { stdout: '1 failed, 5 passed' } }
+  await $.tool.call({ tool: 'Bash', command: 'npm test 2>&1 | tail -5' })
+  await $.turn.complete({ turnId: 't1', durationMs: 5000, reason: 'answer', answer: 'done', isAborted: false })
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal', props: { ...BAND.props, bodyColumns: 70 } })
+  expect(await ui.find({ type: 'Button', key: 'tested' })).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: 'changes' })).toBe(undefined)
   await ui.unmount()
 })
 
@@ -1604,8 +1652,8 @@ test('picking a theme in Settings saves it', async ($, on) => {
   // one line per theme, each in its own colours
   const colours = async (v: RegExp) => (await p.findAll({ type: 'Text', text: v })).map(x => x.props.color)
   expect(await colours(/^30%$/)).toEqual(THEME_NAMES.map(() => undefined))
-  expect(await colours(/^70%$/)).toEqual(THEME_NAMES.map(n => THEMES[n].warn))
-  expect(await colours(/^90%$/)).toEqual(THEME_NAMES.map(() => 'error'))
+  expect(await colours(/^60%$/)).toEqual(THEME_NAMES.map(n => THEMES[n].warn))
+  expect(await colours(/^85%$/)).toEqual(THEME_NAMES.map(() => 'error'))
   await p.unmount()
 })
 
