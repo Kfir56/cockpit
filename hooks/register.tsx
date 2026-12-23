@@ -2282,12 +2282,15 @@ export const register: Register = on => {
   on('ui.render', { component: 'Pane', requestId: CHANGES_PANE }, async ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e)
     const changes = await read($, lastTurn)
-    if (!changes.length) return emptyLine(Text, 'no-changes', 'No changes yet.')
+    const test = await read($, tested)
+    const testLine = test ? <Text key="chg-tested" size="caption" color={test === 'failed' ? 'error' : undefined}>{TESTED_HELP[test]}</Text> : null
+    if (!changes.length) {
+      return testLine ? <Box flexDirection="column" gap="xs">{testLine}{emptyLine(Text, 'no-changes', 'No files changed in the last turn.')}</Box> : emptyLine(Text, 'no-changes', 'No changes yet.')
+    }
     const names = changes.map(c => c.path.split(/[\\/]/).pop() ?? c.path)
-    const test = changes.some(c => isCode(c.path)) ? await read($, tested) : null
     return (
       <Box flexDirection="column" gap="xs">
-        {test ? <Text key="chg-tested" size="caption" color={test === 'failed' ? 'error' : undefined}>{TESTED_HELP[test]}</Text> : null}
+        {testLine}
         <Text size="caption" dimColor>Click a file to ask about it.</Text>
         {changes.map((c, i) => (
           <Box key={`chg-${i}`} flexDirection="row" flexWrap="wrap" gap="sm" alignItems="center">
@@ -2844,7 +2847,6 @@ export const register: Register = on => {
       const plus = changed.reduce((a, c) => a + (c.added ?? 0), 0)
       const minus = changed.reduce((a, c) => a + (c.removed ?? 0), 0)
       const files = `${changed.length} file${changed.length === 1 ? '' : 's'}`
-      const test = changed.some(c => isCode(c.path)) ? await read($, tested) : null
       const label = `Changed ${files}${plus || minus ? ` +${plus} −${minus}` : ''}`
       add(
         1,
@@ -2858,8 +2860,11 @@ export const register: Register = on => {
         </Button>,
         'changes',
       )
-      // Its own chip, so on a full band it gives way before the model or the cost. A failure does not.
-      if (test) add(1, test === 'failed' ? 3 : 8, TESTED_SHORT[test], smallButton({ Text, Button }, 'tested', TESTED_SHORT[test], () => void $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' }), test === 'failed' ? { color: 'error' } : { dimColor: true }), 'tested')
+    }
+    // Its own chip: the tests often run a turn after the edit, and on a full band it gives way before the model or the cost. A failure does not.
+    const test = await read($, tested)
+    if (shows('changes') && !isRunning && test) {
+      add(1, test === 'failed' ? 3 : 8, TESTED_SHORT[test], smallButton({ Text, Button }, 'tested', TESTED_SHORT[test], () => void $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' }), test === 'failed' ? { color: 'error' } : { dimColor: true }), 'tested')
     }
     if (shows('model') && mdl) {
       const eff = await read($, effortNow)

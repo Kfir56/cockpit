@@ -633,6 +633,12 @@ test('beside Changes, the band says what the last test run showed, and a new edi
   expect(await chip('t1', async () => { await edit(); await run({ result: { stdout: '1 failed, 5 passed' } }) })).toBe('tests failed')
   expect(await chip('t2', async () => { await edit(); await run({ result: { stdout: '6 passed' } }) })).toBe('tests passed')
   expect(await chip('t3', async () => { await run({ result: { stdout: '6 passed' } }); await edit() })).toBe('not tested')
+  // Tests asked for a turn after the edit count too, with no new change beside them.
+  expect(await chip('t4', () => run({ result: { stdout: '6 passed' } }))).toBe('tests passed')
+  expect(await ui.find({ type: 'Button', key: 'changes' })).toBe(undefined)
+  const p = await pane($, 'usage-changes')
+  expect(await p.find({ type: 'Text', text: /^Tests ran after the last code change and passed/ })).toBeDefined()
+  await p.unmount()
   await ui.unmount()
 })
 
