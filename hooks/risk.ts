@@ -103,6 +103,15 @@ export function unwrap(words: Part): Part {
 const SQL_TOOLS = new Set(['psql', 'mysql', 'mariadb', 'sqlite3', 'sqlcmd'])
 const DROPS = /\bdrop\s+(table|database|schema)\b|\btruncate\s+table\b/i
 
+/** Whether git is told to skip the checks (hooks) that run before a commit, push or merge. For push, -n is only a dry run. */
+function skipsChecks(args: Part): boolean {
+  const at = args.findIndex(a => /^(commit|push|merge|am|rebase|cherry-pick)$/.test(a))
+  if (at < 0) return false
+  const rest = args.slice(at + 1)
+  // In a bundle such as -anm the letters before a value count; in -mnew the rest is the message.
+  return rest.includes('--no-verify') || (args[at] === 'commit' && rest.some(a => /^-[aeipqsvz]*n/.test(a)))
+}
+
 /** Whether a short flag letter is set, alone or in a bundle: -r, -rf. */
 const hasFlag = (args: Part, letter: RegExp, ...long: string[]) =>
   args.some(a => (/^-[a-z]+$/i.test(a) && letter.test(a)) || long.includes(a))
@@ -126,6 +135,9 @@ function gitRisk(args: Part): string | undefined {
       return hasFlag(rest, /f/, '--force', '--discard-changes') ? 'discards changes' : undefined
     case 'stash':
       return rest[0] === 'drop' || rest[0] === 'clear' ? 'discards changes' : undefined
+    case 'worktree':
+      // Without the flag, git itself refuses while the worktree holds unsaved work.
+      return rest[0] === 'remove' && hasFlag(rest, /f/, '--force') ? 'discards changes' : undefined
     case 'restore':
       return hasFlag(rest, /S/, '--staged') && !hasFlag(rest, /W/, '--worktree') ? undefined : 'discards changes'
   }
@@ -197,7 +209,7 @@ function commandRisks(cmd: string, depth = 0): string[] {
     else if (name === 'remove-item' || name === 'ri') found.push(lower.some(a => /^-r(ec(urse)?)?$/.test(a)) ? 'recursive delete' : undefined)
     else if (name === 'rd' || name === 'rmdir') found.push(lower.some(a => a.startsWith('/s')) ? 'recursive delete' : undefined)
     else if (name === 'chmod') found.push(args.some(a => /^0?777$|^(a|ugo)?[+=]rwx$/.test(a)) ? 'chmod 777' : undefined)
-    else if (name === 'git') found.push(gitRisk(args))
+    else if (name === 'git') found.push(gitRisk(args), skipsChecks(args) ? 'skips commit checks' : undefined)
     else if (name === 'npm' || name === 'pnpm' || name === 'yarn') {
       const verbs = args.filter(a => !a.startsWith('-'))
       found.push(verbs[0] === 'publish' || (verbs[0] === 'npm' && verbs[1] === 'publish') ? 'npm publish' : undefined)
