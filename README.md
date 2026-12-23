@@ -62,10 +62,12 @@ is [Node.js](https://nodejs.org) (for the Modes chip and for finding skills your
 > Keep the default `--scope user`, which turns cockpit on in every folder. `--scope project` or
 > `--scope local` turn it on in one folder only.
 
-The first time it runs, a welcome card lets you pick a preset: **Minimal**, **Balanced** or
-**Everything**. You can change anything afterwards.
+The first time it runs, a welcome card lets you try three looks: **Minimal**, **Balanced** and
+**Everything**. Each click changes the band at once; press **Done** when you like it. You can change
+anything afterwards.
 
-**To update:** run `claude plugin update cockpit@cockpit`, then restart Claude Code. To get updates by
+**To update:** click the **⬆ update** chip, then **Update now**, and restart Claude Code. Or run
+`claude plugin update cockpit@cockpit` yourself. To get updates by
 themselves, type `/plugin`, open **Marketplaces**, pick cockpit and turn on auto-update.
 
 ## 🧭 Features
@@ -158,7 +160,7 @@ Every chip can be turned off with `/band off <chip>`.
 | Agents | How many helper agents are working for Claude right now. Click it to see what each one does. |
 | Git | The branch you are on and how many lines are uncommitted. Hidden outside a git folder. |
 | Timer | "Working" counts up while Claude answers; "Last reply" is how long the last answer took. |
-| Updates | Shows when a newer Claude Code or cockpit is out. Red means Claude Code is too old for the band. |
+| Updates | Shows when a newer Claude Code or cockpit is out; click it to update with one button. The desktop app updates its own copy of Claude Code, so there only cockpit is counted. Red means Claude Code is too old for the band. |
 | Model | The model and thinking level this session uses. Click it to switch. In a terminal, Claude Code also saves the pick as your default for new sessions; to switch only this one, type `/model` and press `s`. In the desktop app, the app's own label below the message box can keep the old name after a switch ([known Claude app bug](https://github.com/anthropics/claude-code/issues/103205)); the band shows the model that really runs. A switch asked for while Claude is working lands when the turn ends, and the chip follows. |
 | Modes | Modes that plugins add (like caveman). A filled dot is on, an empty dot is off. Click one to switch it. |
 | Time | "Session": how long this session has been open. |
@@ -224,7 +226,7 @@ Below that, five folded groups for the finer settings. One is open at a time, an
 - **Risky commands**: which risky actions to warn about. **Ask me before these run** (off by default) makes Claude wait for your OK before a risky command runs, even in modes that skip permissions. In a terminal, a line above the question names the risk. In runs with nobody to ask, such as `claude -p`, the command is refused. It is a safety net, not a wall: a command written to hide what it does can get past it.
 - **While you type**: suggestions, prompt tips, model and thinking suggestions, and how many to show.
 - **Look**: the colour theme, a second row or `+N more`, short labels, meter bars, which sections the details card shows, and which modes to show.
-- **Skills**: one list, each skill once, with where it comes from (your setup, or pinned by you). Each skill has three choices: **Every session** (pinned: loaded at the start of each new session), **This session** (Claude reads it with your next message) or **Off**. A skill your CLAUDE.md or a plugin loads can be turned off for this session only; to stop it for good, change your CLAUDE.md or that plugin. Type in **Add a skill** to find more.
+- **Skills**: one list, each skill once, with where it comes from (your setup, or pinned by you). Each skill has two buttons. **On / Off in this session** changes only the chat you are in, from your next message, and keeps the pin. **Pin for every session / Remove pin** decides what new sessions load. A skill your CLAUDE.md or a plugin asks for can be turned off for this session only; to stop it for good, change your CLAUDE.md or that plugin. Type in **Add a skill** to find more.
 
 Every number (alert percents, budget, Break after, how many skills and connectors) offers ready values plus **Custom…**, which opens a field for your own number.
 
@@ -267,7 +269,7 @@ Back to defaults and `/band reset` return to Balanced and to the Claude theme. P
 | Details | `/band details` | The details card as a pane. In a terminal, ▸ opens it too. |
 | Agents | `/band agents` | The agents working right now: task, kind and time. |
 | Last turn changed | `/band changes` | The files the last turn edited, with line counts. |
-| Updates | `/band updates` | Your Claude Code and cockpit versions, the newest of each, and the command to update (with a Copy button). |
+| Updates | `/band updates` | Your Claude Code and cockpit versions, the newest of each, an **Update now** button, and the command if you prefer to run it yourself. |
 
 </details>
 
@@ -319,7 +321,8 @@ the session's transcript. It keeps only the skill names.
 
 The updates chip reads two public files to learn the newest versions: Claude Code's entry on
 npm (`registry.npmjs.org`) and cockpit's `plugin.json` on GitHub. It sends nothing about you,
-and asks at most once every 4 hours. `/band off updates` stops it.
+and asks at most once every 4 hours. `/band off updates` hides the chip. **Update now** runs the command
+shown next to it, and only when you click it.
 
 Turning a mode on or off writes or removes that plugin's own `~/.claude/.<name>-active` file,
 the same file the plugin's own commands use.

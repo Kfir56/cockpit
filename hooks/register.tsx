@@ -11,7 +11,7 @@ import { risksOf } from './risk'
 import { adviceFor } from './advice'
 import { isBigJob, pickModel } from './fit'
 import { CONNECTOR_INFO, suggest } from './suggest'
-import { CHECK_EVERY_MS, CLAUDE_LATEST_URL, COCKPIT_LATEST_URL, COCKPIT_VERSION, MIN_CLAUDE, buildItems, cmpVersion, isNewer, versionOf } from './updates'
+import { CHECK_EVERY_MS, CLAUDE, COCKPIT_LATEST_URL, COCKPIT_VERSION, MIN_CLAUDE, buildItems, claudeUrl, cmpVersion, isDue, isFromMarketplace, isNewer, updateSteps, versionOf } from './updates'
 import type { UpdatesSeen } from './updates'
 import type { AutoSkill, Banked, CardSection, FileChange, Todo } from '../types'
 import type { Chip, Day, Life, Lifetime, Limit, Pace, Prefs, Records, Stats, Usage } from '../types'
@@ -95,6 +95,7 @@ const isCounted = atom({ plugin: 'cockpit', key: 'isCounted' } as const, false)
 const activity = atom({ plugin: 'cockpit', key: 'activity' } as const, null)
 const celebrated = atom({ plugin: 'cockpit', key: 'celebrated' } as const, [])
 const updates = atom({ plugin: 'cockpit', key: 'updates' } as const, null)
+const updating = atom({ plugin: 'cockpit', key: 'updating' } as const, null)
 const agents = atom({ plugin: 'cockpit', key: 'agents' } as const, [])
 
 // ---- constants ----
@@ -111,7 +112,7 @@ const fs = require('fs'), path = require('path'), os = require('os');
 const [transcript, cwd] = process.argv.slice(1);
 const dir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
 const out = [];
-for (const [src, f] of [['CLAUDE.md', path.join(dir, 'CLAUDE.md')], ['project CLAUDE.md', path.join(cwd || '.', 'CLAUDE.md')]]) {
+for (const [src, f] of [['CLAUDE.md', path.join(dir, 'CLAUDE.md')], ['project CLAUDE.md', path.join(cwd || '.', 'CLAUDE.md')], ['project CLAUDE.md', path.join(cwd || '.', '.claude', 'CLAUDE.md')]]) {
   try { out.push({ src, text: fs.readFileSync(f, 'utf8').slice(0, 20000) }); } catch {}
 }
 try {
@@ -918,7 +919,9 @@ async function refreshAutoSkills($: EngineInterface) {
   const byShort = new Map<string, string>()
   for (const sk of ev.skills) {
     byShort.set(sk.name.toLowerCase(), sk.name)
-    byShort.set((sk.name.split(':').pop() ?? sk.name).toLowerCase(), sk.name)
+    // Your own skill wins over a plugin's of the same short name.
+    const short = (sk.name.split(':').pop() ?? sk.name).toLowerCase()
+    if (!byShort.has(short)) byShort.set(short, sk.name)
   }
   const found = new Map<string, string>()
   const patterns = [
@@ -929,6 +932,8 @@ async function refreshAutoSkills($: EngineInterface) {
   for (const { src, text } of texts) {
     for (const re of patterns) {
       for (const m of text.matchAll(re)) {
+        // "Don't use the x skill" asks for the opposite.
+        if (/\b(don'?t|do not|never|avoid|without|not)\b[^.!?\n]*$/i.test(text.slice(Math.max(0, m.index - 80), m.index))) continue
         const name = byShort.get(m[1]!.toLowerCase())
         if (name && !found.has(name)) found.set(name, src)
       }
@@ -938,17 +943,8 @@ async function refreshAutoSkills($: EngineInterface) {
   await update($, autoSkills, () => list)
 }
 
-async function togglePin($: EngineInterface, name: string) {
-  const { p } = await editPrefs($, q => ({ ...q, pinned: q.pinned.includes(name) ? q.pinned.filter(x => x !== name) : [...q.pinned, name] }))
-  const isPinned = p.pinned.includes(name)
-  $.ui.toast(
-    isPinned ? `/${name} unpinned.` : `📌 /${name} pinned. Claude loads it at the start of every new session.`,
-    { place: 'bar', key: 'usage-pin' },
-  )
-}
-
 /** Chips that are on but have nothing to show yet, so Settings can say why the band lacks them. */
-async function idleChips($: EngineInterface, p: Prefs): Promise<Chip[]> {
+async function idleChips($: EngineInterface, p: Prefs, surface: string): Promise<Chip[]> {
   const s = await read($, stats)
   const up = await read($, updates)
   const clock = await read($, turn)
@@ -959,7 +955,7 @@ async function idleChips($: EngineInterface, p: Prefs): Promise<Chip[]> {
     git: !(await read($, git)),
     turn: clock.startedAt == null && clock.lastMs == null,
     cache: !(await read($, usage))?.cache,
-    updates: !up?.isBelowMinimum && !up?.items.some(x => isNewer(x.latest, x.current)),
+    updates: !up?.isBelowMinimum && !up?.items.some(x => isDue(x, surface)),
     modes: !(await read($, modes)).some(m => !p.hiddenModes.includes(m.name)),
     counts: !s.turns && !s.tools && !s.files.length,
     streak: !(await read($, life))?.streak,
@@ -976,44 +972,42 @@ function toggleGroup(open: string[], id: string) {
   return open.includes(id) ? rest : [...rest, id]
 }
 
-export type SkillUse = 'all' | 'this' | 'off'
+/** Whether a skill is on in this session: asked for here, or loaded by a pin or your setup and not turned off here. */
+function isOnHere(name: string, pinned: string[], auto: string[], s: { on: string[]; off: string[] }): boolean {
+  return !s.off.includes(name) && (s.on.includes(name) || pinned.includes(name) || auto.includes(name))
+}
 
-/**
- * Sets where a skill runs: every session (pinned), this session only, or off
- * here. A skill your setup loads can't be unpinned, only turned off here.
- */
-async function setSkill($: EngineInterface, name: string, want: SkillUse) {
-  const isAuto = (await read($, autoSkills)).some(a => a.name === name)
-  const { p } = await editPrefs($, q => ({
-    ...q,
-    pinned: want === 'all' ? (q.pinned.includes(name) || isAuto ? q.pinned : [...q.pinned, name]) : q.pinned.filter(x => x !== name),
-  }))
-  const wasOn = p.pinned.includes(name) || isAuto
+/** Turns a skill on or off in this session only. Its pin stays as it is. */
+async function setHere($: EngineInterface, name: string, isOn: boolean) {
   await update($, sessionSkills, s => ({
     ...s,
     told: false,
-    on: want === 'this' && !isAuto ? [...s.on.filter(x => x !== name), name] : s.on.filter(x => x !== name),
-    // Off only needs saying for a skill that is loaded or was asked for this session.
-    off: want === 'off' && (wasOn || s.on.includes(name)) ? [...s.off.filter(x => x !== name), name] : s.off.filter(x => x !== name),
+    on: isOn ? [...s.on.filter(x => x !== name), name] : s.on.filter(x => x !== name),
+    off: isOn ? s.off.filter(x => x !== name) : [...s.off.filter(x => x !== name), name],
   }))
-  const msg =
-    want === 'all' || (want === 'this' && isAuto)
-      ? isAuto
-        ? `/${name} is on. Your setup loads it in every session.`
-        : `/${name} pinned: Claude loads it in every session, starting with the next one.`
-      : want === 'this'
-        ? `/${name} is on for this session only. Claude reads that with your next message.`
-        : isAuto
-          ? `/${name} is off for this session, from your next message. Your setup still loads it in new sessions.`
-          : `/${name} is off${wasOn ? ', from your next message' : ''}.`
-  $.ui.toast(msg, { place: 'bar', key: 'usage-pin' })
+  const isEvery = (await getPrefs($)).pinned.includes(name) || (await read($, autoSkills)).some(a => a.name === name)
+  $.ui.toast(
+    isOn ? `/${name} is on in this session, from your next message.` : `/${name} is off in this session, from your next message.${isEvery ? ' New sessions keep it.' : ''}`,
+    { place: 'bar', key: 'usage-pin' },
+  )
 }
 
-/** Where a skill runs now, as the Settings list shows it. */
-function skillUse(name: string, pinned: string[], auto: string[], s: { on: string[]; off: string[] }): SkillUse {
-  if (s.off.includes(name)) return 'off'
-  if (pinned.includes(name) || auto.includes(name)) return 'all'
-  return s.on.includes(name) ? 'this' : 'off'
+/** Pins a skill for every session, this one included, or removes the pin and leaves this session as it is. */
+async function togglePin($: EngineInterface, name: string) {
+  const auto = (await read($, autoSkills)).map(a => a.name)
+  const here = await read($, sessionSkills)
+  const { p, next } = await editPrefs($, q => ({ ...q, pinned: q.pinned.includes(name) ? q.pinned.filter(x => x !== name) : [...q.pinned, name] }))
+  const wasOn = isOnHere(name, p.pinned, auto, here)
+  const isPinned = next.pinned.includes(name)
+  if (isPinned && !wasOn) {
+    await update($, sessionSkills, s => ({ ...s, told: false, on: [...s.on, name], off: s.off.filter(x => x !== name) }))
+  } else if (!isPinned && wasOn && !here.on.includes(name)) {
+    await update($, sessionSkills, s => ({ ...s, on: [...s.on, name] }))
+  }
+  $.ui.toast(
+    isPinned ? `/${name} is pinned: Claude loads it in every session, this one included.` : `Pin removed: new sessions no longer load /${name}.${wasOn ? ' It stays on in this one.' : ''}`,
+    { place: 'bar', key: 'usage-pin' },
+  )
 }
 
 /** The note sent with the next message after a skill is set for this session. */
@@ -1343,7 +1337,7 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
       if (verb === 'pin' && !has && skills.length && !skills.some(x => x.name === name)) return `No skill is called ${name}. /band skills lists them.`
       if ((verb === 'pin') === has) return verb === 'pin' ? `/${name} is already pinned.` : `/${name} is not pinned.`
       await togglePin($, name)
-      return verb === 'pin' ? `/${name} pinned: Claude loads it in every session, starting with the next one.` : `/${name} unpinned.`
+      return verb === 'pin' ? `/${name} pinned: Claude loads it in every session, this one included.` : `/${name} unpinned.`
     }
     case 'settings':
       if (chip && !SETTINGS_GROUPS.includes(chip)) return `Name a group: ${SETTINGS_GROUPS.join(', ')}.`
@@ -1412,6 +1406,50 @@ async function fetchVersion($: EngineInterface, url: string) {
   }
 }
 
+/** Runs a command; on Windows a `claude` from npm is a script, which only cmd can start. */
+async function runTool($: EngineInterface, argv: string[], timeoutMs: number) {
+  try {
+    return await $.process.run(argv, { timeoutMs })
+  } catch (err) {
+    if (argv[0] !== 'claude' || /tim(ed|e) ?out/i.test(String(err))) throw err
+    return $.process.run(['cmd', '/c', ...argv], { timeoutMs })
+  }
+}
+
+/** The Claude Code version on this computer, or undefined when `claude` can't be started from here. */
+async function installedClaude($: EngineInterface) {
+  const run = await runTool($, ['claude', '--version'], 10_000).catch(() => undefined)
+  return run?.exitCode === 0 ? /^\d+\.\d+\.\d+/.exec(run.stdout.trim())?.[0] : undefined
+}
+
+/** The Update button: runs the update, then says what happened and what is left to do. */
+async function runUpdate($: EngineInterface, item: { name: string; latest?: string }) {
+  if (await read($, updating)) return
+  await update($, updating, () => item.name)
+  const say = (text: string) => $.ui.toast(text, { place: 'bar', key: 'usage-update' })
+  try {
+    for (const argv of updateSteps(item.name, $.plugin.root)) {
+      const run = await runTool($, argv, 600_000)
+      if (run.exitCode === 0) continue
+      const why = `${run.stderr}\n${run.stdout}`.trim().split(/\r?\n/).filter(Boolean)[0]?.slice(0, 160)
+      return void say(`The update did not finish${why ? `: ${why}` : '.'} You can copy the command and run it yourself.`)
+    }
+    if (item.name !== CLAUDE) {
+      return void say(isFromMarketplace($.plugin.root) ? `cockpit ${item.latest ?? ''} is installed. Restart Claude Code to use it.` : 'cockpit is updated. It reloads by itself.')
+    }
+    const installed = await installedClaude($)
+    const seen = ((await $.store.get('updatesSeen')) ?? {}) as UpdatesSeen
+    const isDone = !!installed && !isNewer(item.latest, installed)
+    await $.store.set('updatesSeen', { ...seen, installed, notOffered: isDone ? undefined : item.latest })
+    say(isDone ? `Claude Code ${installed} is installed. Restart it to use it.` : 'Claude Code found no newer version for this computer yet.')
+  } catch {
+    say('Could not start the update from here. Copy the command and run it in a terminal.')
+  } finally {
+    await update($, updating, () => null)
+    await checkUpdates($).catch(() => undefined)
+  }
+}
+
 /**
  * Compares what runs now with the newest Claude Code (npm) and cockpit (its
  * GitHub repo). The web is asked only when the stored answer is older than
@@ -1424,9 +1462,10 @@ async function checkUpdates($: EngineInterface, force = false) {
   try {
     let seen = ((await $.store.get('updatesSeen')) ?? {}) as UpdatesSeen
     if (force || !seen.checkedAt || Date.now() - seen.checkedAt >= CHECK_EVERY_MS) {
-      const [claude, cockpit] = await Promise.all([fetchVersion($, CLAUDE_LATEST_URL), fetchVersion($, COCKPIT_LATEST_URL)])
+      const channel = await $.settings.read({ key: 'autoUpdatesChannel' }).catch(() => undefined)
+      const [claude, cockpit, installed] = await Promise.all([fetchVersion($, claudeUrl(channel)), fetchVersion($, COCKPIT_LATEST_URL), installedClaude($)])
       if (claude || cockpit) {
-        seen = { checkedAt: Date.now(), claude: claude ?? seen.claude, cockpit: cockpit ?? seen.cockpit }
+        seen = { ...seen, checkedAt: Date.now(), claude: claude ?? seen.claude, cockpit: cockpit ?? seen.cockpit, installed }
         await $.store.set('updatesSeen', seen)
       } else if (force) $.ui.toast('Could not reach the update sources. Check your connection.', { place: 'bar', key: 'usage-updates' })
     }
@@ -1862,7 +1901,7 @@ export const register: Register = on => {
             key={`${from}pin-${sk.name}`}
             plain
             dimColor={!pr.pinned.includes(sk.name)}
-            label={pr.pinned.includes(sk.name) ? '📌 Every session' : 'Pin'}
+            label={pr.pinned.includes(sk.name) ? '📌 Remove pin' : 'Pin'}
             onPress={() => void togglePin($, sk.name)}
           />
         </Box>
@@ -1956,6 +1995,7 @@ export const register: Register = on => {
     const { Box, Text, Button } = $.ui.resolve(e)
     const up = await read($, updates)
     const th = (await getPrefs($)).theme
+    const busy = await read($, updating)
     const recheck = <Button key="upd-check" plain label="Check now" onPress={() => void checkUpdates($, true).catch(() => undefined)} />
     if (!up) return <Box flexDirection="column" gap="xs">{emptyLine(Text, 'no-check', 'No update check yet.')}{recheck}</Box>
     const when = up.checkedAt ? `Checked ${new Date(up.checkedAt).toLocaleString()}.` : 'Could not reach the update sources yet.'
@@ -1965,23 +2005,28 @@ export const register: Register = on => {
           <Text key="upd-min" color="error" weight="semibold">{`The band needs Claude Code ${MIN_CLAUDE} or later. Run claude update, then restart.`}</Text>
         ) : null}
         {up.items.map((x, i) => {
-          const isDue = isNewer(x.latest, x.current)
+          const due = isDue(x, e.surface)
+          const isApps = x.name === CLAUDE && e.surface === 'desktop'
+          const isWaiting = !due && !isApps && isNewer(x.installed, x.current)
           return (
             <Box key={`upd-${i}`} flexDirection="column" gap="xs" paddingTop="sm">
               <Box key={`upd-head-${i}`} flexDirection="row" flexWrap="wrap" gap="sm" alignItems="center">
                 <Text weight="medium">{x.name}</Text>
-                <Text size="caption" tabular color={isDue ? color(th, 'warn', e.surface) : undefined} dimColor={!isDue}>
-                  {isDue ? `${x.current} → ${x.latest}` : x.latest ? `${x.current} · up to date` : `${x.current} · newest unknown`}
+                <Text size="caption" tabular color={due ? color(th, 'warn', e.surface) : undefined} dimColor={!due}>
+                  {due ? `${x.current} → ${x.latest}` : isApps ? `${x.current} · the app's own copy` : isWaiting ? `${x.current} → ${x.installed} is installed: restart Claude Code to use it` : x.latest ? `${x.current} · up to date` : `${x.current} · newest unknown`}
                 </Text>
               </Box>
-              {isDue && x.name.startsWith('cockpit') ? (
+              {isApps ? <Text key="upd-app" size="caption" dimColor>The Claude app updates it together with the app. To check for one: Help › Check for Updates on Windows, Claude › Check for Updates on a Mac.</Text> : null}
+              {due && x.name.startsWith('cockpit') ? (
                 <Box key={`upd-news-${i}`} flexDirection="row" flexWrap="wrap" gap="sm" alignItems="center">
                   <Text size="caption" dimColor>{`What's new: ${CHANGELOG_URL}`}</Text>
                   <Button key="upd-notes" plain label="Copy" onPress={press => void $.ui.copy({ text: CHANGELOG_URL, surface: press.surface })} />
                 </Box>
               ) : null}
-              {isDue ? (
+              {due ? (
                 <Box key={`upd-cmd-${i}`} flexDirection="row" flexWrap="wrap" gap="sm" alignItems="center">
+                  <Button key={`upd-run-${i}`} label={busy === x.name ? 'Updating…' : 'Update now'} onPress={() => void runUpdate($, x)} />
+                  <Text size="caption" dimColor>or run</Text>
                   <Box mono><Text size="caption">{x.command}</Text></Box>
                   <Button key={`upd-copy-${i}`} plain label="Copy" onPress={press => void $.ui.copy({ text: x.command, surface: press.surface })} />
                 </Box>
@@ -1990,7 +2035,7 @@ export const register: Register = on => {
           )
         })}
         <Text key="upd-note" size="caption" dimColor>
-          Run the command in a terminal, then restart Claude Code. To get new cockpit versions by themselves, type /plugin, open Marketplaces, pick cockpit and turn on auto-update. Other plugins: Claude Code does not tell mods their versions, so run claude plugin marketplace update, then claude plugin update with the plugin's name.
+          To get new cockpit versions by themselves, type /plugin, open Marketplaces, pick cockpit and turn on auto-update. Other plugins: Claude Code does not tell mods their versions, so run claude plugin marketplace update, then claude plugin update with the plugin's name.
         </Text>
         <Box key="upd-foot" flexDirection="row" gap="md" alignItems="center">
           <Text size="caption" dimColor>{when}</Text>
@@ -2110,7 +2155,7 @@ export const register: Register = on => {
     const typed = await read($, pinQuery)
     const query = typed.trim().toLowerCase()
     const canUndo = (await read($, undo)).length > 0
-    const idle = await idleChips($, p)
+    const idle = await idleChips($, p, e.surface)
     const { Input } = $.ui.resolve(e)
     const set = (patch: (q: Prefs) => Partial<Prefs>) => () => void changePrefs($, q => withPatch(q, patch(q)))
     const flipIn = (list: string[], v: string) => (list.includes(v) ? list.filter(x => x !== v) : [...list, v])
@@ -2184,29 +2229,26 @@ export const register: Register = on => {
     // Skills: one list, each skill once, with where it runs now.
     const here = await read($, sessionSkills)
     const autoNames = auto.map(a => a.name)
-    const listed = [...new Set([...autoNames, ...p.pinned, ...here.on, ...here.off])]
-    const useOf = (name: string) => skillUse(name, p.pinned, autoNames, here)
+    // By name, so a click never moves a row from under the pointer.
+    const listed = [...new Set([...autoNames, ...p.pinned, ...here.on, ...here.off])].sort((a, b) => a.localeCompare(b))
+    const isOn = (name: string) => isOnHere(name, p.pinned, autoNames, here)
     const sourceOf = (name: string) => {
       const a = auto.find(x => x.name === name)
-      return a ? `your setup (${a.source})` : p.pinned.includes(name) ? 'pinned' : ''
+      return a ? a.source === 'plugin hook' ? 'loaded by a plugin' : `your ${a.source} asks for it when it fits` : p.pinned.includes(name) ? 'pinned: every session' : 'this session only'
     }
-    const everyN = listed.filter(n => useOf(n) === 'all').length
-    const thisN = listed.filter(n => useOf(n) === 'this').length
-    const skillSummary = [everyN && `${everyN} every session`, thisN && `${thisN} this session`].filter(Boolean).join(' · ') || 'none yet'
+    const thisN = listed.filter(isOn).length
+    const skillSummary = [p.pinned.length && `${p.pinned.length} pinned`, listed.length && `${thisN} on now`].filter(Boolean).join(' · ') || 'none yet'
     const skillRow = (name: string, sub: string) => {
-      const use = useOf(name)
-      const opt = (v: SkillUse, label: string) => (
-        <Button key={`sk-${name}-${v}`} plain label={use === v ? `● ${label}` : label} onPress={() => void setSkill($, name, v)}>
-          <Text size="caption" weight={use === v ? 'medium' : 'regular'} color={use === v ? sTint('good') : undefined} dimColor={use !== v}>{use === v ? `● ${label}` : label}</Text>
-        </Button>
-      )
+      const isHere = isOn(name)
+      const isPinned = p.pinned.includes(name)
       return (
         <Box key={`skill-${name}`} flexDirection="column">
           <Text wrap="truncate">{`/${name}  `}<Text size="caption" dimColor>{sub}</Text></Text>
           <Box key={`skill-${name}-use`} flexDirection="row" flexWrap="wrap" columnGap="md">
-            {opt('all', 'Every session')}
-            {opt('this', 'This session')}
-            {opt('off', 'Off')}
+            {pill(`here-${name}`, isHere ? 'On in this session' : 'Off in this session', isHere, () => void setHere($, name, !isHere))}
+            {isPinned || !autoNames.includes(name) ? (
+              <Button key={`sk-pin-${name}`} plain dimColor label={isPinned ? '✕ Remove pin' : '+ Pin for every session'} onPress={() => void togglePin($, name)} />
+            ) : null}
           </Box>
         </Box>
       )
@@ -2365,7 +2407,7 @@ export const register: Register = on => {
         ])}
 
         {group('skills', 'Skills', skillSummary, [
-          note('skills-help', 'Pick where each skill runs: every session, this session only, or off.'),
+          note('skills-help', 'A pinned skill loads in every session. Turning a skill off here keeps its pin, so new sessions still load it. One that your setup loads can be turned off here; to stop it for good, change your CLAUDE.md or that plugin.'),
           ...listed.map(name => skillRow(name, sourceOf(name))),
           <Input
             key="pin-find"
@@ -2512,7 +2554,7 @@ export const register: Register = on => {
       )
     }
     const up = await read($, updates)
-    const pending = up ? up.items.filter(x => isNewer(x.latest, x.current)) : []
+    const pending = up ? up.items.filter(x => isDue(x, e.surface)) : []
     if (shows('updates') && (pending.length || up?.isBelowMinimum)) {
       const n = Math.max(1, pending.length)
       const label = `⬆ ${n} update${n === 1 ? '' : 's'}`
@@ -2777,15 +2819,14 @@ export const register: Register = on => {
     const cols = e.props.bodyColumns ?? 120
     const narrow = cols < 120
     const tight = cols < 70
-    const closeWelcome = async (chosen?: Prefs) => {
-      if (chosen) await savePrefs($, chosen)
+    const closeWelcome = async () => {
       await $.store.set('welcomed', true)
       await update($, welcome, () => false)
     }
     const welcomeRow = showWelcome ? (
       <Box key="welcome" flexDirection="column" gap="xs">
         <Text size="caption" dimColor>
-          {narrow ? '👋 Cockpit is on. Pick a look:' : '👋 Cockpit is on. It shows how much room you have left, what Claude changed, and tips while you type. Pick a look:'}
+          {narrow ? '👋 Cockpit is on. Try a look:' : '👋 Cockpit is on. It shows how much room you have left, what Claude changed, and tips while you type. Try a look, it changes at once:'}
         </Text>
         <Box key="welcome-buttons" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap="md" rowGap="xs">
           {(['minimal', 'balanced', 'everything'] as PresetName[]).map(n => (
@@ -2794,7 +2835,7 @@ export const register: Register = on => {
               plain
               dimColor={pr.preset !== n}
               label={`${pr.preset === n ? '●' : '○'} ${n[0]!.toUpperCase()}${n.slice(1)}`}
-              onPress={() => void closeWelcome(applyPreset(pr, n))}
+              onPress={() => void changePrefs($, q => applyPreset(q, n))}
             />
           ))}
           {pr.preset === 'custom' && !tight ? <Button key="welcome-custom" plain label="● Custom" onPress={() => {}} /> : null}
@@ -2816,8 +2857,13 @@ export const register: Register = on => {
               onPress={() => void (async () => { await $.ui.open({ id: SETTINGS_PANE, title: 'Band settings' }); await closeWelcome() })()}
             />
           )}
-          <Button key="welcome-ok" plain dimColor label="Got it ✕" onPress={() => void closeWelcome()} />
+          <Button key="welcome-ok" plain label="Done ✓" onPress={() => void closeWelcome()} />
         </Box>
+        {tight ? null : (
+          <Text key="welcome-tip" size="caption" dimColor>
+            {isTerminal ? 'Clicks do nothing? Type /tui fullscreen. Change anything later with /band settings.' : 'Change anything later: ▸ on the band, then ⚙ Settings, or type /band settings.'}
+          </Text>
+        )}
       </Box>
     ) : null
 

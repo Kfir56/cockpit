@@ -2,6 +2,25 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.27.0
+
+### Added
+- **Update now**: the Updates view updates Claude Code or cockpit with one click, then says whether to restart. The command to copy is still there.
+- **Remove pin** and **Off in this session** are now two separate buttons. Off keeps the pin, so new sessions still load the skill.
+
+### Changed
+- Pinning a skill turns it on in this session too, not only in new ones.
+- The welcome card stays open while you try the looks, and says where to change things later.
+- Skills in Settings are sorted by name, so a click no longer moves the row under the pointer.
+- A skill that CLAUDE.md names says "asks for it when it fits" instead of "Every session".
+
+### Fixed
+- The desktop app no longer calls its own copy of Claude Code outdated: the app updates that copy itself.
+- After an update, the band says that a restart is needed instead of asking for the update again.
+- The update check follows the `stable` release channel when Claude Code is set to it.
+- A skill that CLAUDE.md says not to use is no longer listed as loaded, and your own skill wins over a plugin's skill of the same name.
+- Skills named in `.claude/CLAUDE.md` are found too.
+
 ## 0.26.5
 
 ### Fixed

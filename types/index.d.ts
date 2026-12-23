@@ -24,7 +24,7 @@ export type Chip = 'context' | 'limits' | 'model' | 'git' | 'turn' | 'time' | 'c
 /** A helper agent at work: its task in a few words, and the kind of agent. */
 export type AgentRow = { id: string; task: string; type: string; startedAt: number }
 /** Something that can be updated: what runs now, the newest seen, and the command that updates it. */
-export type UpdateItem = { name: string; current: string; latest?: string; command: string }
+export type UpdateItem = { name: string; current: string; latest?: string; command: string; /** Already on this computer: a restart brings it in. */ installed?: string }
 /** The last update check: each item, and whether Claude Code is older than the band needs. */
 export type Updates = { checkedAt?: number; items: UpdateItem[]; isBelowMinimum: boolean }
 /** A reply-style plugin that is on, read from its `~/.claude/.<name>-active` flag. */
@@ -183,6 +183,8 @@ declare module 'claude-code' {
       celebrated: string[]
       /** What can be updated (Claude Code, cockpit), from the last check. */
       updates: Updates | null
+      /** The name of the item an update runs for now. */
+      updating: string | null
     }
   }
 }
