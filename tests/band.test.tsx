@@ -1721,7 +1721,7 @@ test('a new session shows the context estimate and the last limits before any re
     stubEngine(on, { store: { lastLimits }, context })
     await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
     const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-    const shown = (await ui.findAll({ type: 'Text', text: /^\d+%$/ })).map(x => x.text)
+    const shown = (await ui.findAll({ type: 'Text', text: /^~?\d+%$/ })).map(x => x.text)
     // The 5h window has reset since, so it starts at 0.
     expect(shown).toEqual(['~12%', '0%', '44%'])
     await ui.press({ key: 'toggle' })
