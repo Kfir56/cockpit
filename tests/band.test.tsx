@@ -2274,6 +2274,9 @@ test('the cost chip adds what the last prompt cost', async ($, on) => {
     await $.turn.complete({ turnId: 't1', durationMs: 5000, reason: 'answer', answer: 'done', isAborted: false })
     const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
     expect((await ui.find({ type: 'Text', text: /last \$/ }))?.text).toMatch(/ · last \$0\.25$/)
+    // The cost is the whole chat's and the prompts only those since it was opened, so no cost per prompt.
+    await ui.press({ key: 'toggle' })
+    expect((await ui.find({ type: 'Text', text: /last prompt \$/ }))?.text).toMatch(/^last prompt \$0\.25( · \$\d+\.\d{2}\/h)?$/)
     await ui.unmount()
   } finally {
     USAGE.cost.usd = 1.5

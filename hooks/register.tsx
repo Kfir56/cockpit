@@ -1205,7 +1205,6 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
   )
 
   const perHour = hereMins >= 5 && u.usd ? u.usd / (hereMins / 60) : undefined
-  const perPrompt = s.turns && u.usd ? u.usd / s.turns : undefined
   const ctxHistory = await read($, history)
   const ev = await read($, env)
   // The skills used now first, then the pinned ones: what each does, in one line.
@@ -1320,7 +1319,7 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
       'd-session',
       'Session',
       `${span(hereMins)} · ${s.turns} prompt${s.turns === 1 ? '' : 's'} · ${s.tools} tool call${s.tools === 1 ? '' : 's'}${topTools.length ? ` (mostly ${topTools.slice(0, 3).map(([n]) => n).join(', ')})` : ''}`,
-      [lastUsd != null && `last prompt ${usd(lastUsd)}`, perHour != null && `${usd(perHour)}/h`, perPrompt != null && `${usd(perPrompt)}/prompt`].filter(Boolean).join(' · ') || undefined,
+      [lastUsd != null && `last prompt ${usd(lastUsd)}`, perHour != null && `${usd(perHour)}/h`].filter(Boolean).join(' · ') || undefined,
     ),
       changesLine,
     ]),

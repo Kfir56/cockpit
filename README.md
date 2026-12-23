@@ -19,9 +19,9 @@ a better prompt before you send it.
 
 *In a terminal*
 
-![An earlier version of the band in the Claude desktop app: context, the 5-hour limit and when it will be full, the last reply, updates, the model, the weekly limit, git and the cache](docs/screenshots/app-band.png)
+![The band in the Claude desktop app with the model picker open: models and thinking levels, and below them context, the 5-hour and weekly limits, the model and git](docs/screenshots/app-band.png)
 
-*In the Claude desktop app (an earlier version)*
+*In the Claude desktop app, with the model picker open*
 
 </div>
 

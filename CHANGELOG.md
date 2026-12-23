@@ -2,6 +2,11 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.35.1
+
+### Fixed
+- In a chat you opened again, the details showed too high a cost per prompt: the cost was the whole chat's, the prompts only those since you reopened it. The line now shows what the last prompt cost and the cost per hour.
+
 ## 0.35.0
 
 ### Added
