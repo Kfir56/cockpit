@@ -3,7 +3,7 @@ import type { EngineInterface, Register, RenderChildren, SessionMeasureInput, Se
 
 import { applyCustom, applyPreset, startingPrefs, withPatch, type PresetName } from './presets'
 import { CARD_LABELS, CARD_SECTIONS, CHIPS, CHIP_HELP, CHIP_ORDER, CHIP_SHORT, DEFAULT_PREFS, RISK_LABELS, normalizePrefs, resetPrefs } from './prefs'
-import { THEME_LABELS, THEME_NAMES, color, roleFor } from './theme'
+import { THEME_LABELS, THEME_NAMES, color, figureColor, roleFor } from './theme'
 import type { Role, ThemeName } from './theme'
 import { IMPROVE_MAX_CHARS, improveRequest } from './improve'
 import { aheadOfClock, weekForecast } from './pace'
@@ -181,6 +181,8 @@ const span = (mins: number) => {
   const d = Math.floor(mins / 1440), hr = Math.floor((mins % 1440) / 60), m = Math.round(mins % 60)
   return d ? `${d}d ${hr}h` : hr ? `${hr}h ${m}m` : `${m}m`
 }
+/** Hours of work: 108h, never 4d 12h, which reads like days on the calendar. */
+const hours = (mins: number) => (mins < 60 ? `${Math.round(mins)}m` : mins < 600 ? `${Math.floor(mins / 60)}h ${Math.round(mins % 60)}m` : `${Math.round(mins / 60)}h`)
 const clockFmt = (ms: number) => {
   const sec = Math.floor(ms / 1000)
   return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`
@@ -265,6 +267,12 @@ async function sessionKey($: EngineInterface, startedAt: number) {
   return path?.split(/[\\/]/).pop() || String(startedAt)
 }
 
+/** The model in use, asked for when the band has not read it yet (a chat that was just reopened). */
+async function modelNow($: EngineInterface) {
+  const id = await $.session.model().catch(() => undefined)
+  return (await read($, model)) ?? (id ? modelName(id) : 'unknown')
+}
+
 async function bankNow($: EngineInterface) {
   const u = await read($, usage)
   if (!u) return
@@ -301,7 +309,7 @@ async function bankNow($: EngineInterface) {
   if (d.usd > 0) {
     const spend = await load<Record<string, DaySpend>>($, 'spend', {})
     const folder = String((await $.session.cwd().catch(() => '')) ?? '').split(/[\\/]/).filter(Boolean).pop()
-    spend[today] = addSpend(spend[today], d.usd, (await read($, model)) ?? 'unknown', folder ?? 'unknown')
+    spend[today] = addSpend(spend[today], d.usd, await modelNow($), folder ?? 'unknown')
     for (const key of Object.keys(spend).sort().slice(0, -60)) delete spend[key]
     await $.store.set('spend', spend)
   }
@@ -389,14 +397,16 @@ async function bankNow($: EngineInterface) {
 async function toCompactWindow($: EngineInterface, u: Usage): Promise<Usage> {
   const b = (await $.session.usage({ breakdown: 'summary' }).catch(() => undefined))?.context.breakdown
   if (!b?.rawMaxTokens) return u
-  // A new session can name the model's full window until Claude replies, so the size last seen for this model stands in.
+  // A new session can name the model's full window until Claude replies, so the size last seen for this model, or else the largest seen for any, stands in.
   const kept = ((await $.store.get('lastWindows')) ?? {}) as Record<string, number>
-  const isCounted = u.context.tokens != null
+  // A reopened chat has its count at once, but the full window until its first reply, as a new session does.
+  const hasReplied = (await read($, turn)).lastMs != null || (u.limits.length > 0 && !u.isLimitsOld)
+  const isCounted = u.context.tokens != null && hasReplied
   if (isCounted && b.model && kept[b.model] !== b.rawMaxTokens) await $.store.set('lastWindows', { ...kept, [b.model]: b.rawMaxTokens })
   if (isCounted && b.rawMaxTokens >= u.context.window) return u
   // Before the first reply, and right after a compact, there is no count yet: Claude Code's own estimate stands in.
   const tokens = u.context.tokens ?? b.totalTokens
-  const window = Math.min(b.rawMaxTokens, u.context.window, (!isCounted && kept[b.model]) || Infinity)
+  const window = Math.min(b.rawMaxTokens, u.context.window, (!isCounted && (kept[b.model] ?? Math.max(0, ...Object.values(kept)))) || Infinity)
   return { ...u, context: { tokens, window, percent: tokens == null ? undefined : (tokens / window) * 100, isEstimate: !isCounted } }
 }
 
@@ -699,6 +709,8 @@ async function editNow($: EngineInterface, f: (p: Prefs) => Prefs) {
   const p = await storedPrefs($)
   const next = f(p)
   if (JSON.stringify(next) !== JSON.stringify(p)) await savePrefs($, next)
+  // Another open session may have saved this already: this one still has to show it.
+  else if (JSON.stringify(next) !== JSON.stringify(await getPrefs($))) await update($, prefs, () => next)
   return { p, next }
 }
 
@@ -1150,11 +1162,11 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
     <Box key="d-changes" flexDirection="row" flexWrap="wrap" gap="sm" alignItems="center">
       <Box width={isPane ? 11 : 10} flexShrink={0}><Text size="caption" dimColor>Changes</Text></Box>
       <Text size="caption" tabular>
-        {changedNow.length ? `✎ ${changedNow.length} file${changedNow.length === 1 ? '' : 's'}${changedPlus || changedMinus ? ` +${changedPlus} −${changedMinus}` : ''}` : 'No changes yet.'}
+        {changedNow.length ? `${changedNow.length} file${changedNow.length === 1 ? '' : 's'}${changedPlus || changedMinus ? ` +${changedPlus} −${changedMinus}` : ''}` : 'No changes yet.'}
       </Text>
-      {smallButton({ Text, Button }, 'card-see', '[see]', () => void $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' }), { dimColor: true })}
+      {smallButton({ Text, Button }, 'card-see', 'See files', () => void $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' }), { dimColor: true })}
       <Text size="caption" color={riskCard.shown.length ? 'error' : undefined} dimColor={!riskCard.shown.length}>
-        {riskCard.shown.length ? `⚠ ${riskCard.shown.join(' · ')}` : riskCard.all.length ? `⚠ ${riskCard.all.join(' · ')} (hidden)` : 'no warnings'}
+        {riskCard.shown.length ? `⚠ ${riskCard.shown.join(' · ')}` : riskCard.all.length ? `⚠ ${riskCard.all.join(' · ')} (hidden)` : '· no warnings'}
       </Text>
     </Box>
   )
@@ -1170,7 +1182,8 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
       <Box width={isPane ? 11 : 10} flexShrink={0}><Text size="caption" dimColor>Context</Text></Box>
       {lead(u.context.percent == null ? undefined : clamp(u.context.percent))}
       <Text size="caption" tabular>{`${u.context.isEstimate ? 'about ' : ''}${k(u.context.tokens)} of ${k(u.context.window)} tokens`}</Text>
-      {ctxHistory.length > 1 ? (
+      {/* A flat line says nothing. */}
+      {Math.max(...ctxHistory) - Math.min(...ctxHistory) >= 5 ? (
         <Box mono><Text size="caption" color={hue(roleFor(clamp(ctxHistory[ctxHistory.length - 1] ?? 0)))}>{sparkline(ctxHistory)}</Text></Box>
       ) : null}
       {isPane ? null : ctxNote}
@@ -1228,12 +1241,12 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
       changesLine,
     ]),
     ...group('today', 'Today', [
-    l && has('today') ? line('d-today', 'Today', `${usd(l.todayUsd)} · ${span(l.todayMins)}`, `last 7 days ${usd(l.weekUsd)} · ${span(l.weekMins)}`) : null,
+    l && has('today') ? line('d-today', 'Today', `${usd(l.todayUsd)} · ${span(l.todayMins)}`, `last 7 days ${usd(l.weekUsd)} · ${hours(l.weekMins)}`) : null,
     l && has('streak')
       ? line(
           'd-streak',
           'Streak',
-          `${isTerminal ? '' : '🔥 '}${l.streak} day${l.streak === 1 ? '' : 's'}`,
+          `${l.streak} day${l.streak === 1 ? '' : 's'}`,
           `records: ${span(l.records.mins)} · ${usd(l.records.usd)} · ${l.records.tools} tools`,
         )
       : null,
@@ -1291,11 +1304,17 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
         {smallButton({ Text, Button }, 'card-insights', 'Insights', () => void $.ui.open({ id: INSIGHTS_PANE, title: 'Insights' }), { dimColor: true })}
         {smallButton({ Text, Button }, 'recap', 'Recap', () => void $.ui.open({ id: RECAP_PANE, title: 'This session' }), { dimColor: true })}
         {smallButton({ Text, Button }, 'prompts', 'Prompts', () => void $.ui.open({ id: PROMPTS_PANE, title: 'Saved prompts' }), { dimColor: true })}
-        {smallButton({ Text, Button }, 'settings', isTerminal ? 'Settings' : '⚙ Settings', () => void $.ui.open({ id: SETTINGS_PANE, title: 'Band settings' }), { dimColor: true })}
+        {smallButton({ Text, Button }, 'settings', 'Settings', () => void $.ui.open({ id: SETTINGS_PANE, title: 'Band settings' }), { dimColor: true })}
         {smallButton({ Text, Button }, 'hide', 'Hide', () => void usageCommand($, 'hide'), { dimColor: true })}
       </Box>
     </Box>,
   ]
+}
+
+/** Opens a pane in front. Opening one that is already there behind another does not raise it, so it is closed first. */
+async function showPane($: EngineInterface, id: string, title: string) {
+  await $.ui.close({ id }).catch(() => undefined)
+  await $.ui.open({ id, title })
 }
 
 async function usageCommand($: EngineInterface, args: string): Promise<string> {
@@ -1327,25 +1346,25 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
       await save(resetPrefs(p, false))
       return 'Settings are back to Balanced. Pinned skills and hidden modes kept; `/band reset all` clears them too.'
     case 'prompts':
-      await $.ui.open({ id: PROMPTS_PANE, title: 'Saved prompts' })
+      await showPane($, PROMPTS_PANE, 'Saved prompts')
       return 'Saved prompts pane opened.'
     case 'recap':
-      await $.ui.open({ id: RECAP_PANE, title: 'This session' })
+      await showPane($, RECAP_PANE, 'This session')
       return 'Session recap opened.'
     case 'insights':
-      await $.ui.open({ id: INSIGHTS_PANE, title: 'Insights' })
+      await showPane($, INSIGHTS_PANE, 'Insights')
       return 'Insights opened.'
     case 'changes':
-      await $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' })
+      await showPane($, CHANGES_PANE, 'Last turn changed')
       return 'Changes pane opened.'
     case 'details':
-      await openDetails($)
+      await showPane($, DETAILS_PANE, 'Details')
       return 'Details pane opened.'
     case 'agents':
-      await $.ui.open({ id: AGENTS_PANE, title: 'Agents' })
+      await showPane($, AGENTS_PANE, 'Agents')
       return 'Agents pane opened.'
     case 'updates':
-      await $.ui.open({ id: UPDATES_PANE, title: 'Updates' })
+      await showPane($, UPDATES_PANE, 'Updates')
       return 'Updates pane opened.'
     case 'pin':
     case 'unpin': {
@@ -1362,13 +1381,15 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
       if (chip && !SETTINGS_GROUPS.includes(chip)) return `Name a group: ${SETTINGS_GROUPS.join(', ')}.`
       // Only the group that was asked for, so it is in sight without scrolling.
       if (chip) await update($, settingsOpen, () => [chip])
-      await $.ui.open({ id: SETTINGS_PANE, title: 'Band settings' })
+      await showPane($, SETTINGS_PANE, 'Band settings')
+      // Once it is drawn, the group asked for moves into sight.
+      if (chip) $.clock.after(200, () => void $.ui.scroll({ in: SETTINGS_PANE, to: { key: `grp-${chip}` }, block: 'start' }).catch(() => undefined))
       return 'Settings pane opened.'
     case 'welcome':
       await update($, welcome, () => true)
       return p.isHidden ? 'The band is hidden, so the welcome card has nowhere to show. Run `/band show` first.' : 'Welcome card shown.'
     case 'skills':
-      await $.ui.open({ id: SKILLS_PANE, title: 'Skills' })
+      await showPane($, SKILLS_PANE, 'Skills')
       return 'Skills pane opened.'
     case 'chips':
       return CHIPS.map(c => `${p.off.includes(c) ? '○' : '●'} ${c}`).join('\n')
@@ -1379,7 +1400,7 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
       const names = ACHIEVEMENTS.filter(a => l.unlocked.includes(a.id)).map(a => `🏅 ${a.name}`)
       return [
         `Today: ${usd(l.todayUsd)} · ${span(l.todayMins)}`,
-        `Last 7 days: ${usd(l.weekUsd)} · ${span(l.weekMins)}`,
+        `Last 7 days: ${usd(l.weekUsd)} · ${hours(l.weekMins)}`,
         `Streak: ${l.streak} day${l.streak === 1 ? '' : 's'}`,
         `Records: ${span(l.records.mins)} session · ${usd(l.records.usd)} session · ${l.records.tools} tool calls`,
         `All time: ${l.lifetime.sessions} sessions · ${l.lifetime.turns} prompts · ${l.lifetime.tools} tool calls · ${usd(l.lifetime.usd)}`,
@@ -1699,6 +1720,7 @@ async function bootNow($: EngineInterface) {
     const t = Date.now()
     await update($, now, () => t)
     await checkBreak($, t)
+    await editPrefs($, p => p).catch(() => undefined) // picks up a change made in another session
     await refillLimits($).catch(() => undefined)
     await Promise.allSettled([refreshModel($), refreshEffort($), refreshGit($), refreshModes($), refreshAgents($)])
     if (t - lastCheck >= CHECK_EVERY_MS) void checkUpdates($).catch(() => undefined)
@@ -2084,16 +2106,19 @@ export const register: Register = on => {
     const change = x.change == null ? '' : x.change === 0 ? 'same as the 7 days before' : `${Math.abs(x.change)}% ${x.change > 0 ? 'more' : 'less'} than the 7 days before`
     const weekLine = endsAt == null ? '' : endsAt > 100 ? 'At this pace the weekly limit runs out before it resets.' : `At this pace you use about ${endsAt}% of the weekly limit by its reset.`
     const rows = [
-      { title: 'By day', list: x.days.map(d => ({ name: dayName(d.key), share: (d.usd / top) * 100, value: usd(d.usd), more: d.mins ? span(d.mins) : '' })) },
+      { title: 'By day', list: x.days.map(d => ({ name: dayName(d.key), share: (d.usd / top) * 100, value: usd(d.usd), more: d.mins && d.mins < 1440 ? hours(d.mins) : '' })) },
       { title: 'By project', list: x.projects.map(p => ({ name: p.name, share: p.percent, value: `${p.percent}%`, more: usd(p.usd) })) },
       { title: 'By model', list: x.models.map(m => ({ name: m.name, share: m.percent, value: `${m.percent}%`, more: usd(m.usd) })) },
     ].filter(g => g.list.length)
-    const total = `${usd(x.usd)} · ${span(x.mins)}`
+    // A day at the cap was counted too high by an old version, so hours would mislead.
+    const total = x.days.some(d => d.mins >= 1440) ? usd(x.usd) : `${usd(x.usd)} · ${hours(x.mins)}`
+    const nameWidth = Math.min(20, Math.max(...rows.flatMap(g => g.list.map(y => y.name.length))) + 1)
     const asText = [
       `Claude Code, last 7 days: ${total}${change ? ` (${change})` : ''}`,
       ...(weekLine ? [weekLine] : []),
       ...rows.flatMap(g => ['', g.title, ...g.list.map(r => `- ${r.name}: ${[r.value, r.more].filter(Boolean).join(' · ')}`)]),
     ].join('\n')
+    const top2 = isTerminal ? 'md' : 'sm' // `sm` is no row in a terminal
     const barOf = (share: number) => {
       const n = share > 0 ? Math.max(1, Math.round(share / 10)) : 0
       const tint = color(th, 'accent', e.surface)
@@ -2109,13 +2134,13 @@ export const register: Register = on => {
         {change ? <Text key="in-change" size="caption" dimColor>{change}</Text> : null}
         {weekLine ? <Text key="in-week" size="caption" color={endsAt! > 100 ? color(th, 'warn', e.surface) : undefined}>{weekLine}</Text> : null}
         {rows.map(g => (
-          <Box key={`in-${g.title}`} flexDirection="column" gap="xs" paddingTop="sm">
+          <Box key={`in-${g.title}`} flexDirection="column" gap="xs" paddingTop={top2}>
             <Text weight="semibold" color={color(th, 'accent', e.surface)}>{g.title}</Text>
             {g.list.map(r => (
               <Box key={`in-${g.title}-${r.name}`} flexDirection="row" gap="sm" alignItems="center">
-                <Box width={16} flexShrink={0}><Text size="caption" wrap="truncate">{r.name}</Text></Box>
+                <Box width={nameWidth} flexShrink={0}><Text size="caption" wrap="truncate" dimColor={!r.share}>{r.name}</Text></Box>
                 {barOf(r.share)}
-                <Text size="caption" tabular>{r.value}</Text>
+                <Box width={Math.max(...g.list.map(y => y.value.length))} flexShrink={0} justifyContent="flex-end"><Text size="caption" tabular dimColor={!r.share}>{r.value}</Text></Box>
                 {r.more ? <Text size="caption" dimColor tabular>{r.more}</Text> : null}
               </Box>
             ))}
@@ -2123,8 +2148,11 @@ export const register: Register = on => {
         ))}
         {x.since ? <Text key="in-since" size="caption" dimColor>{`Projects and models are counted from ${dayName(x.since)}.`}</Text> : null}
         <Text key="in-note" size="caption" dimColor>Dollars are API prices. On a Pro or Max plan they are an estimate, not a bill.</Text>
-        <Box key="in-actions" flexDirection="row" paddingTop="sm">
-          <Button key="in-copy" plain label="Copy as text" onPress={press => void $.ui.copy({ text: asText, surface: press.surface })} />
+        <Box key="in-actions" flexDirection="row" paddingTop={top2}>
+          {smallButton({ Text, Button }, 'in-copy', 'Copy as text', async press => {
+            await $.ui.copy({ text: asText, surface: press.surface })
+            $.ui.toast('Copied.', { place: 'bar', key: 'usage-copy' })
+          }, { weight: 'medium', color: color(th, 'link', e.surface) })}
         </Box>
       </Box>
     )
@@ -2230,8 +2258,8 @@ export const register: Register = on => {
               label={names[i]!}
               onPress={() => void $.prompt.fill({ text: `Explain what you changed in ${c.path} and why` })}
             />
-            {c.added ? <Text size="caption" tabular color="diffAdded">{`+${c.added}`}</Text> : null}
-            {c.removed ? <Text size="caption" tabular color="diffRemoved">{`−${c.removed}`}</Text> : null}
+            {c.added ? <Text size="caption" tabular color="success">{`+${c.added}`}</Text> : null}
+            {c.removed ? <Text size="caption" tabular color="error">{`−${c.removed}`}</Text> : null}
             <Text size="caption" dimColor wrap="truncate-start">{c.path}</Text>
           </Box>
         ))}
@@ -2302,17 +2330,23 @@ export const register: Register = on => {
     const flipIn = (list: string[], v: string) => (list.includes(v) ? list.filter(x => x !== v) : [...list, v])
 
     // A switch drawn as a pill: ● on, ○ off. Pills wrap, so a group stays short.
-    // On is green with a filled dot; off is plain and dim with an empty dot.
+    // On has a coloured dot; off is plain and dim with an empty dot.
     const pill = (key: string, label: string, isOn: boolean, flip: () => void) => (
       <Button key={key.startsWith('preset-') ? key : `set-${key}`} plain label={`${isOn ? '●' : '○'} ${label}`} onPress={flip}>
-        <Text size="caption" weight={isOn ? 'medium' : 'regular'} color={isOn ? sTint('good') : undefined} dimColor={!isOn}>{`${isOn ? '●' : '○'} ${label}`}</Text>
+        <Text size="caption" color={isOn ? sTint('good') : undefined} dimColor={!isOn}>{isOn ? '●' : '○'}</Text>
+        <Text size="caption" weight={isOn ? 'medium' : 'regular'} dimColor={!isOn}>{` ${label}`}</Text>
       </Button>
     )
-    const pills = (key: string, nodes: RenderChildren[]) => (
-      <Box key={key} flexDirection="row" flexWrap="wrap" columnGap="md" rowGap="xs">
-        {nodes}
-      </Box>
-    )
+    // One width for all of a group's switches, so they line up in columns.
+    const pills = (key: string, nodes: RenderChildren[]) => {
+      const longest = Math.max(...nodes.map(n => String((n as { props?: { label?: string } } | null)?.props?.label ?? '').length))
+      const width = Math.min(longest + 4, Math.max(16, (e.props.bodyColumns ?? 60) - 4))
+      return (
+        <Box key={key} flexDirection="row" flexWrap="wrap" rowGap="xs">
+          {nodes.map((n, i) => <Box key={`${key}-${i}`} width={width} flexShrink={0}>{n}</Box>)}
+        </Box>
+      )
+    }
     // A list of ready numbers plus "Custom…", which opens a field for any number from min to max.
     const choose = (
       key: string,
@@ -2441,8 +2475,8 @@ export const register: Register = on => {
           {pill('shown', 'Show the band', !p.isHidden, set(q => ({ isHidden: !q.isHidden })))}
           <Text size="caption" dimColor>Changes save as you click.</Text>
           {canUndo ? (
-            <Button key="undo" plain label="↶ Undo" onPress={() => void undoPrefs($)}>
-              <Text size="caption" weight="medium" color={sTint('link')}>↶ Undo</Text>
+            <Button key="undo" plain label="Undo" onPress={() => void undoPrefs($)}>
+              <Text size="caption" weight="medium" color={sTint('link')}>Undo</Text>
             </Button>
           ) : null}
         </Box>
@@ -2523,7 +2557,7 @@ export const register: Register = on => {
                 {[30, 70, 90].map(v => (
                   <Box key={`pv-${n}-${v}`} flexDirection="row" gap="xs" alignItems="center">
                     {themedBar({ Box, Text }, n, e.surface, v)}
-                    <Text size="caption" weight="medium" tabular color={color(n, roleFor(v), e.surface)}>{`${v}%`}</Text>
+                    <Text size="caption" weight="medium" tabular color={figureColor(n, v, e.surface)}>{`${v}%`}</Text>
                   </Box>
                 ))}
               </Box>
@@ -2566,12 +2600,12 @@ export const register: Register = on => {
           matches.length > 6 ? note('pin-more', `${matches.length - 6} more match. Type more of the name to narrow it down.`) : null,
         ])}
 
-        <Box key="defaults" paddingTop="sm" flexDirection="row" flexWrap="wrap" gap="sm" alignItems="center">
+        <Box key="defaults" paddingTop={sectionTop} flexDirection="column" gap="xs" alignItems="flex-start">
           {smallButton({ Text, Button }, 'set-defaults', armed ? 'Sure? Resets all but pinned skills and hidden modes' : 'Back to defaults', () => {
             if (!armed) return void update($, resetArmed, () => true)
             void update($, resetArmed, () => false)
             void changePrefs($, q => resetPrefs(q, false))
-          }, { dimColor: !armed })}
+          }, armed ? { weight: 'medium', color: sTint('bad') } : { weight: 'medium', color: sTint('link') })}
           <Text size="caption" dimColor>Saved on this computer, kept between sessions.</Text>
         </Box>
       </Box>
@@ -2626,7 +2660,7 @@ export const register: Register = on => {
         <Box key={key} flexDirection="row" gap="xs" alignItems="center" flexShrink={0}>
           <Text size="caption" dimColor>{label}</Text>
           {pct == null || !showBar ? null : bar(pct)}
-          <Text size="caption" weight={strong} tabular color={pct == null ? undefined : hue(roleFor(pct))}>
+          <Text size="caption" weight={strong} tabular color={pct == null ? undefined : figureColor(th, pct, e.surface)}>
             {pct == null ? '–' : `${isEstimate ? '~' : ''}${pct}%`}
           </Text>
           {quiet ? <Text size="caption" dimColor tabular>{quiet}</Text> : null}
@@ -2700,7 +2734,7 @@ export const register: Register = on => {
     const pending = up ? up.items.filter(x => isDue(x, e.surface)) : []
     if (shows('updates') && (pending.length || up?.isBelowMinimum)) {
       const n = Math.max(1, pending.length)
-      const label = `⬆ ${n} update${n === 1 ? '' : 's'}`
+      const label = `↑ ${n} update${n === 1 ? '' : 's'}`
       add(
         2,
         up?.isBelowMinimum ? 0 : 6,
@@ -2720,12 +2754,18 @@ export const register: Register = on => {
     if (shows('changes') && !isRunning && changed.length) {
       const plus = changed.reduce((a, c) => a + (c.added ?? 0), 0)
       const minus = changed.reduce((a, c) => a + (c.removed ?? 0), 0)
-      const label = `${isTerminal ? '✎  ' : '✎ '}${changed.length} file${changed.length === 1 ? '' : 's'}${plus || minus ? ` +${plus} −${minus}` : ''}`
+      const files = `${changed.length} file${changed.length === 1 ? '' : 's'}`
+      const label = `Changed ${files}${plus || minus ? ` +${plus} −${minus}` : ''}`
       add(
         1,
         3,
         label,
-        smallButton({ Text, Button }, 'changes', label, () => void $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' }), { weight: strong }),
+        <Button key="changes" plain label={label} onPress={() => void $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' })}>
+          <Text size="caption" dimColor>{'Changed '}</Text>
+          <Text size="caption" weight={strong}>{files}</Text>
+          {plus || minus ? <Text size="caption" tabular color="success">{` +${plus}`}</Text> : null}
+          {plus || minus ? <Text size="caption" tabular color="error">{` −${minus}`}</Text> : null}
+        </Button>,
         'changes',
       )
     }
@@ -2766,12 +2806,12 @@ export const register: Register = on => {
       add(
         1,
         8,
-        `⎇ ${g.branch}${diff}`,
+        `Git ${g.branch}${diff}`,
         <Box key="git" flexDirection="row" gap="xs" alignItems="center" flexShrink={0}>
-          <Text size="caption" dimColor>⎇</Text>
+          <Text size="caption" dimColor>Git</Text>
           <Text size="caption" weight="medium" wrap="truncate">{g.branch}</Text>
-          {g.added ? <Text size="caption" tabular color="diffAdded">{`+${g.added}`}</Text> : null}
-          {g.removed ? <Text size="caption" tabular color="diffRemoved">{`−${g.removed}`}</Text> : null}
+          {g.added ? <Text size="caption" tabular color="success">{`+${g.added}`}</Text> : null}
+          {g.removed ? <Text size="caption" tabular color="error">{`−${g.removed}`}</Text> : null}
         </Box>,
         'git',
       )
@@ -2793,7 +2833,7 @@ export const register: Register = on => {
       // Warm: replies are cheaper and faster for the minutes shown; orange when it is about to cool.
       const soon = cacheWarm && cacheLeft != null && cacheLeft < 5
       const text = cacheWarm ? (cacheLeft != null ? span(cacheLeft) : 'warm') : u.context.tokens ? `cold, rereads ${k(u.context.tokens)}` : 'cold'
-      add(0, soon ? 3 : 10, `Cache ${text}`, chip('cache', 'Cache', text, soon ? hue('warn') : cacheWarm ? hue('good') : 'inactive'), 'cache')
+      add(0, soon ? 3 : 10, `Cache ${text}`, chip('cache', 'Cache', text, soon ? hue('warn') : cacheWarm ? undefined : 'inactive'), 'cache')
     }
     if (shows('streak') && l && l.streak >= 1) {
       const days = `${l.streak} day${l.streak === 1 ? '' : 's'}`
@@ -2803,7 +2843,7 @@ export const register: Register = on => {
       const text = `${usd(u.usd ?? 0)}${lastUsd != null && isWide ? ` · last ${usd(lastUsd)}` : ''}`
       add(2, 0, `Cost ${text}`, chip('cost', 'Cost', text), 'cost')
     }
-    add(2, 0, '▸', <Button key="toggle" plain dimColor label={open ? '▾' : '▸'} onPress={() => void showDetails()} />, 'toggle')
+    add(2, 0, '▸', smallButton({ Text, Button }, 'toggle', open ? '▾' : '▸', () => void showDetails(), { dimColor: true }), 'toggle')
 
     const budget = Math.max(30, (e.props.bodyColumns ?? 120) - 6)
     const kept = new Set<string>()
@@ -2822,8 +2862,14 @@ export const register: Register = on => {
     const overflow = dropped.length
       ? pr.rows >= 2
         ? (
-            <Box key="row2" flexDirection="row" alignItems="center" justifyContent="flex-end" gap={isTerminal ? 'md' : 'sm'} flexWrap="wrap">
-              {dropped.map(it => it.node)}
+            // Under the first row's halves: meters on the left, the rest on the right.
+            <Box key="row2" flexDirection="row" alignItems="center" justifyContent="space-between" gap="md">
+              <Box key="left2" flexDirection="row" alignItems="center" gap="md" flexWrap="wrap">
+                {dropped.filter(it => it.group === 0).map(it => it.node)}
+              </Box>
+              <Box key="right2" flexDirection="row" alignItems="center" justifyContent="flex-end" gap={isTerminal ? 'md' : 'sm'} flexWrap="wrap" flexShrink={1}>
+                {dropped.filter(it => it.group !== 0).map(it => it.node)}
+              </Box>
             </Box>
           )
         : (
@@ -2876,28 +2922,32 @@ export const register: Register = on => {
     const isSameModel = fit != null && nowModel.startsWith(fit.model)
     const isFit = isSameModel && nowEffort === fit.effort
     const pickerOpen = await read($, picker)
-    const modelRow = fit && !isFit ? (
-      <Box key="hint-model" flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm">
-        <Text size="caption" dimColor>{`Fits: ${fitLabel} (${fit.why})`}</Text>
-        <Button
-          key="model-use"
-          plain
-          label={isSameModel ? `Set thinking to ${fit.effort}` : `Switch to ${fitLabel}`}
-          onPress={() => void switchSession($, { model: isSameModel ? undefined : fit.model, effort: fit.effort }, e.surface)}
-        />
+    const ui2 = { Text, Button }
+    // Everything that acts at once looks the same: the theme's link colour.
+    const action = { weight: strong, color: hue('link') }
+    // Unfolded, the first word of every line sits in one column.
+    const cols = e.props.bodyColumns ?? 120
+    const isLineOnly = pr.oneHint && !(await read($, hintsOpen))
+    const helpLine = (key: string, word: string, nodes: RenderChildren[]) => (
+      <Box key={key} flexDirection="row" gap="sm">
+        <Box width={isLineOnly ? undefined : 8} flexShrink={0}><Text size="caption" dimColor>{word}</Text></Box>
+        <Box flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm" flexShrink={1}>
+          {nodes}
+        </Box>
       </Box>
-    ) : null
+    )
+    const modelRow = fit && !isFit ? helpLine('hint-model', 'Model', [
+      smallButton(ui2, 'model-use', isSameModel ? `Set thinking to ${fit.effort}` : `Switch to ${fitLabel}`, () => void switchSession($, { model: isSameModel ? undefined : fit.model, effort: fit.effort }, e.surface), action),
+      <Text key="model-why" size="caption" dimColor>{fit.why}</Text>,
+    ]) : null
     const imp = await read($, improved)
     const isImproved = imp != null && !imp.isWorking && imp.after === hint.draft.trim()
-    const level = `${cap(nowModel.split(' ')[0] || 'claude')}${nowEffort ? ` · ${nowEffort}` : ''}`
     const improveRow = pr.modelHint && !hint.draft.startsWith('/') && hint.draft.trim().length >= 12 ? (
       <Box key="hint-improve" flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm">
         {isImproved ? <Text size="caption" dimColor>Prompt improved.</Text> : null}
-        {isImproved ? (
-          <Button key="improve-undo" plain label="Undo" onPress={() => undoImprove($)} />
-        ) : (
-          <Button key="improve" plain label={imp?.isWorking ? 'Improving…' : `Improve this prompt for ${level}`} onPress={() => void improveDraft($)} />
-        )}
+        {isImproved
+          ? smallButton(ui2, 'improve-undo', 'Undo', () => undoImprove($), action)
+          : smallButton(ui2, 'improve', imp?.isWorking ? 'Improving…' : 'Improve prompt', () => void improveDraft($), action)}
       </Box>
     ) : null
     const pickerRow = pickerOpen ? (
@@ -2928,48 +2978,29 @@ export const register: Register = on => {
         : undefined
     const armedPlugin = await read($, installArmed)
     const busyWith = await read($, updating)
-    const skillsRow = hint.items.length ? (
-      <Box key="hint-items" flexDirection="row" alignItems="center" gap="sm" flexWrap="wrap">
-        <Text size="caption" dimColor>💡 Fits this prompt:</Text>
-        {hint.items.map(it =>
-          it.kind === 'skill' ? (
-            <Button key={`hint-${it.name}`} plain label={`/${it.name}`} onPress={fillWith(`/${it.name} `, it.name)} />
-          ) : (
-            <Button key={`hint-${it.name}`} plain label={`${it.name} ↗`} onPress={fillWith(`Use ${it.name}: `)} />
-          ),
-        )}
-        <Button key="hint-dismiss" plain dimColor label="✕" onPress={() => update($, hints, h => ({ ...h, items: [] }))} />
-      </Box>
-    ) : null
-    const popularRow = hint.popular ? (
-      <Box key="hint-popular" flexDirection="row" alignItems="center" gap="sm" flexWrap="wrap">
-        <Text size="caption" dimColor>{`Popular for this, and you don't have it: ${hint.popular.name} (${k(hint.popular.installs)} installs)`}</Text>
-        <Button
-          key="popular-install"
-          plain
-          label={busyWith === hint.popular.name ? 'Installing…' : armedPlugin === hint.popular.name ? 'Sure? It loads in every session' : 'Install'}
-          onPress={() => void installPopular($, hint.popular!.name)}
-        />
-        <Button key="popular-no" plain dimColor label="✕" onPress={() => void refusePopular($, hint.popular!.name)} />
-      </Box>
-    ) : null
-    const tipRow = advice?.tip || advice?.add ? (
-      <Box key="hint-advice" flexDirection="column" gap="xs">
-        {advice?.tip ? <Text key="hint-tip" size="caption" dimColor>{`${isTerminal ? '✎  ' : '✎ '}${advice.tip}`}</Text> : null}
-        {advice?.add ? (
-          <Box key="hint-add" flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm">
-            <Button key="advice-add" plain label={`+ ${advice.add}`} onPress={() => addToDraft($, advice.add!)} />
-          </Box>
-        ) : null}
-      </Box>
-    ) : null
+    // On one line only the best fits show; the others wait behind "+N more".
+    const shownItems = isLineOnly ? hint.items.slice(0, cols >= 130 ? 2 : 1) : hint.items
+    const skillsRow = shownItems.length ? helpLine('hint-items', shownItems.some(it => it.kind === 'skill') ? 'Skills' : 'Use', [
+      ...shownItems.map(it =>
+        it.kind === 'skill'
+          ? smallButton(ui2, `hint-${it.name}`, `/${it.name.split(':').pop()}`, fillWith(`/${it.name} `, it.name), { weight: strong })
+          : smallButton(ui2, `hint-${it.name}`, `${it.name} ↗`, fillWith(`Use ${it.name}: `), { weight: strong }),
+      ),
+      smallButton(ui2, 'hint-dismiss', '✕', () => update($, hints, h => ({ ...h, items: [] })), { dimColor: true }),
+    ]) : null
+    const popularRow = hint.popular ? helpLine('hint-popular', 'Popular', [
+      <Text key="popular-name" size="caption">{hint.popular.name}</Text>,
+      <Text key="popular-why" size="caption" dimColor>{`${k(hint.popular.installs)} installs, you don't have it`}</Text>,
+      smallButton(ui2, 'popular-install', busyWith === hint.popular.name ? 'Installing…' : armedPlugin === hint.popular.name ? 'Sure? It loads in every session' : 'Install', () => void installPopular($, hint.popular!.name), action),
+      smallButton(ui2, 'popular-no', '✕', () => void refusePopular($, hint.popular!.name), { dimColor: true }),
+    ]) : null
+    const tipRow = advice?.tip ? helpLine('hint-tip', 'Tip', [<Text key="tip-text" size="caption">{advice.tip}</Text>]) : null
+    const addRow = advice?.add ? helpLine('hint-add', 'Add', [smallButton(ui2, 'advice-add', `+ ${advice.add}`, () => addToDraft($, advice.add!), action)]) : null
     // The most useful first: one click on a skill does more than a tip to read.
-    const helpRows = [skillsRow, popularRow, modelRow, tipRow].filter(Boolean)
-    const isFolded = pr.oneHint && helpRows.length > 1
-    const showAll = !isFolded || (await read($, hintsOpen))
-    const moreHelp = isFolded ? (
-      <Button key="hints-more" plain dimColor label={showAll ? 'less ▴' : `+${helpRows.length - 1} more ▾`} onPress={() => void update($, hintsOpen, v => !v)} />
-    ) : null
+    const helpRows = [skillsRow, popularRow, modelRow, tipRow, addRow].filter(Boolean)
+    const hidden = Math.max(0, helpRows.length - 1) + (skillsRow ? hint.items.length - shownItems.length : 0)
+    const moreHelp = !pr.oneHint || (isLineOnly && !hidden) || !helpRows.length ? null
+      : smallButton(ui2, 'hints-more', isLineOnly ? `+${hidden} more ▾` : 'less ▴', () => void update($, hintsOpen, v => !v), { dimColor: true })
     const hintRow =
       helpRows.length || limitWarn || improveRow || pickerRow ? (
         <Box key="hints" flexDirection="column" gap="xs">
@@ -2977,9 +3008,9 @@ export const register: Register = on => {
           {limitWarn ? (
             <Text key="hint-limit" size="caption" color={hue('warn')}>{`${warnSign}${limitWarn}`}</Text>
           ) : null}
-          {showAll ? helpRows : null}
+          {isLineOnly ? null : helpRows}
           <Box key="hint-line" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap="md" rowGap="xs">
-            {showAll ? null : helpRows[0]}
+            {isLineOnly ? helpRows[0] : null}
             {improveRow}
             {moreHelp}
           </Box>
@@ -2988,7 +3019,6 @@ export const register: Register = on => {
 
     const showWelcome = await read($, welcome)
     // The long caption is ~110 cells; the extra buttons need ~70. Below either, drop them so the card keeps to one line.
-    const cols = e.props.bodyColumns ?? 120
     const narrow = cols < 120
     const tight = cols < 70
     const closeWelcome = async () => {
@@ -2999,43 +3029,21 @@ export const register: Register = on => {
     const welcomeRow = showWelcome ? (
       <Box key="welcome" flexDirection="column" gap="xs">
         <Text size="caption" dimColor>
-          {narrow ? '👋 Cockpit is on. Try a look:' : '👋 Cockpit is on. It shows how much room you have left, what Claude changed, and tips while you type. Try a look, it changes at once:'}
+          {narrow ? 'Cockpit is on. Pick a look:' : 'Cockpit is on. Pick a look, the band changes at once:'}
         </Text>
         <Box key="welcome-buttons" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap="md" rowGap="xs">
-          {(['minimal', 'balanced', 'everything'] as PresetName[]).map(n => (
-            <Button
-              key={`welcome-${n}`}
-              plain
-              dimColor={pr.preset !== n}
-              label={`${pr.preset === n ? '●' : '○'} ${n[0]!.toUpperCase()}${n.slice(1)}`}
-              onPress={() => void changePrefs($, q => applyPreset(q, n))}
-            />
-          ))}
-          {pr.preset === 'custom' && !tight ? <Button key="welcome-custom" plain label="● Custom" onPress={() => {}} /> : null}
-          {canUndoLook ? <Button key="welcome-undo" plain dimColor label="↶ Undo" onPress={() => void undoPrefs($)} /> : null}
-          {tight ? null : (
-            <Button
-              key="welcome-details"
-              plain
-              dimColor
-              label="▸ details"
-              onPress={() => void (async () => { await (isTerminal ? openDetails($) : update($, isOpen, () => true)); await closeWelcome() })()}
-            />
+          {(['minimal', 'balanced', 'everything'] as PresetName[]).map(n =>
+            smallButton(ui2, `welcome-${n}`, `${pr.preset === n ? '●' : '○'} ${n[0]!.toUpperCase()}${n.slice(1)}`, () => void changePrefs($, q => applyPreset(q, n)), pr.preset === n ? { weight: strong } : { dimColor: true }),
           )}
-          {tight ? null : (
-            <Button
-              key="welcome-settings"
-              plain
-              dimColor
-              label="⚙ settings"
-              onPress={() => void (async () => { await $.ui.open({ id: SETTINGS_PANE, title: 'Band settings' }); await closeWelcome() })()}
-            />
-          )}
-          <Button key="welcome-ok" plain label="Done ✓" onPress={() => void closeWelcome()} />
+          {pr.preset === 'custom' && !tight ? smallButton(ui2, 'welcome-custom', '● Custom', () => {}, { weight: strong }) : null}
+          {canUndoLook ? smallButton(ui2, 'welcome-undo', 'Undo', () => void undoPrefs($), { dimColor: true }) : null}
+          {tight ? null : smallButton(ui2, 'welcome-details', 'Details', async () => { await (isTerminal ? openDetails($) : update($, isOpen, () => true)); await closeWelcome() }, { dimColor: true })}
+          {tight ? null : smallButton(ui2, 'welcome-settings', 'Settings', async () => { await $.ui.open({ id: SETTINGS_PANE, title: 'Band settings' }); await closeWelcome() }, { dimColor: true })}
+          {smallButton(ui2, 'welcome-ok', 'Done', () => void closeWelcome(), { weight: strong, color: hue('link') })}
         </Box>
         {tight ? null : (
           <Text key="welcome-tip" size="caption" dimColor>
-            {isTerminal ? 'Clicks do nothing? Type /tui fullscreen. Change anything later with /band settings.' : 'Change anything later: ▸ on the band, then ⚙ Settings, or type /band settings.'}
+            {isTerminal ? 'Clicks do nothing? Type /tui fullscreen. Change anything later with /band settings.' : 'Change anything later: ▸ on the band, then Settings, or type /band settings.'}
           </Text>
         )}
       </Box>

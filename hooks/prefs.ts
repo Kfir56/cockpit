@@ -151,7 +151,7 @@ export function normalizePrefs(raw: unknown, d: Prefs = DEFAULT_PREFS): Prefs {
     rows: r.rows === 1 ? 1 : 2,
     modelHint: bool(r.modelHint, d.modelHint),
     preset: r.preset === 'minimal' || r.preset === 'balanced' || r.preset === 'everything' ? r.preset : 'custom',
-    theme: r.theme === 'calm' || r.theme === 'grape' || r.theme === 'mono' ? r.theme : 'default',  // a saved 'contrast' (removed in 0.13.1) reads as Claude
+    theme: r.theme === 'calm' || r.theme === 'teal' || r.theme === 'grape' || r.theme === 'mono' ? r.theme : 'default',  // a saved 'contrast' (removed in 0.13.1) reads as Claude
     custom: r.custom && typeof r.custom === 'object' ? readLook(r.custom, d) : null,
   }
 }

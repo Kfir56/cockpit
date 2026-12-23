@@ -86,7 +86,7 @@ export type Prefs = {
   /** The preset the chips and typing helpers match; 'custom' once changed by hand. */
   preset: 'minimal' | 'balanced' | 'everything' | 'custom'
   /** Colour theme for the whole mod (band, details card, Settings, panes); red always means danger. */
-  theme: 'default' | 'calm' | 'grape' | 'mono'
+  theme: 'default' | 'calm' | 'teal' | 'grape' | 'mono'
   /** Your own arrangement, kept when a preset replaces it, so Custom brings it back. */
   custom: CustomLook | null
 }

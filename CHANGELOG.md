@@ -2,6 +2,28 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.31.0
+
+### Changed
+- **A calmer look.** Numbers stay plain until they need attention, so a coloured number always means something. The theme colour stays on the meters, the model and the titles.
+- Meters that do not fit the first row now sit under the others, on the left. Git and Changes use a word instead of a symbol.
+- While you type, each line starts with one word (Skills, Model, Tip), in one text size, with shorter labels.
+- Settings: switches line up in columns, and only the dot is coloured.
+- Buttons that act at once share one colour. Ocean uses one blue instead of two. Added lines and the empty part of meters are easier to see on a dark terminal.
+
+### Added
+- **Teal**, a fifth theme.
+- A short "Copied." after Copy as text in Insights.
+
+### Fixed
+- Insights could show more than 24 hours in a day. Longer totals now read in hours.
+- A look or setting changed in one session now reaches the others that are open, within half a minute.
+- The first Context estimate of a new model was far too low.
+- "+N more" counted one line too few.
+- A reopened chat showed its Context against the full window until the first reply.
+- `/band settings`, and the other pane commands, now bring an open pane to the front. `/band settings look` scrolls to that group.
+- Insights counted a reopened chat under "unknown" instead of its model.
+
 ## 0.30.0
 
 ### Added

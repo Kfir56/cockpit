@@ -171,7 +171,7 @@ test('the model chip shows effort, and the suggestion switches the session itsel
 
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect((await ui.find({ type: 'Button', key: 'model' }))?.props.label).toBe('Sonnet 5.5 · medium')
-  expect((await ui.find({ type: 'Text', text: /^Fits: Opus · xhigh/ }))?.text).toMatch(/Opus/)
+  expect(await label(ui, 'model-use')).toBe('Switch to Opus · xhigh')
   await ui.press({ key: 'model-use' })
   expect(ran).toEqual(['/model opus', '/effort xhigh'])
 
@@ -278,7 +278,7 @@ test('a popular plugin installs after a second click, and ✕ stops offering one
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await type()
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect(await ui.find({ type: 'Text', text: /superpowers \(1\.2M installs\)/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^1\.2M installs/ })).toBeDefined()
   await ui.press({ key: 'popular-install' })
   expect(ran).toEqual([])
   expect(await label(ui, 'popular-install')).toMatch(/^Sure\?/)
@@ -301,10 +301,10 @@ test('typing help shows one line, and +N more opens the rest', async ($, on) => 
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect(await ui.find({ type: 'Button', key: 'hint-frontend-design' })).toBeDefined()
   expect(await ui.find({ type: 'Button', key: 'improve' })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /^✎/ })).toBe(undefined)
+  expect(await ui.find({ type: 'Box', key: 'hint-tip' })).toBe(undefined)
   expect(await label(ui, 'hints-more')).toMatch(/^\+\d more/)
   await ui.press({ key: 'hints-more' })
-  expect(await ui.find({ type: 'Text', text: /^✎/ })).toBeDefined()
+  expect(await ui.find({ type: 'Box', key: 'hint-tip' })).toBeDefined()
   expect(await label(ui, 'hints-more')).toBe('less ▴')
   await ui.unmount()
 })
@@ -323,6 +323,36 @@ test('what a session costs is counted under its model and folder, and Insights s
   expect(await p.find({ type: 'Text', text: 'shop' })).toBeDefined()
   await p.press({ key: 'in-copy' })
   expect(copied[0]).toContain('- Opus 5.5: 100% · $1.50')
+  await p.unmount()
+})
+
+test('a reopened chat measures its context against the size last seen, as an estimate', async ($, on) => {
+  const limits = USAGE.rateLimits
+  USAGE.rateLimits = []
+  try {
+    const live: Record<string, unknown> = { welcomed: true, lastWindows: { 'Opus 5.5': 400000 } }
+    stubEngine(on, { live, context: { tokens: 90000, window: 1000000, breakdown: { model: 'Opus 5.5', rawMaxTokens: 1000000, totalTokens: 90000 } } })
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    expect((await ui.find({ type: 'Text', text: /^~?\d+%$/ }))?.text).toBe('~23%')
+    // The full window is not kept as the size to measure against.
+    expect(live.lastWindows).toEqual({ 'Opus 5.5': 400000 })
+    await ui.unmount()
+  } finally {
+    USAGE.rateLimits = limits
+  }
+})
+
+test('a look picked in one session reaches another that is open', async ($, on) => {
+  const live: Record<string, unknown> = { welcomed: true, days: {} }
+  stubEngine(on, { live, ownClock: true })
+  const clock = mock.clock(on, { now: Date.now() })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  // Another session saves a change to the same store.
+  live.prefs = { ...(live.prefs as object), theme: 'teal' }
+  await clock.advance(31_000)
+  const p = await pane($, 'usage-settings')
+  expect((await p.find({ type: 'Text', text: 'On the band' }))?.props.color).toBe(THEMES.teal.accent)
   await p.unmount()
 })
 
@@ -415,7 +445,7 @@ test('Fable is in the picker, and on Fable the model hint stays quiet', async ($
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.prompt.edit({ origin: { kind: 'person' }, text: '', cursor: 0, start: 0, end: 0, inputText: 'x' })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect(await ui.find({ type: 'Text', text: /^Fits:/ })).toBe(undefined)
+  expect(await ui.find({ type: 'Button', key: 'model-use' })).toBe(undefined)
   await ui.press({ key: 'model' })
   await ui.press({ key: 'pick-model-fable' })
   expect(ran).toEqual(['/model fable'])
@@ -495,7 +525,7 @@ test('after a turn edits files, a chip opens what changed', async ($, on) => {
   await $.tool.call({ tool: 'Edit', file_path: '/repo/src/app.ts', old_string: 'a', new_string: 'b' })
   await $.turn.complete({ turnId: 't1', durationMs: 5000, reason: 'answer', answer: 'done', isAborted: false })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect((await ui.find({ type: 'Button', key: 'changes' }))?.props.label).toBe('✎ 1 file +7 −2')
+  expect((await ui.find({ type: 'Button', key: 'changes' }))?.props.label).toBe('Changed 1 file +7 −2')
   await ui.unmount()
   const p = await pane($, 'usage-changes')
   await p.press({ key: 'chg-review' })
@@ -537,7 +567,7 @@ test('a vague draft gets a tip', async ($, on) => {
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.prompt.edit({ origin: { kind: 'person' }, text: '', cursor: 0, start: 0, end: 0, inputText: 'x' })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect((await ui.find({ type: 'Text', text: /^✎/ }))?.text).toBe('✎ Say what is wrong and what it should do instead')
+  expect((await ui.find({ type: 'Text', text: /^Say what/ }))?.text).toBe('Say what is wrong and what it should do instead')
   await ui.unmount()
 })
 
@@ -738,7 +768,7 @@ test('newer Claude Code and cockpit show as updates, with the command to copy', 
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect((await ui.find({ type: 'Text', text: '⬆ 2 updates' }))?.props.color).toBe('suggestion')
+  expect((await ui.find({ type: 'Text', text: '↑ 2 updates' }))?.props.color).toBe('suggestion')
   await ui.press({ key: 'updates' })
   expect(opened).toContain('usage-updates')
   await ui.unmount()
@@ -831,7 +861,7 @@ test('a Claude Code older than the band needs shows a red chip', async ($, on) =
   stubEngine(on, { claude: '2.1.340' })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect((await ui.find({ type: 'Text', text: '⬆ 1 update' }))?.props.color).toBe('error')
+  expect((await ui.find({ type: 'Text', text: '↑ 1 update' }))?.props.color).toBe('error')
   await ui.unmount()
 })
 
@@ -1076,7 +1106,7 @@ test('the welcome card shows once, and a preset click stores it', async ($, on) 
   stubEngine(on, { sets, store: NOWELCOME })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   let ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect(await ui.find({ type: 'Text', text: '👋 Cockpit is on.', match: 'prefix' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'Cockpit is on.', match: 'prefix' })).toBeDefined()
   expect((await ui.find({ type: 'Button', key: 'welcome-balanced' }))?.props.label).toBe('● Balanced')
   expect(await ui.find({ type: 'Button', key: 'welcome-custom' })).toBe(undefined)
   expect((await ui.find({ type: 'Text', text: '$1.50' }))).toBe(undefined)
@@ -1102,13 +1132,13 @@ test('Done hides the welcome card for good, and /band welcome brings it back', a
   stubEngine(on, { store: NOWELCOME })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   let ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect((await ui.find({ type: 'Button', key: 'welcome-ok' }))?.props.label).toBe('Done ✓')
+  expect((await ui.find({ type: 'Button', key: 'welcome-ok' }))?.props.label).toBe('Done')
   await ui.press({ key: 'welcome-ok' })
   expect(await ui.find({ type: 'Button', key: 'welcome-ok' })).toBe(undefined)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   expect(await ui.find({ type: 'Button', key: 'welcome-ok' })).toBe(undefined)
   await $.command.run({ command: 'band', args: 'welcome' })
-  expect((await ui.find({ type: 'Button', key: 'welcome-ok' }))?.props.label).toBe('Done ✓')
+  expect((await ui.find({ type: 'Button', key: 'welcome-ok' }))?.props.label).toBe('Done')
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   expect(await ui.find({ type: 'Button', key: 'welcome-ok' })).toBe(undefined)
 })
@@ -1143,10 +1173,10 @@ test('the welcome card drops its extra buttons on a narrow band and uses the lon
   expect(await narrow.find({ type: 'Button', key: 'welcome-settings' })).toBe(undefined)
   expect((await narrow.find({ type: 'Text', text: 'Context' }))?.text).toBe('Context')
   const mid = await at(100)
-  expect(await mid.find({ type: 'Text', text: 'tips while you type', match: 'contains' })).toBe(undefined)
+  expect(await mid.find({ type: 'Text', text: 'the band changes at once', match: 'contains' })).toBe(undefined)
   expect(await mid.find({ type: 'Button', key: 'welcome-details' })).toBeDefined()
   const wide = await at(130)
-  expect(await wide.find({ type: 'Text', text: 'tips while you type', match: 'contains' })).toBeDefined()
+  expect(await wide.find({ type: 'Text', text: 'the band changes at once', match: 'contains' })).toBeDefined()
 })
 
 test('every chip has help', async ($, on) => {
@@ -1279,7 +1309,7 @@ test('at phone width the band uses short labels and the card keeps its notes and
   expect(await ui.find({ type: 'Text', text: 'Context' })).toBe(undefined)
   await ui.press({ key: 'toggle' })
   expect(await ui.find({ type: 'Text', text: '/band stats · /band skills · /band settings' })).toBe(undefined)
-  expect((await ui.find({ type: 'Button', key: 'settings' }))?.props.label).toBe('⚙ Settings')
+  expect((await ui.find({ type: 'Button', key: 'settings' }))?.props.label).toBe('Settings')
   // the cost-rate note stays on the card (its value drifts with the test clock, so match its shape)
   expect((await ui.find({ type: 'Text', text: /^\$\d+\.\d{2}\/h/ }))?.text).toMatch(/\/h/)
   await ui.unmount()
@@ -1514,7 +1544,7 @@ test('a hidden bypass warning comes back when the mode changes and returns withi
 
 test('every theme keeps red for danger', async () => {
   for (const t of THEME_NAMES) for (const s of ['desktop', 'terminal']) expect(color(t, 'bad', s)).toBe('error')
-  expect(THEME_NAMES).toEqual(['default', 'calm', 'grape', 'mono'])
+  expect(THEME_NAMES).toEqual(['default', 'calm', 'teal', 'grape', 'mono'])
   // Named keys only, no hex.
   for (const t of THEME_NAMES) for (const v of Object.values(THEMES[t])) expect(v === undefined || /^[A-Za-z]+$/.test(v)).toBe(true)
 })
@@ -1550,7 +1580,7 @@ test('picking a theme in Settings saves it', async ($, on) => {
   expect(await p.find({ type: 'Text', text: 'theme: Ocean, two rows, full labels' })).not.toBe(undefined)
   // one line per theme, each in its own colours
   const colours = async (v: RegExp) => (await p.findAll({ type: 'Text', text: v })).map(x => x.props.color)
-  expect(await colours(/^30%$/)).toEqual(THEME_NAMES.map(n => THEMES[n].good))
+  expect(await colours(/^30%$/)).toEqual(THEME_NAMES.map(() => undefined))
   expect(await colours(/^70%$/)).toEqual(THEME_NAMES.map(n => THEMES[n].warn))
   expect(await colours(/^90%$/)).toEqual(THEME_NAMES.map(() => 'error'))
   await p.unmount()
@@ -1597,9 +1627,9 @@ test('the default theme draws green, orange and red values', async ($, on) => {
     for (const surface of ['desktop', 'terminal'] as const) {
       // The app fills boxes; a terminal draws thin lines.
       const isLine = surface === 'terminal'
-      const track = isLine ? 'userMessageBackground' : 'promptBorder'
+      const track = isLine ? 'subtle' : 'promptBorder'
       const ui = await $.ui.mount({ ...BAND, surface })
-      expect((await ui.find({ type: 'Text', text: '30%' }))?.props.color).toBe('success')
+      expect((await ui.find({ type: 'Text', text: '30%' }))?.props.color).toBe(undefined)
       expect((await ui.find({ type: 'Text', text: '70%' }))?.props.color).toBe('warning')
       expect((await ui.find({ type: 'Text', text: '90%' }))?.props.color).toBe('error')
       const fills = isLine
@@ -1611,7 +1641,7 @@ test('the default theme draws green, orange and red values', async ($, on) => {
     }
     const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
     await $.turn.start({ text: 'go', turnId: 't1' })
-    expect((await ui.find({ type: 'Text', text: '⬆ 1 update' }))?.props.color).toBe('suggestion')
+    expect((await ui.find({ type: 'Text', text: '↑ 1 update' }))?.props.color).toBe('suggestion')
     expect((await ui.find({ type: 'Text', text: /^0:0\d$/ }))?.props.color).toBe('claude')
     await ui.unmount()
   } finally {
@@ -1658,7 +1688,7 @@ test('Improve rewrites the draft for the model in use, and Undo brings it back',
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.prompt.edit({ origin: { kind: 'person' }, text: '', cursor: 0, start: 0, end: 0, inputText: 'x' })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect((await ui.find({ type: 'Button', key: 'improve' }))?.props.label).toMatch(/^Improve this prompt for Opus/)
+  expect((await ui.find({ type: 'Button', key: 'improve' }))?.props.label).toMatch(/^Improve prompt/)
   expect(asked.length).toBe(0)
   await ui.press({ key: 'improve' })
   expect(asked.length).toBe(1)
@@ -1670,7 +1700,7 @@ test('Improve rewrites the draft for the model in use, and Undo brings it back',
   answer = { isAnswered: false, reason: 'aborted', usage: {} }
   await ui.press({ key: 'improve' })
   expect(box).toBe('fix the login page it is broken')
-  expect((await ui.find({ type: 'Button', key: 'improve' }))?.props.label).toMatch(/^Improve this prompt/)
+  expect((await ui.find({ type: 'Button', key: 'improve' }))?.props.label).toMatch(/^Improve prompt/)
   await ui.unmount()
 })
 
@@ -1703,9 +1733,9 @@ test('settings switches are green when on and plain when off', async ($, on) => 
   stubEngine(on, { store: { prefs: { off: ['git'] } } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const p = await pane($, 'usage-settings')
-  expect((await p.find({ type: 'Text', text: '● Context' }))?.props.color).toBe('success')
-  expect((await p.find({ type: 'Text', text: '○ Git' }))?.props.color).toBe(undefined)
-  expect((await p.find({ type: 'Text', text: '○ Git' }))?.props.dimColor).toBe(true)
+  expect((await p.find({ type: 'Text', text: '●' }))?.props.color).toBe('success')
+  expect((await p.find({ type: 'Text', text: '○' }))?.props.color).toBe(undefined)
+  expect((await p.find({ type: 'Text', text: '○' }))?.props.dimColor).toBe(true)
   await p.unmount()
 })
 
@@ -1862,11 +1892,11 @@ test('a theme colours Settings, the details card and the model chip, not just th
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const p = await pane($, 'usage-settings')
   expect((await p.find({ type: 'Text', text: 'On the band' }))?.props.color).toBe(THEMES.grape.accent)
-  expect((await p.find({ type: 'Text', text: '● Context' }))?.props.color).toBe(THEMES.grape.good)
+  expect((await p.find({ type: 'Text', text: '●' }))?.props.color).toBe(THEMES.grape.good)
   await p.unmount()
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect((await ui.find({ type: 'Text', text: /^Opus 5\.5/ }))?.props.color).toBe(THEMES.grape.accent)
-  expect((await ui.find({ type: 'Text', text: '31%' }))?.props.color).toBe(THEMES.grape.good)
+  expect((await ui.find({ type: 'Text', text: '31%' }))?.props.color).toBe(undefined)
   await ui.unmount()
 })
 
@@ -2150,7 +2180,7 @@ test('one file outside the repository does not hide the line counts of the rest'
   for (const file_path of ['/repo/src/app.ts', '/home/me/plan.md']) await $.tool.call({ tool: 'Edit', file_path, old_string: 'a', new_string: 'b' })
   await $.turn.complete({ turnId: 't1', durationMs: 5000, reason: 'answer', answer: 'done', isAborted: false })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect(await label(ui, 'changes')).toBe('✎ 2 files +7 −2')
+  expect(await label(ui, 'changes')).toBe('Changed 2 files +7 −2')
   await ui.unmount()
 })
 
@@ -2296,7 +2326,7 @@ test('without Node on the computer the band still draws and knows its own versio
   stubEngine(on, { latest: { claude: '2.1.353', cockpit: '99.0.0' }, run: e => (e.argv[0] === 'node' ? { deny: 'cannot start node' } : undefined) })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect(await ui.find({ type: 'Text', text: '⬆ 1 update' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '↑ 1 update' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: '31%' })).toBeDefined()
   await ui.unmount()
 })
