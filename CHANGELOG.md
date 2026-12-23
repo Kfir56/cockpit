@@ -2,6 +2,16 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.35.2
+
+### Fixed
+- **Several sessions open at once no longer lose each other's numbers.** They share one saved file, and two sessions saving at the same moment could drop one's cost and time from Today, All time and Insights. Each save now starts from what is stored at that moment. The same goes for saved prompts, plugins you refused and suggestion picks.
+- When saving fails halfway (many sessions saving together), the same cost is no longer added twice.
+- "Improve prompt" stands first on its line. A suggestion that arrived late could push it aside just as you clicked.
+- A prompt pasted in the first second of a new session gets its Improve button and suggestions. Before, they waited for one more key.
+- Many sessions started together no longer show a red "session.start hook skipped" line when the saved file is busy: cockpit tries again.
+- Chats with hundreds of helper agents no longer make the saved file grow without end.
+
 ## 0.35.1
 
 ### Fixed
