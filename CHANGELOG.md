@@ -2,6 +2,12 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.34.1
+
+### Fixed
+- `/band show` said `Band shown.` even when nothing was on screen. It now says what is in the way: the band is folded (Ctrl+X, then Ctrl+A), a survey has its place, there are no usage numbers yet, or the session has no screen to draw on.
+- A bare `/band` no longer hides a band you already can't see. It tells you how to get it back.
+
 ## 0.34.0
 
 ### Added
