@@ -2,7 +2,7 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## 0.32.0
+## 0.33.0
 
 ### Added
 - **Your own chip order**: Settings, On the band, **Change the order**. The first chip is leftmost, and the last ones move first when the band runs out of room.
@@ -11,6 +11,15 @@ All notable changes to cockpit. Format follows [Keep a Changelog](https://keepac
 
 ### Fixed
 - The help for Context still said green means fine. Numbers are plain until they need attention.
+
+## 0.32.0
+
+### Added
+- **Did Claude really test it?** After a code change, the band says `not tested`, `tests passed` or `tests failed`. It reads the commands Claude ran, not what Claude says. A new edit makes an old pass `not tested` again, and a failure hidden by a pipe (`npm test | tail`) still shows as failed when the output names it.
+- **What each helper agent uses**: `/band agents` now also lists its model, thinking level, tokens, share of its context and estimated cost.
+
+### Changed
+- The Compact button and automatic compacting now ask the summary to keep your instructions and corrections word for word, decisions with their reasons, and what is still open.
 
 ## 0.31.1
 

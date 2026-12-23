@@ -10,6 +10,7 @@ import { IMPROVE_MAX_CHARS, improveRequest } from './improve'
 import { aheadOfClock, weekForecast } from './pace'
 import { addSpend, insightsOf, weekEndsAt } from './insights'
 import { risksOf } from './risk'
+import { TESTED_HELP, TESTED_SHORT, endOf, isCode, isTestRun } from './checks'
 import { adviceFor } from './advice'
 import { isBigJob, pickModel } from './fit'
 import { CONNECTOR_INFO, askedSkills, suggest } from './suggest'
@@ -65,6 +66,7 @@ const serversUsed = atom({ plugin: 'cockpit', key: 'serversUsed' } as const, [])
 const connectorsOpen = atom({ plugin: 'cockpit', key: 'connectorsOpen' } as const, false)
 const turnFiles = atom({ plugin: 'cockpit', key: 'turnFiles' } as const, [])
 const lastTurn = atom({ plugin: 'cockpit', key: 'lastTurn' } as const, [])
+const tested = atom({ plugin: 'cockpit', key: 'tested' } as const, null)
 const saved = atom({ plugin: 'cockpit', key: 'saved' } as const, [])
 const risks = atom({ plugin: 'cockpit', key: 'risks' } as const, [])
 const BYPASS_LABEL = 'bypass permissions on'
@@ -101,7 +103,7 @@ const updates = atom({ plugin: 'cockpit', key: 'updates' } as const, null)
 const installArmed = atom({ plugin: 'cockpit', key: 'installArmed' } as const, null)
 const hintsOpen = atom({ plugin: 'cockpit', key: 'hintsOpen' } as const, false)
 const updating = atom({ plugin: 'cockpit', key: 'updating' } as const, null)
-const agents = atom({ plugin: 'cockpit', key: 'agents' } as const, [])
+const agents = atom({ plugin: 'cockpit', key: 'agents' } as const, [], { shape: 'agents-2' })
 
 // ---- constants ----
 const SKILLS_PANE = 'usage-skills'
@@ -761,7 +763,7 @@ async function refreshAgents($: EngineInterface, doneId?: string) {
   const all = await $.agent.list()
   const rows = all
     .filter(a => (a.status === 'running' || a.status === 'pending') && a.id !== doneId)
-    .map(a => ({ id: a.id, task: a.description || a.type, type: a.type, startedAt: a.startTime }))
+    .map(a => ({ id: a.id, task: a.description || a.type, type: a.type, startedAt: a.startTime, model: a.model, effort: a.effort == null ? undefined : String(a.effort), tokens: a.tokenCount, window: a.contextWindowSize, usd: a.cost?.usd }))
   await update($, agents, () => rows)
 }
 
@@ -778,8 +780,11 @@ async function refreshUsage($: EngineInterface) {
   if (u) await remember($, toUsage(u, prev?.startedAt ?? u.startedAt))
 }
 
+/** What people say a summary loses. */
+const COMPACT_KEEP = "Keep word for word: the person's instructions, corrections and constraints that still apply. Also keep decisions with their reasons, the files changed, which tests ran after the last change and how they ended, and what is still open."
+
 async function compactNow($: EngineInterface) {
-  const done = await $.session.compact()
+  const done = await $.session.compact({ instructions: COMPACT_KEEP })
   await refreshUsage($)
   return done
 }
@@ -1654,7 +1659,7 @@ let sentNow = { text: '', at: 0 }
 const isPerson = (kind?: string) => kind == null || ['composer', 'bridge', 'sdk', 'unclassified'].includes(kind)
 
 /** Risky calls that were allowed and started, by call id. */
-const ranRisky = new Set<string>()
+const ranCalls = new Set<string>()
 
 /** The risks in a call that the person asked to be asked about. */
 const risksToAsk = (p: Prefs, tool: string, input: unknown) =>
@@ -1914,7 +1919,8 @@ export const register: Register = on => {
 
   // Heard only for a call that was allowed, so a refused one can be told from one that failed.
   on('tool.run', ($, e, next) => {
-    if (e.tool_use_id && risksOf(e.tool, e as unknown as Record<string, unknown>).length) ranRisky.add(e.tool_use_id)
+    const input = e as unknown as Record<string, unknown>
+    if (e.tool_use_id && (risksOf(e.tool, input).length || isTestRun(input.command))) ranCalls.add(e.tool_use_id)
     return next(e)
   }).catch(($, e, next) => next(e))
 
@@ -1975,9 +1981,17 @@ export const register: Register = on => {
     const server = /^mcp__(.+?)__/.exec(e.tool)?.[1]
     if (server) await update($, serversUsed, xs => (xs.includes(server) ? xs : [...xs, server]))
     const r = await next(e)
-    const hasRun = e.tool_use_id != null && ranRisky.delete(e.tool_use_id)
+    const hasRun = e.tool_use_id != null && ranCalls.delete(e.tool_use_id)
     // Refused, so nothing happened: take back the warnings this call added.
     if (found.length && !hasRun && (r.deny != null || r.isError)) await update($, risks, xs => xs.filter(l => before.includes(l) || !found.includes(l)))
+    if (file && isCode(file) && r.deny == null && !r.isError) await update($, tested, () => 'none' as const)
+    // An error on a call that never ran is a refusal, not a failed test.
+    if (isTestRun(input.command) && r.deny == null && (hasRun || !r.isError)) {
+      const out = (r.result ?? {}) as { stdout?: unknown; stderr?: unknown }
+      const text = [r.text, out.stdout, out.stderr].filter(x => typeof x === 'string').join('\n')
+      const end = input.run_in_background === true ? ('unclear' as const) : endOf(input.command, r.isError === true, text)
+      await update($, tested, () => end)
+    }
     return r
   }).catch(($, e, next) => next(e)) // a counter never blocks a tool call
 
@@ -2242,7 +2256,15 @@ export const register: Register = on => {
         {rows.map(a => (
           <Box key={`agent-${a.id}`} flexDirection="row" flexWrap="wrap" gap="sm" alignItems="center">
             <Text size="caption">{a.task}</Text>
-            <Text size="caption" dimColor tabular>{`${a.type} · ${span(minsUntil(t, a.startedAt))}`}</Text>
+            <Text size="caption" dimColor tabular>
+              {[
+                a.type,
+                span(minsUntil(t, a.startedAt)),
+                a.model && `${modelName(a.model)}${a.effort ? ` ${a.effort}` : ''}`,
+                a.tokens && `${Math.round(a.tokens / 1000)}k tokens${a.window ? ` (${Math.round((100 * a.tokens) / a.window)}% of its context)` : ''}`,
+                a.usd && `~${usd(a.usd)}`,
+              ].filter(Boolean).join(' · ')}
+            </Text>
           </Box>
         ))}
       </Box>
@@ -2254,8 +2276,10 @@ export const register: Register = on => {
     const changes = await read($, lastTurn)
     if (!changes.length) return emptyLine(Text, 'no-changes', 'No changes yet.')
     const names = changes.map(c => c.path.split(/[\\/]/).pop() ?? c.path)
+    const test = changes.some(c => isCode(c.path)) ? await read($, tested) : null
     return (
       <Box flexDirection="column" gap="xs">
+        {test ? <Text key="chg-tested" size="caption" color={test === 'failed' ? 'error' : undefined}>{TESTED_HELP[test]}</Text> : null}
         <Text size="caption" dimColor>Click a file to ask about it.</Text>
         {changes.map((c, i) => (
           <Box key={`chg-${i}`} flexDirection="row" flexWrap="wrap" gap="sm" alignItems="center">
@@ -2800,6 +2824,7 @@ export const register: Register = on => {
       const plus = changed.reduce((a, c) => a + (c.added ?? 0), 0)
       const minus = changed.reduce((a, c) => a + (c.removed ?? 0), 0)
       const files = `${changed.length} file${changed.length === 1 ? '' : 's'}`
+      const test = changed.some(c => isCode(c.path)) ? await read($, tested) : null
       const label = `Changed ${files}${plus || minus ? ` +${plus} −${minus}` : ''}`
       add(
         1,
@@ -2813,6 +2838,8 @@ export const register: Register = on => {
         </Button>,
         'changes',
       )
+      // Its own chip, so on a full band it gives way before the model or the cost. A failure does not.
+      if (test) add(1, test === 'failed' ? 3 : 8, TESTED_SHORT[test], smallButton({ Text, Button }, 'tested', TESTED_SHORT[test], () => void $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' }), test === 'failed' ? { color: 'error' } : { dimColor: true }), 'tested')
     }
     if (shows('model') && mdl) {
       const eff = await read($, effortNow)
@@ -2894,11 +2921,11 @@ export const register: Register = on => {
     const isArranged = pr.order.length > 0
     if (isArranged) {
       const order = fullOrder(pr.order)
-      const chipOf = (key: string) => (CHIPS.includes(key as Chip) ? key as Chip : key === 'ctx' || key === 'compact' ? 'context' : key.startsWith('mode-') ? 'modes' : ['turns', 'tools', 'files'].includes(key) ? 'counts' : 'limits')
+      const chipOf = (key: string) => (CHIPS.includes(key as Chip) ? key as Chip : key === 'ctx' || key === 'compact' ? 'context' : key === 'tested' ? 'changes' : key.startsWith('mode-') ? 'modes' : ['turns', 'tools', 'files'].includes(key) ? 'counts' : 'limits')
       const place = (it: Item) => (it.key === 'toggle' ? -1 : order.indexOf(chipOf(it.key)))
       items.sort((a, b) => place(a) - place(b))
-      // A warning always has room.
-      for (const it of items) it.prio = it.key === 'risk' ? 0 : place(it) + 1
+      // A warning always has room, and so do failed tests.
+      for (const it of items) it.prio = it.key === 'risk' || (it.key === 'tested' && it.prio === 3) ? 0 : place(it) + 1
     }
     const isLeft = (it: Item) => (isArranged ? it.key !== 'toggle' : it.group === 0)
 
@@ -2915,7 +2942,9 @@ export const register: Register = on => {
       ordered.filter(it => isLeft(it) === (side === 'left') && kept.has(it.key)).map(it => it.node)
     // What did not fit: a second row, or behind a +N button that unfolds them here.
     const moreShown = await read($, moreOpen)
-    const dropped = items.filter(it => !kept.has(it.key)).sort((a, b) => a.prio - b.prio)
+    const left = items.filter(it => !kept.has(it.key)).sort((a, b) => a.prio - b.prio)
+    // "not tested" alone is not worth a second row.
+    const dropped = left.length === 1 && left[0]!.key === 'tested' ? [] : left
     const overflow = dropped.length
       ? pr.rows >= 2
         ? (

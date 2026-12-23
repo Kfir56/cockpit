@@ -164,7 +164,7 @@ Every chip can be turned off with `/band off <chip>`.
 | Cache | Replies are cheaper and faster while it's warm. Orange means it's about to cool. Once cold, it shows how many tokens the next reply rereads. |
 | Cost | What this session has cost so far, in dollars at API prices, and what the last prompt added. On a Pro or Max plan it is an estimate, not a bill. |
 | Risk | A red warning when Claude does something hard to undo, like a force push or a recursive delete. Most warnings clear on your next prompt; "bypass permissions on" stays while that mode is on, checked at each prompt. The ✕ hides a warning until a new risky action (for bypass, until the mode changes). |
-| Changes | The files Claude edited in its last turn, and how many uncommitted lines they hold. Click it to see them. |
+| Changes | The files Claude edited in its last turn, and how many uncommitted lines they hold. After a code change it also says `not tested`, `tests passed` or `tests failed`, read from the commands Claude ran and not from what it says. Click it to see them. |
 | Agents | How many helper agents are working for Claude right now. Click it to see what each one does. |
 | Git | The branch you are on and how many lines are uncommitted. Hidden outside a git folder. |
 | Timer | "Working" counts up while Claude answers; "Last reply" is how long the last answer took. |
@@ -283,7 +283,7 @@ Back to defaults and `/band reset` return to Balanced and to the Claude theme. P
 | Saved prompts | `/band prompts` | Prompts you reuse. Click one to fill the prompt box. |
 | Session recap | `/band recap` | What you asked, files edited, skills used, and what is still open on Claude's task list. |
 | Details | `/band details` | The details card as a pane. In a terminal, ▸ opens it too. |
-| Agents | `/band agents` | The agents working right now: task, kind and time. |
+| Agents | `/band agents` | The agents working right now: task, kind, time, model, tokens and cost (an estimate). |
 | Last turn changed | `/band changes` | The files the last turn edited, with line counts. |
 | Updates | `/band updates` | Your Claude Code and cockpit versions, the newest of each, an **Update now** button, and the command if you prefer to run it yourself. |
 
