@@ -330,6 +330,8 @@ test('a reopened chat measures its context against the size last seen, as an est
   // Its limits are fresh at once, which is no sign of a reply.
   const live: Record<string, unknown> = { welcomed: true, lastWindows: { 'Opus 5.5': 400000 } }
   stubEngine(on, { live, context: { tokens: 90000, window: 1000000, breakdown: { model: 'Opus 5.5', rawMaxTokens: 1000000, totalTokens: 90000 } } })
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', () => ({ text: '' }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect((await ui.find({ type: 'Text', text: /^~?\d+%$/ }))?.text).toBe('~23%')
