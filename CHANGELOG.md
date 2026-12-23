@@ -2,6 +2,12 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.31.1
+
+### Fixed
+- A reopened chat still measured its Context against the full window, and new chats of that model could start too low because of it. Sizes saved wrongly correct themselves at the next reply.
+- Insights hides the hours of days an old version counted too high, also just under 24 hours.
+
 ## 0.31.0
 
 ### Changed

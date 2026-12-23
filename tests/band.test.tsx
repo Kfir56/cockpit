@@ -327,20 +327,22 @@ test('what a session costs is counted under its model and folder, and Insights s
 })
 
 test('a reopened chat measures its context against the size last seen, as an estimate', async ($, on) => {
-  const limits = USAGE.rateLimits
-  USAGE.rateLimits = []
-  try {
-    const live: Record<string, unknown> = { welcomed: true, lastWindows: { 'Opus 5.5': 400000 } }
-    stubEngine(on, { live, context: { tokens: 90000, window: 1000000, breakdown: { model: 'Opus 5.5', rawMaxTokens: 1000000, totalTokens: 90000 } } })
-    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-    expect((await ui.find({ type: 'Text', text: /^~?\d+%$/ }))?.text).toBe('~23%')
-    // The full window is not kept as the size to measure against.
-    expect(live.lastWindows).toEqual({ 'Opus 5.5': 400000 })
-    await ui.unmount()
-  } finally {
-    USAGE.rateLimits = limits
-  }
+  // Its limits are fresh at once, which is no sign of a reply.
+  const live: Record<string, unknown> = { welcomed: true, lastWindows: { 'Opus 5.5': 400000 } }
+  stubEngine(on, { live, context: { percent: 9, tokens: 90000, window: 1000000, breakdown: { model: 'Opus 5.5', rawMaxTokens: 1000000, totalTokens: 90000 } } })
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', () => ({ text: '' }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /^~?\d+%$/ }))?.text).toBe('~23%')
+  // The full window is not kept as the size to measure against.
+  expect(live.lastWindows).toEqual({ 'Opus 5.5': 400000 })
+  // A reply makes the reading real, and corrects a size saved wrongly before.
+  await $.turn.start({ text: 'go', turnId: 't1' })
+  await $.turn.complete({ turnId: 't1', durationMs: 5000, reason: 'answer', answer: 'done', isAborted: false })
+  expect((await ui.find({ type: 'Text', text: /^~?\d+%$/ }))?.text).toBe('9%')
+  expect(live.lastWindows).toEqual({ 'Opus 5.5': 1000000 })
+  await ui.unmount()
 })
 
 test('a look picked in one session reaches another that is open', async ($, on) => {
