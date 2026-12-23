@@ -2,7 +2,7 @@ export type Limit = { kind: string; percent: number; resetsAt?: string }
 export type Cache = { isWarm: boolean; expiresAt?: number; ttl: string }
 export type Usage = {
   startedAt: number
-  context: { percent?: number; tokens?: number; window: number }
+  context: { percent?: number; tokens?: number; window: number; /** Claude Code's own estimate: no reply has been counted yet. */ isEstimate?: boolean }
   limits: Limit[]
   /** The limits are from an earlier session: this one has had no reply yet. */
   isLimitsOld?: boolean
@@ -50,6 +50,8 @@ export type Prefs = {
   suggest: boolean
   /** Offer popular plugins the person does not have, when one fits the prompt. */
   popular: boolean
+  /** Typing help on one line, with the rest behind a button. */
+  oneHint: boolean
   /** Tips when a prompt looks too vague. */
   promptHints: boolean
   /** Popups for records and badges. */
@@ -99,6 +101,8 @@ export type CardSection = 'context' | 'limits' | 'cache' | 'session' | 'today' |
 export type Records = { mins: number; usd: number; tools: number }
 export type Lifetime = { usd: number; mins: number; tools: number; turns: number; sessions: number }
 export type Day = { usd: number; mins: number }
+/** What a day cost, split by model name and by project folder name. */
+export type DaySpend = { models: Record<string, number>; projects: Record<string, number> }
 /** Across-session figures mirrored from $.store for drawing. */
 export type Life = {
   todayUsd: number
@@ -179,6 +183,8 @@ declare module 'claude-code' {
       hints: { draft: string; items: { kind: 'skill' | 'connector'; name: string; score: number }[]; popular?: PopularPlugin }
       /** The popular plugin whose Install button was pressed once. */
       installArmed: string | null
+      /** Whether all the typing help shows, not only its first line. */
+      hintsOpen: boolean
       prefs: Shaped<Prefs>
       /** Whether prefs were read from the store this load; false after a hot reload. */
       prefsLoaded: Shaped<boolean>

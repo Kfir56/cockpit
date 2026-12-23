@@ -126,12 +126,20 @@ that follow light and dark mode.
 <td valign="top">
 
 ### 🗂️ Panes
-Settings, skills browser, saved prompts, session recap, last-turn changes, agents and updates,
+Settings, insights, skills browser, saved prompts, session recap, last-turn changes, agents and updates,
 each one `/band` command away.
 
 </td>
 </tr>
 </table>
+
+### Insights: where your usage goes
+
+`/band insights`, or **Insights** in the details card, shows your last 7 days by day, project and
+model, and the change from the week before. It also tells how much of the weekly limit you will have
+used by its reset at your current pace. **Copy as text** turns it into a short report. It is counted
+on your computer from the day you install cockpit (projects and models from version 0.30.0), it sees
+only sessions cockpit ran in, and what helper agents cost counts under the session's own model.
 
 ### The details card
 
@@ -151,7 +159,7 @@ Every chip can be turned off with `/band off <chip>`.
 
 | Chip | What it tells you |
 | --- | --- |
-| Context | How full the conversation is, measured against the size Claude Code compacts at (the same as `/context`). Before the first reply it is Claude Code's own estimate. Green is fine, orange from 60%, red from 85%. From 80% a Compact button appears: it shrinks the conversation to make room. |
+| Context | How full the conversation is, measured against the size Claude Code compacts at (the same as `/context`). Before the first reply it is Claude Code's own estimate, marked `~`. Green is fine, orange from 60%, red from 85%. From 80% a Compact button appears: it shrinks the conversation to make room. |
 | Limits (5h and week) | How much of your 5-hour and weekly usage is spent. Orange from 60%, red from 85%, when each resets, and a warning when you are ahead of an even pace or will run out (the weekly one from half used). A new session starts with the last limits seen and updates when Claude replies. The very first session shows – until then, and it stays – with an API key, which has no such limits. |
 | Cache | Replies are cheaper and faster while it's warm. Orange means it's about to cool. Once cold, it shows how many tokens the next reply rereads. |
 | Cost | What this session has cost so far, in dollars at API prices, and what the last prompt added. On a Pro or Max plan it is an estimate, not a bill. |
@@ -169,6 +177,8 @@ Every chip can be turned off with `/band off <chip>`.
 
 <details>
 <summary><b>While you type</b> (no model calls and no tokens, except when you click Improve)</summary>
+
+The best suggestion shows on one line, with **Improve** beside it; **+N more** opens the rest. Turn off **One line at a time** in Settings to always see all of it.
 
 - **💡 Suggestions**: skills and connectors that fit the prompt. Click one to put it in front of your text. Among skills that fit equally well, widely used ones come first.
 - **Popular plugins**: when nothing you have fits the task and a widely used plugin does, one line offers it, with its number of installs. **Install** asks once more and then adds it from Anthropic's official list; **✕** stops offering it. The counts are a copy of [Anthropic's public install numbers](https://github.com/anthropics/claude-plugins-official/tree/stats/stats) from 18 December 2026.
@@ -241,6 +251,7 @@ Back to defaults and `/band reset` return to Balanced and to the Claude theme. P
 /band          show or hide the band
 /band hide · /band show   hide or show the band
 /band stats    today, week, streak, records, achievements
+/band insights where your usage went: by day, project and model
 /band skills   browse every skill, click one to use it
 /band chips    which chips are on
 /band off <chip> · /band on <chip>   (chip names are listed by /band help)
@@ -309,7 +320,7 @@ folder only.
 
 ## 🔒 Privacy
 
-Everything stays on your computer. Usage totals, settings and saved prompts are kept in
+Everything stays on your computer. Usage totals (with project folder names), settings and saved prompts are kept in
 Claude Code's own plugin storage. There is no account, no tracking and no server.
 
 What goes to Claude, always through your own Claude Code session:

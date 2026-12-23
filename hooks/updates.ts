@@ -4,7 +4,7 @@
 import type { UpdateItem } from '../types'
 
 /** This version. Keep it the same as `version` in plugin.json; the checks on GitHub compare the two. */
-export const COCKPIT_VERSION = '0.29.0'
+export const COCKPIT_VERSION = '0.30.0'
 /** The oldest Claude Code the band runs on. Keep `engines` in plugin.json the same. */
 export const MIN_CLAUDE = '2.1.352'
 /** The name of the Claude Code row. */

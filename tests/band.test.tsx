@@ -293,6 +293,39 @@ test('a popular plugin installs after a second click, and ✕ stops offering one
   await ui.unmount()
 })
 
+test('typing help shows one line, and +N more opens the rest', async ($, on) => {
+  stubEngine(on)
+  on('prompt.edit', () => ({ text: 'fix the bug in the frontend design of the checkout', cursor: 0 }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.edit({ origin: { kind: 'person' }, text: '', cursor: 0, start: 0, end: 0, inputText: 'x' })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Button', key: 'hint-frontend-design' })).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: 'improve' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^✎/ })).toBe(undefined)
+  expect(await label(ui, 'hints-more')).toMatch(/^\+\d more/)
+  await ui.press({ key: 'hints-more' })
+  expect(await ui.find({ type: 'Text', text: /^✎/ })).toBeDefined()
+  expect(await label(ui, 'hints-more')).toBe('less ▴')
+  await ui.unmount()
+})
+
+test('what a session costs is counted under its model and folder, and Insights shows it', async ($, on) => {
+  const live: Record<string, unknown> = { welcomed: true }
+  stubEngine(on, { live, model: 'claude-opus-5-5' })
+  on('session.cwd', () => ({ value: 'C:\\\\work\\\\shop' }))
+  const copied: string[] = []
+  on('ui.copy', (_, e) => (copied.push(e.text), { value: undefined }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const spend = Object.values(live.spend as Record<string, unknown>)
+  expect(spend).toEqual([{ models: { 'Opus 5.5': 1.5 }, projects: { shop: 1.5 } }])
+  const p = await pane($, 'usage-insights')
+  expect((await p.find({ type: 'Text', text: /^Last 7 days/ }))?.text).toMatch(/^Last 7 days: \$1\.50/)
+  expect(await p.find({ type: 'Text', text: 'shop' })).toBeDefined()
+  await p.press({ key: 'in-copy' })
+  expect(copied[0]).toContain('- Opus 5.5: 100% · $1.50')
+  await p.unmount()
+})
+
 test('the settings pane turns a chip off and the choice is saved', async ($, on) => {
   stubEngine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
@@ -517,6 +550,7 @@ test('a tip can add a ready sentence to the draft', async ($, on) => {
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.prompt.edit({ origin: { kind: 'person' }, text: '', cursor: 0, start: 0, end: 0, inputText: 'x' })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'hints-more' })
   await ui.press({ key: 'advice-add' })
   expect(box).toBe('fix the login bug. Write a failing test that reproduces it, then fix it.')
   // once added, it is not offered again
@@ -836,7 +870,7 @@ test('old settings with extraChips still load, and help lists every verb', async
   stubEngine(on, { store: { prefs: { off: ['git', 'nope'], extraChips: ['effort'] } } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const help = await $.command.run({ command: 'band', args: 'help' })
-  for (const v of ['chips', 'stats', 'settings', 'skills', 'prompts', 'recap', 'changes', 'updates', 'pin', 'reset', 'hide', 'show']) expect(help.text).toContain(`/band ${v}`)
+  for (const v of ['chips', 'stats', 'settings', 'skills', 'prompts', 'recap', 'changes', 'updates', 'pin', 'reset', 'hide', 'show', 'insights']) expect(help.text).toContain(`/band ${v}`)
   expect(help.text).toContain('/band reset all')
   expect((await $.command.run({ command: 'band', args: 'hide' })).text).toBe('Band hidden. `/band` shows it again.')
 })
@@ -1687,9 +1721,9 @@ test('a new session shows the context estimate and the last limits before any re
     stubEngine(on, { store: { lastLimits }, context })
     await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
     const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-    const shown = (await ui.findAll({ type: 'Text', text: /^\d+%$/ })).map(x => x.text)
+    const shown = (await ui.findAll({ type: 'Text', text: /^~?\d+%$/ })).map(x => x.text)
     // The 5h window has reset since, so it starts at 0.
-    expect(shown).toEqual(['12%', '0%', '44%'])
+    expect(shown).toEqual(['~12%', '0%', '44%'])
     await ui.press({ key: 'toggle' })
     expect(await ui.find({ type: 'Text', text: /^Limits from your last session/ })).toBeDefined()
     // The first reply brings the real ones.
