@@ -138,6 +138,8 @@ const AGENTS_PANE = 'usage-agents'
 const DETAILS_PANE = 'usage-details'
 const RECAP_PANE = 'usage-recap'
 const INSIGHTS_PANE = 'usage-insights'
+/** From this many minutes, a day's hours come from an old version that counted too high. */
+const FULL_DAY = 23 * 60
 const UPDATES_PANE = 'usage-updates'
 const CHANGELOG_URL = 'https://github.com/Kfir56/cockpit/blob/main/CHANGELOG.md'
 const PROMPTS_PANE = 'usage-prompts'
@@ -400,8 +402,9 @@ async function toCompactWindow($: EngineInterface, u: Usage): Promise<Usage> {
   // A new session can name the model's full window until Claude replies, so the size last seen for this model, or else the largest seen for any, stands in.
   const kept = ((await $.store.get('lastWindows')) ?? {}) as Record<string, number>
   // A reopened chat has its count at once, but the full window until its first reply, as a new session does.
-  const hasReplied = (await read($, turn)).lastMs != null || (u.limits.length > 0 && !u.isLimitsOld)
-  const isCounted = u.context.tokens != null && hasReplied
+  // Limits do not tell the two apart: a reopened chat has fresh ones too. A size under the full window is always real.
+  const hasReplied = (await read($, turn)).lastMs != null
+  const isCounted = u.context.tokens != null && (hasReplied || b.rawMaxTokens < u.context.window)
   if (isCounted && b.model && kept[b.model] !== b.rawMaxTokens) await $.store.set('lastWindows', { ...kept, [b.model]: b.rawMaxTokens })
   if (isCounted && b.rawMaxTokens >= u.context.window) return u
   // Before the first reply, and right after a compact, there is no count yet: Claude Code's own estimate stands in.
@@ -1849,11 +1852,14 @@ export const register: Register = on => {
       fast?.cancel()
       fast = undefined
       const usdNow = await costNow($)
+      const isFirst = (await read($, turn)).lastMs == null
       // Compacting ends a "turn" of no length: keep the time and cost of the last real reply.
       await update($, turn, x => e.durationMs < 1000 ? { lastMs: x.lastMs, lastUsd: x.lastUsd } : ({
         lastMs: e.durationMs,
         lastUsd: usdNow != null && x.fromUsd != null ? Math.max(0, usdNow - x.fromUsd) : undefined,
       }))
+      // The first reply of a session makes the context figure a real one.
+      if (isFirst) await refreshUsage($)
       await refillLimits($).catch(() => undefined)
       const edited = await read($, turnFiles)
       if (e.durationMs >= 1000 || edited.length) await update($, lastTurn, () => [])
@@ -2106,12 +2112,12 @@ export const register: Register = on => {
     const change = x.change == null ? '' : x.change === 0 ? 'same as the 7 days before' : `${Math.abs(x.change)}% ${x.change > 0 ? 'more' : 'less'} than the 7 days before`
     const weekLine = endsAt == null ? '' : endsAt > 100 ? 'At this pace the weekly limit runs out before it resets.' : `At this pace you use about ${endsAt}% of the weekly limit by its reset.`
     const rows = [
-      { title: 'By day', list: x.days.map(d => ({ name: dayName(d.key), share: (d.usd / top) * 100, value: usd(d.usd), more: d.mins && d.mins < 1440 ? hours(d.mins) : '' })) },
+      { title: 'By day', list: x.days.map(d => ({ name: dayName(d.key), share: (d.usd / top) * 100, value: usd(d.usd), more: d.mins && d.mins < FULL_DAY ? hours(d.mins) : '' })) },
       { title: 'By project', list: x.projects.map(p => ({ name: p.name, share: p.percent, value: `${p.percent}%`, more: usd(p.usd) })) },
       { title: 'By model', list: x.models.map(m => ({ name: m.name, share: m.percent, value: `${m.percent}%`, more: usd(m.usd) })) },
     ].filter(g => g.list.length)
     // A day at the cap was counted too high by an old version, so hours would mislead.
-    const total = x.days.some(d => d.mins >= 1440) ? usd(x.usd) : `${usd(x.usd)} · ${hours(x.mins)}`
+    const total = x.days.some(d => d.mins >= FULL_DAY) ? usd(x.usd) : `${usd(x.usd)} · ${hours(x.mins)}`
     const nameWidth = Math.min(20, Math.max(...rows.flatMap(g => g.list.map(y => y.name.length))) + 1)
     const asText = [
       `Claude Code, last 7 days: ${total}${change ? ` (${change})` : ''}`,
