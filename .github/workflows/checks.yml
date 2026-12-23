@@ -42,6 +42,10 @@ jobs:
         run: npm i -g @anthropic-ai/claude-code
       - name: Validate plugin
         run: claude plugin validate --strict .
+      - name: Mod code the plugin directory can read
+        run: |
+          npm i --silent --no-save --prefix "$RUNNER_TEMP" typescript@5
+          NODE_PATH="$RUNNER_TEMP/node_modules" node .github/check-mod-code.cjs
       - name: Tests
         run: claude plugin test .
       # Claude Code writes these types when it loads the mod from a folder. Here they come from its public repository.

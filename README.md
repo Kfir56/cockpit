@@ -152,7 +152,7 @@ on your computer from the day you install cockpit (projects and models from vers
 helper agents from 0.34.0), it sees only sessions cockpit ran in, and what helper agents cost also
 counts under the session's own model.
 
-<img src="docs/screenshots/insights.png" width="560" alt="Insights: spending and hours of the last 7 days by day, project and model, with made-up numbers">
+![Insights: spending and hours of the last 7 days by day, project and model, with made-up numbers](docs/screenshots/insights.png)
 
 ### The details card
 
@@ -162,7 +162,15 @@ use and the pinned ones, each with a line on what it does. Connectors start with
 in this session, and **Show all** opens the full list. In a
 terminal it opens as a pane beside the chat, where all of it fits.
 
-<img src="docs/screenshots/details.png" width="560" alt="The details pane in a terminal: room left in the context and limits, this session, today and the streak">
+![The details pane in a terminal: room left in the context and limits, this session, today and the streak](docs/screenshots/details.png)
+
+## 💬 Three things to try
+
+1. **Get help with a prompt.** Type `debug why the cart total is wrong` and wait a second. Skills that fit, a tip and
+   **Improve prompt** show above the band.
+2. **See where your usage went.** Type `/band insights`.
+3. **Get asked before something risky.** Type `/band settings risk`, turn on **Ask me before these run**, then ask
+   Claude to `delete the build folder with rm -rf`. Claude Code asks you first.
 
 ## 🔎 Every chip, in one sentence
 
@@ -236,7 +244,7 @@ In Mono a 70% value looks the same as 30% (no orange warning); the red at danger
 
 `/band settings`, or Settings in the details card. Changes save as you click and stay between sessions. A switch has a coloured dot when on and is plain when off.
 
-<img src="docs/screenshots/settings.png" width="560" alt="Settings in a terminal: presets, every chip as a switch, and folded groups with Look open">
+![Settings in a terminal: presets, every chip as a switch, and folded groups with Look open](docs/screenshots/settings.png)
 
 At the top: the Show the band switch, the preset row, and **On the band**, every chip in one place with the ones people check most first (Context, Limits, Model, Risk, Changes…). A line under them names the chips that are on but have nothing to show right now, such as Agents when none are working. "What each chip shows" folds open a sentence for each.
 
@@ -337,24 +345,48 @@ folder only.
 
 ## 🔒 Privacy
 
-Everything stays on your computer. Usage totals (with project folder names), settings and saved prompts are kept in
-Claude Code's own plugin storage. There is no account, no tracking and no server.
+Everything stays on your computer. There is no account, no tracking and no server.
 
-What goes to Claude, always through your own Claude Code session:
+**What cockpit keeps**, in Claude Code's own plugin storage: usage totals per day (with project folder
+names and models), records and your streak, your settings, the prompts you save yourself, and small notes such as the last
+limits seen. The recap's list of your prompts and the list of changed files stay in memory and go when the session
+ends. Remove it all by uninstalling cockpit.
+
+**What it reads**
+
+- The session's numbers from Claude Code: context, limits, cost, model, tools, skills and connectors.
+- What you type, to suggest a skill or a tip. This happens on your computer and is not saved.
+- The commands Claude runs and what tests print, for the risk warnings and the "tests passed" chip.
+- Your `CLAUDE.md` files and what other plugins tell Claude as a session starts, to find the skills
+  they load. It keeps only the skill names.
+
+**What goes to Claude**, always through your own Claude Code session:
 
 - your draft, when you click **Improve prompt**
 - the names of skills you pin or switch on or off, so Claude loads them or leaves them
+- a request to compact, when you click **Compact** or turn on automatic compacting
 
-To find skills your setup already loads, cockpit reads your `CLAUDE.md` files and the first lines of
-the session's transcript. It keeps only the skill names.
+**What it runs**
 
-The updates chip reads two public files to learn the newest versions: Claude Code's entry on
-npm (`registry.npmjs.org`) and cockpit's `plugin.json` on GitHub. It sends nothing about you,
-and asks at most once every 4 hours. `/band off updates` hides the chip. **Update now** runs the command
-shown next to it, and only when you click it.
+| Program | When | Why |
+| --- | --- | --- |
+| `git rev-parse`, `git diff` | while you work | the branch and the line counts |
+| `node` with a short script | as a session starts, and with the Modes chip | reads your `CLAUDE.md` files, and reads or writes a mode's own `~/.claude/.<name>-active` file |
+| `claude --version` | when it looks for updates | the version installed |
+| `claude update`, `claude plugin update`, or `git pull` in cockpit's folder | only when you click **Update now** | the update you asked for |
+| `claude plugin install` | only when you click **Install** twice | the plugin you picked |
 
-Turning a mode on or off writes or removes that plugin's own `~/.claude/.<name>-active` file,
-the same file the plugin's own commands use.
+**What it fetches:** two public files, to learn the newest versions. They are Claude Code's entry on npm
+(`registry.npmjs.org`) and cockpit's `plugin.json` on GitHub (`raw.githubusercontent.com`). It sends nothing
+about you, and asks at most once every 4 hours. `/band off updates` hides the chip.
+
+**What it can change in a session**
+
+- With **Ask me before these run** on, it makes Claude Code ask you before a risky command. It never approves a
+  command, and a refusal from elsewhere stays a refusal.
+- It adds the names of your pinned skills to Claude's instructions, and a short note to your next message when you turn a
+  skill on or off.
+- It changes the model or the thinking level only when you click them.
 
 ## 🤝 Contributing
 

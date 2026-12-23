@@ -1924,6 +1924,31 @@ test('an account without limits shows none after a reply, whatever was seen befo
   }
 })
 
+test('a skill another plugin loads at the start is listed, without reading the chat', async ($, on) => {
+  const ran: string[][] = []
+  stubEngine(on, { commands: SETUP_SKILLS, run: e => (ran.push(e.argv), { value: { exitCode: 0, stdout: e.argv[0] === 'node' ? '[]' : '', stderr: '' } }) })
+  on('classic.SessionStart', () => ({ additionalContext: ['CAVEMAN MODE ACTIVE'] }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.classic.SessionStart({ source: 'startup' })
+  const p = await pane($, 'usage-settings')
+  await p.press({ key: 'grp-skills' })
+  expect(await p.find({ type: 'Text', text: /loaded by a plugin/ })).toBeDefined()
+  expect(ran.flat().some(x => /jsonl/.test(x))).toBe(false)
+  await p.unmount()
+})
+
+test('ask first keeps a refusal from elsewhere, and leaves other calls alone', async ($, on) => {
+  stubEngine(on, { live: { welcomed: true, days: {}, prefs: { riskAsk: true } } })
+  let answer: unknown = { decision: 'allow' }
+  on('tool.check', () => answer)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const check = (command: string) => $.tool.check({ tool: 'Bash', input: { command } })
+  expect((await check('ls')).decision).toBe('allow')
+  expect((await check('git push --force')).decision).toBe('ask')
+  answer = { decision: 'deny', reason: 'not here' }
+  expect(await check('git push --force')).toEqual({ decision: 'deny', reason: 'not here' })
+})
+
 test('the model chip follows a switch made anywhere, at once', async ($, on) => {
   // Its own clock: the stubbed 30s tick fires at once and would read the stub's model back in.
   stubEngine(on, { model: 'claude-sonnet-5-6', ownClock: true })
@@ -2249,7 +2274,7 @@ test('a skill CLAUDE.md says not to use is not listed, and your own skill wins o
       { name: 'loud', description: '', source: 'user' },
     ],
     run: e =>
-      e.argv[0] === 'node' && e.argv[2]?.includes('CLAUDE_CONFIG_DIR') && e.argv[2].includes('attachment')
+      e.argv[0] === 'node' && e.argv[2]?.includes('CLAUDE_CONFIG_DIR')
         ? { value: { exitCode: 0, stdout: JSON.stringify([{ src: 'CLAUDE.md', text: "Hebrew: use the terse skill. Don't use the loud skill." }]), stderr: '' } }
         : { value: { exitCode: 0, stdout: '', stderr: '' } },
   })

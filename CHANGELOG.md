@@ -2,6 +2,12 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Changed
+- cockpit no longer opens the chat's own file to find the skills other plugins load. It hears about them from Claude Code as the session starts.
+- The README lists everything cockpit reads, keeps, runs and sends.
+
 ## 0.34.0
 
 ### Added
