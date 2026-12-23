@@ -232,7 +232,9 @@ At the top: the Show the band switch, the preset row, and **On the band**, every
 
 **Undo** appears after your first change and takes back one change per click, a preset or Back to defaults included. It covers changes made since you opened Settings, except skill choices.
 
-Below that, five folded groups for the finer settings. One is open at a time, and `/band settings risk` (or `alerts`, `type`, `look`, `skills`) opens Settings at that group:
+**Change the order** puts the chips in your own order: the first is leftmost, and the last ones move first when the band runs out of room.
+
+Below that, six folded groups for the finer settings. One is open at a time, and `/band settings risk` (or `alerts`, `type`, `look`, `skills`, `share`) opens Settings at that group:
 
 <details>
 <summary><b>What each group holds</b></summary>
@@ -240,8 +242,9 @@ Below that, five folded groups for the finer settings. One is open at a time, an
 - **Alerts**: popups when context or limits pass a percent you pick, after a long stretch without a break, or for a new record, and a daily budget. **Compact by itself at** (off by default) shrinks the conversation to a summary after a reply once context passes the percent you pick, like `/compact`. It waits while Claude or a helper agent is working.
 - **Risky commands**: which risky actions to warn about. **Ask me before these run** (off by default) makes Claude wait for your OK before a risky command runs, even in modes that skip permissions. In a terminal, a line above the question names the risk. In runs with nobody to ask, such as `claude -p`, the command is refused. It is a safety net, not a wall: a command written to hide what it does can get past it.
 - **While you type**: suggestions, prompt tips, model and thinking suggestions, and how many to show.
-- **Look**: the colour theme, a second row or `+N more`, short labels, meter bars, which sections the details card shows, and which modes to show.
+- **Look**: the colour theme, a second row or `+N more`, short labels, meter bars, when meters turn orange and red, which sections the details card shows, and which modes to show.
 - **Skills**: one list, each skill once, with where it comes from (your setup, or pinned by you). Each skill has two buttons. **On / Off in this session** changes only the chat you are in, from your next message, and keeps the pin. **Pin for every session / Remove pin** decides what new sessions load. A skill your CLAUDE.md or a plugin asks for can be turned off for this session only; to stop it for good, change your CLAUDE.md or that plugin. Type in **Add a skill** to find more.
+- **Your setup**: **Copy my setup** turns your look, chips and alerts into one line of text; paste it under **Use a setup** on another computer, or send it to a teammate. Pinned skills and risk warnings are never part of it, so someone else's setup can't change those.
 
 Every number (alert percents, budget, Break after, how many skills and connectors) offers ready values plus **Custom…**, which opens a field for your own number.
 
@@ -266,7 +269,7 @@ Back to defaults and `/band reset` return to Balanced and to the Claude theme. P
 /band updates  Claude Code and cockpit versions, and how to update
 /band recap    what this session did, and what is left
 /band settings every option, in a pane
-/band settings <group>   open it at one group (alerts, risk, type, look, skills)
+/band settings <group>   open it at one group (alerts, risk, type, look, skills, share)
 /band welcome  show the welcome card again
 /band pin <skill> · /band unpin <skill>   load a skill in every session
 /band reset    settings back to Balanced (pinned skills and hidden modes stay)

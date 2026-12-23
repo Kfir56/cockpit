@@ -3,8 +3,9 @@ import type { EngineInterface, Register, RenderChildren, SessionMeasureInput, Se
 
 import { applyCustom, applyPreset, startingPrefs, withPatch, type PresetName } from './presets'
 import { CARD_LABELS, CARD_SECTIONS, CHIPS, CHIP_HELP, CHIP_ORDER, CHIP_SHORT, DEFAULT_PREFS, RISK_LABELS, normalizePrefs, resetPrefs } from './prefs'
-import { THEME_LABELS, THEME_NAMES, color, figureColor, roleFor } from './theme'
-import type { Role, ThemeName } from './theme'
+import { LEVELS, THEME_LABELS, THEME_NAMES, color, figureColor, roleFor } from './theme'
+import type { Levels, Role, ThemeName } from './theme'
+import { fullOrder, moveChip, readSetup, setupText } from './setup'
 import { IMPROVE_MAX_CHARS, improveRequest } from './improve'
 import { aheadOfClock, weekForecast } from './pace'
 import { addSpend, insightsOf, weekEndsAt } from './insights'
@@ -23,20 +24,20 @@ import type { Chip, Day, DaySpend, Life, Lifetime, Limit, Pace, Prefs, Records, 
 // A bar needs a fill even when the theme draws the role plain. A terminal draws a thin line in half cells, so
 // bars on neighbouring rows do not melt into one block and 70% is shorter than 90%. Only 100% has no empty part.
 const BAR_W = 5
-function themedBar({ Box, Text }: any, th: ThemeName, surface: string, pct: number, w = BAR_W) {
+function themedBar({ Box, Text }: any, th: ThemeName, surface: string, pct: number, w = BAR_W, at: Levels = LEVELS) {
   if (surface === 'terminal') {
     const halves = pct ? Math.min(pct < 100 ? 2 * w - 2 : 2 * w, Math.max(1, Math.round((pct / 100) * 2 * w))) : 0
     const n = Math.ceil(halves / 2)
     return (
       <Box flexDirection="row" flexShrink={0}>
-        {n ? <Text color={color(th, roleFor(pct), surface)}>{'━'.repeat(Math.floor(halves / 2)) + (halves % 2 ? '╸' : '')}</Text> : null}
+        {n ? <Text color={color(th, roleFor(pct, at), surface)}>{'━'.repeat(Math.floor(halves / 2)) + (halves % 2 ? '╸' : '')}</Text> : null}
         {n < w ? <Text color={color(th, 'track', surface)}>{'━'.repeat(w - n)}</Text> : null}
       </Box>
     )
   }
   return (
     <Box width={w} height={0.3} backgroundColor={color(th, 'track', surface)}>
-      {pct ? <Box width={`${pct}%`} height={0.3} backgroundColor={color(th, roleFor(pct), surface) ?? 'text'} /> : null}
+      {pct ? <Box width={`${pct}%`} height={0.3} backgroundColor={color(th, roleFor(pct, at), surface) ?? 'text'} /> : null}
     </Box>
   )
 }
@@ -1004,7 +1005,7 @@ async function idleChips($: EngineInterface, p: Prefs, surface: string): Promise
 }
 
 /** The folding groups in Settings. One is open at a time. */
-const SETTINGS_GROUPS = ['alerts', 'risk', 'type', 'look', 'skills']
+const SETTINGS_GROUPS = ['alerts', 'risk', 'type', 'look', 'skills', 'share']
 
 /** Opens a group and closes the others, or closes it. Chip help and Custom… fields share the list and stay as they are. */
 function toggleGroup(open: string[], id: string) {
@@ -1106,7 +1107,7 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
   const hue = (r: Role) => color(pr.theme, r, surface)
   const { hereMins, etaOf, cacheLeft, cacheWarm, lastUsd } = figures(u, p5, tc, t)
 
-  const lead = (pct?: number) => (pct == null || pr.meters !== 'bar' ? null : themedBar({ Box, Text }, pr.theme, surface, pct, 10))
+  const lead = (pct?: number) => (pct == null || pr.meters !== 'bar' ? null : themedBar({ Box, Text }, pr.theme, surface, pct, 10, pr))
   // A pane is too thin for a note beside its value, so there it goes under it.
   const line = (key: string, label: string, value: string, note?: string, noteColor?: string, pct?: number) => {
     const noteText = note ? <Text key={`${key}-note`} size="caption" tabular color={noteColor} dimColor={!noteColor} wrap={isPane || isNarrow ? 'wrap' : 'truncate'}>{note}</Text> : null
@@ -1197,7 +1198,7 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
       <Text size="caption" tabular>{`${u.context.isEstimate ? 'about ' : ''}${k(u.context.tokens)} of ${k(u.context.window)} tokens`}</Text>
       {/* A flat line says nothing. */}
       {Math.max(...ctxHistory) - Math.min(...ctxHistory) >= 5 ? (
-        <Box mono><Text size="caption" color={hue(roleFor(clamp(ctxHistory[ctxHistory.length - 1] ?? 0)))}>{sparkline(ctxHistory)}</Text></Box>
+        <Box mono><Text size="caption" color={hue(roleFor(clamp(ctxHistory[ctxHistory.length - 1] ?? 0), pr))}>{sparkline(ctxHistory)}</Text></Box>
       ) : null}
       {isPane ? null : ctxNote}
     </Box>,
@@ -2506,6 +2507,9 @@ export const register: Register = on => {
     const onBand = CHIP_ORDER.filter(c => !p.off.includes(c)).length
     // Every chip in one place, most checked first; what each one shows folds open below.
     const chipsHelpOpen = openGroups.includes('help')
+    const isArranging = openGroups.includes('order')
+    const arranged = fullOrder(p.order).filter(c => !p.off.includes(c))
+    const move = (c: Chip, step: -1 | 1) => () => void changePrefs($, q => ({ ...q, order: moveChip(q.order, q.off, c, step) }))
 
     return (
       <Box flexDirection="column" gap="xs">
@@ -2536,6 +2540,20 @@ export const register: Register = on => {
           </Box>
           {pills('chip-pills', CHIP_ORDER.map(c => pill(`chip-${c}`, CHIP_SHORT[c], !p.off.includes(c), set(q => ({ off: flipIn(q.off, c) as Prefs['off'] })))))}
           {idle.length ? note('chips-idle', `On, but nothing to show right now: ${idle.map(c => CHIP_SHORT[c]).join(', ')}.`) : null}
+          {smallButton({ Text, Button }, 'grp-order', `${isArranging ? '▾' : '▸'} Change the order`, () => void update($, settingsOpen, xs => flipIn(xs, 'order')), { dimColor: true })}
+          {isArranging ? (
+            <Box key="chips-order" flexDirection="column" gap="xs" paddingLeft="md">
+              {note('order-help', 'First is leftmost. When the band runs out of room, the last ones move first.')}
+              {arranged.map((c, i) => (
+                <Box key={`order-${c}`} flexDirection="row" gap="sm" alignItems="center">
+                  <Box width={10} flexShrink={0}><Text size="caption">{CHIP_SHORT[c]}</Text></Box>
+                  <Box width={4} flexShrink={0}>{i ? smallButton({ Text, Button }, `up-${c}`, '↑', move(c, -1), { color: sTint('link') }) : null}</Box>
+                  <Box width={4} flexShrink={0}>{i < arranged.length - 1 ? smallButton({ Text, Button }, `down-${c}`, '↓', move(c, 1), { color: sTint('link') }) : null}</Box>
+                </Box>
+              ))}
+              {p.order.length ? smallButton({ Text, Button }, 'order-reset', 'Back to the built-in order', set(() => ({ order: [] })), { color: sTint('link') }) : null}
+            </Box>
+          ) : null}
           {smallButton({ Text, Button }, 'grp-help', `${chipsHelpOpen ? '▾' : '▸'} What each chip shows`, () => void update($, settingsOpen, xs => flipIn(xs, 'help')), { dimColor: true })}
           {chipsHelpOpen ? (
             <Box key="chips-help" flexDirection="column" gap="xs" paddingLeft="md">
@@ -2592,10 +2610,10 @@ export const register: Register = on => {
                   </Button>
                 </Box>
                 {isNarrow ? null : <Text size="caption" weight="semibold" color={color(n, 'accent', e.surface)}>Room left</Text>}
-                {[30, 70, 90].map(v => (
+                {[Math.floor(p.warnAt / 2), p.warnAt, p.badAt].map(v => (
                   <Box key={`pv-${n}-${v}`} flexDirection="row" gap="xs" alignItems="center">
-                    {themedBar({ Box, Text }, n, e.surface, v)}
-                    <Text size="caption" weight="medium" tabular color={figureColor(n, v, e.surface)}>{`${v}%`}</Text>
+                    {themedBar({ Box, Text }, n, e.surface, v, BAR_W, p)}
+                    <Text size="caption" weight="medium" tabular color={figureColor(n, v, e.surface, p)}>{`${v}%`}</Text>
                   </Box>
                 ))}
               </Box>
@@ -2608,6 +2626,8 @@ export const register: Register = on => {
             pill('meters', 'Meter bars', p.meters === 'bar', set(q => ({ meters: q.meters === 'bar' ? 'number' : 'bar' }))),
           ]),
           note('look-help', 'Without a second row, chips that do not fit fold behind “+N more”. Short labels also hide reset times.'),
+          choose('warnat', 'Meters turn orange at', p.warnAt, [50, 60, 70, 80], v => `${v}%`, v => (v < p.badAt ? { warnAt: v } : { warnAt: v, badAt: v + 5 }), { min: 1, max: 95 }),
+          choose('badat', 'Meters turn red at', p.badAt, [75, 80, 85, 90, 95], v => `${v}%`, v => (v > p.warnAt ? { badAt: v } : { badAt: v, warnAt: v - 5 }), { min: 6, max: 100 }),
           note('card-help', 'Show in the details card:'),
           pills('card-pills', CARD_SECTIONS.map(c => pill(`card-${c}`, CARD_LABELS[c], !p.cardOff.includes(c), set(q => ({ cardOff: flipIn(q.cardOff, c) as Prefs['cardOff'] }))))),
           !p.off.includes('modes') && md.length
@@ -2636,6 +2656,29 @@ export const register: Register = on => {
           ...matches.slice(0, 6).map(sk => skillRow(sk.name, sk.description)),
           query && !matches.length ? note('pin-none', `No other skill matches “${query}”.`) : null,
           matches.length > 6 ? note('pin-more', `${matches.length - 6} more match. Type more of the name to narrow it down.`) : null,
+        ])}
+
+        {group('share', 'Your setup', 'copy it to another computer or a teammate', [
+          smallButton({ Text, Button }, 'setup-copy', 'Copy my setup', async press => {
+            await $.ui.copy({ text: setupText(await getPrefs($)), surface: press.surface })
+            $.ui.toast('Copied. Paste it in Settings, Your setup, on the other computer.', { place: 'bar', key: 'usage-copy' })
+          }, { weight: 'medium', color: sTint('link') }),
+          <Input
+            key="setup-paste"
+            label="Use a setup"
+            placeholder="paste it here"
+            submitLabel="Use"
+            onSubmit={async v => {
+              const ok = readSetup(String(v), await getPrefs($)) != null
+              if (ok) {
+                await changePrefs($, q => readSetup(String(v), q) ?? q)
+                // Out of the field, so the next words typed don't land in it.
+                void $.ui.focus({ requestId: 'usage-settings', key: 'setup-copy' })
+              }
+              $.ui.toast(ok ? 'Setup in use. Undo at the top takes it back.' : 'That is not a cockpit setup. Copy it again with Copy my setup.', { place: 'bar', key: 'usage-setup' })
+            }}
+          />,
+          note('setup-help', 'It holds your look, chips and alerts. Pinned skills and risk warnings are never part of it.'),
         ])}
 
         <Box key="defaults" paddingTop={sectionTop} flexDirection="column" gap="xs" alignItems="flex-start">
@@ -2687,7 +2730,7 @@ export const register: Register = on => {
     const th: ThemeName = pr.theme
     const hue = (r: Role) => color(th, r, e.surface)
     const strong = 'medium' as const
-    const bar = (pct: number, w?: number) => themedBar({ Box, Text }, th, e.surface, pct, w)
+    const bar = (pct: number, w?: number) => themedBar({ Box, Text }, th, e.surface, pct, w, pr)
 
     // Many terminals draw ⚠ two cells wide, over the space after it.
     const warnSign = isTerminal ? '⚠  ' : '⚠ '
@@ -2698,7 +2741,7 @@ export const register: Register = on => {
         <Box key={key} flexDirection="row" gap="xs" alignItems="center" flexShrink={0}>
           <Text size="caption" dimColor>{label}</Text>
           {pct == null || !showBar ? null : bar(pct)}
-          <Text size="caption" weight={strong} tabular color={pct == null ? undefined : figureColor(th, pct, e.surface)}>
+          <Text size="caption" weight={strong} tabular color={pct == null ? undefined : figureColor(th, pct, e.surface, pr)}>
             {pct == null ? '–' : `${isEstimate ? '~' : ''}${pct}%`}
           </Text>
           {quiet ? <Text size="caption" dimColor tabular>{quiet}</Text> : null}
@@ -2894,17 +2937,34 @@ export const register: Register = on => {
     }
     add(2, 0, '▸', smallButton({ Text, Button }, 'toggle', open ? '▾' : '▸', () => void showDetails(), { dimColor: true }), 'toggle')
 
+    // Arranged by the person: one run from the left in their order, and what comes last drops first.
+    const isArranged = pr.order.length > 0
+    if (isArranged) {
+      const order = fullOrder(pr.order)
+      const chipOf = (key: string) => (CHIPS.includes(key as Chip) ? key as Chip : key === 'ctx' || key === 'compact' ? 'context' : key === 'tested' ? 'changes' : key === 'risk-ask' ? 'risk' : key.startsWith('mode-') ? 'modes' : ['turns', 'tools', 'files'].includes(key) ? 'counts' : 'limits')
+      const place = (it: Item) => (it.key === 'toggle' ? -1 : order.indexOf(chipOf(it.key)))
+      items.sort((a, b) => place(a) - place(b))
+      // A warning always has room, and so do failed tests.
+      for (const it of items) it.prio = it.key === 'risk' || (it.key === 'tested' && it.prio === 3) ? 0 : place(it) + 1
+    }
+    const isLeft = (it: Item) => (isArranged ? it.key !== 'toggle' : it.group === 0)
+
     const budget = Math.max(30, (e.props.bodyColumns ?? 120) - 6)
     const kept = new Set<string>()
     let used = 0
+    let isFull = false
     for (const it of [...items].sort((a, b) => a.prio - b.prio)) {
-      if (used + it.cells > budget) continue
+      // In the person's own order a smaller chip never jumps ahead of one that did not fit.
+      if (isFull || used + it.cells > budget) {
+        isFull = isArranged
+        continue
+      }
       used += it.cells
       kept.add(it.key)
     }
-    const ordered = [...items].sort((a, b) => a.group - b.group)
+    const ordered = isArranged ? items : [...items].sort((a, b) => a.group - b.group)
     const pick = (side: 'left' | 'right') =>
-      ordered.filter(it => (it.group === 0) === (side === 'left') && kept.has(it.key)).map(it => it.node)
+      ordered.filter(it => isLeft(it) === (side === 'left') && kept.has(it.key)).map(it => it.node)
     // What did not fit: a second row, or behind a +N button that unfolds them here.
     const moreShown = await read($, moreOpen)
     const left = items.filter(it => !kept.has(it.key)).sort((a, b) => a.prio - b.prio)
@@ -2915,16 +2975,16 @@ export const register: Register = on => {
         ? (
             // Under the first row's halves: meters on the left, the rest on the right.
             <Box key="row2" flexDirection="row" alignItems="center" justifyContent="space-between" gap="md">
-              <Box key="left2" flexDirection="row" alignItems="center" gap="md" flexWrap="wrap">
-                {dropped.filter(it => it.group === 0).map(it => it.node)}
+              <Box key="left2" flexDirection="row" alignItems="center" columnGap="md" flexWrap="wrap" flexShrink={isArranged ? 1 : 0}>
+                {dropped.filter(isLeft).map(it => it.node)}
               </Box>
-              <Box key="right2" flexDirection="row" alignItems="center" justifyContent="flex-end" gap={isTerminal ? 'md' : 'sm'} flexWrap="wrap" flexShrink={1}>
-                {dropped.filter(it => it.group !== 0).map(it => it.node)}
+              <Box key="right2" flexDirection="row" alignItems="center" justifyContent="flex-end" columnGap={isTerminal ? 'md' : 'sm'} flexWrap="wrap" flexShrink={1}>
+                {dropped.filter(it => !isLeft(it)).map(it => it.node)}
               </Box>
             </Box>
           )
         : (
-            <Box key="row2" flexDirection="row" alignItems="center" justifyContent="flex-end" gap={isTerminal ? 'md' : 'sm'} flexWrap="wrap">
+            <Box key="row2" flexDirection="row" alignItems="center" justifyContent="flex-end" columnGap={isTerminal ? 'md' : 'sm'} flexWrap="wrap">
               {moreShown ? dropped.map(it => it.node) : null}
               <Button
                 key="more"

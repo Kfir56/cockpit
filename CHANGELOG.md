@@ -8,6 +8,16 @@ All notable changes to cockpit. Format follows [Keep a Changelog](https://keepac
 - **Ask before risky commands, offered up front.** The welcome card has a switch for it, and while permissions are bypassed the band offers it in one click. It stays off until you turn it on.
 - **What helper agents cost you**: Insights now splits your week between the main chat and helper agents.
 
+## 0.33.0
+
+### Added
+- **Your own chip order**: Settings, On the band, **Change the order**. The first chip is leftmost, and the last ones move first when the band runs out of room.
+- **Your own warning levels**: pick when meters turn orange and red, in Settings, Look.
+- **Your setup**: copy your look, chips and alerts as one line of text and use it on another computer or share it with a teammate. Pinned skills and risk warnings are never part of it.
+
+### Fixed
+- The help for Context still said green means fine. Numbers are plain until they need attention.
+
 ## 0.32.0
 
 ### Added

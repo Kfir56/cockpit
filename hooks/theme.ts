@@ -37,8 +37,11 @@ export function color(theme: ThemeName, role: Role, surface: string): string | u
   return THEMES[theme][role]
 }
 
+/** Where a meter turns orange and red; the person can move both. */
+export type Levels = { warnAt: number; badAt: number }
+export const LEVELS: Levels = { warnAt: 60, badAt: 85 }
 
-export const roleFor = (pct: number): Role => (pct >= 85 ? 'bad' : pct >= 60 ? 'warn' : 'good')
+export const roleFor = (pct: number, at: Levels = LEVELS): Role => (pct >= at.badAt ? 'bad' : pct >= at.warnAt ? 'warn' : 'good')
 
 /** The colour of a figure: none while all is well, so a coloured number always means something. */
-export const figureColor = (theme: ThemeName, pct: number, surface: string) => (roleFor(pct) === 'good' ? undefined : color(theme, roleFor(pct), surface))
+export const figureColor = (theme: ThemeName, pct: number, surface: string, at: Levels = LEVELS) => (roleFor(pct, at) === 'good' ? undefined : color(theme, roleFor(pct, at), surface))
