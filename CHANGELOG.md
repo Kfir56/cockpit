@@ -2,6 +2,11 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.28.3
+
+### Fixed
+- Fewer skill suggestions that do not fit, after a run over 4,000 real prompts: words inside links and paths no longer count, a long prompt needs a stronger match, and "retry if it fails" or "watch for errors" is not taken for a bug report.
+
 ## 0.28.2
 
 ### Changed

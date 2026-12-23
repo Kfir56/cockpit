@@ -108,6 +108,8 @@ test('small everyday asks get no skill', () => {
     'move the down arrow to the right side', 'set the timeout to 30 seconds', 'update the version number in package.json',
     'add an email field to the signup form', 'close the modal when I press escape', 'add a copy button next to the code',
     'save the choice of the user in local storage', 'add a link to the docs in the menu', 'add a chart icon next to the title',
+    'watch the two runs and retry if one fails', 'run it and look for any errors', 'open https://example.com/issues/12/debug-dashboard-report',
+    'why is the path missing from the readme', 'read /srv/app/docs/plans/user-research/notes.md first', 'bump the request timeout',
     'make the font bigger', 'translate the app to Spanish', 'תעשה את הכותרת יותר גדולה', 'תוסיף שדה של טלפון לטופס',
   ]
   expect(quiet.map(x => [x, suggest(x, COMMON, []).map(h => h.name).join(' ')]).filter(([, got]) => got).map(x => x.join(' => '))).toEqual([])

@@ -9,7 +9,7 @@ export type Suggestion = { kind: 'skill' | 'connector'; name: string; score: num
 /** What each connector is for, and what in a prompt asks for it. Everyday words such as "page" or "table" are not enough alone. */
 export const CONNECTOR_INFO: Record<string, { desc: string; ask: RegExp }> = {
   Supabase: { desc: 'database, SQL, auth', ask: /\b(?:supabase|databases?|sql|postgres\w*|(?:db )?schema|migrations?|rls|row level security|(?:create|drop|alter) (?:a |the )?(?:\w+ )?table)\b|מסד|(?:תיצו?ר|תמחק) טבל/i },
-  Vercel: { desc: 'deploys, domains, logs', ask: /\b(?:vercel|deploy\w*|(?:to|in|on) prod(?:uction)?|(?:connect|buy|add|my|custom) (?:a |my |the )?(?:custom )?domain|preview (?:url|link))\b|פריסה|דיפלוי|ללייב/i },
+  Vercel: { desc: 'deploys, domains, logs', ask: /\b(?:vercel|deploy\w*|push (?:it |this )?to prod(?:uction)?|(?:connect|buy|add|my|custom) (?:a |my |the )?(?:custom )?domain|preview (?:url|link))\b|פריסה|דיפלוי|ללייב/i },
   Firecrawl: { desc: 'web search, scraping', ask: /\b(?:firecrawl|scrap(?:e|ing)|crawl\w*|(?:search|look up|find)\b[^.\n]{0,20}\b(?:web|internet|online)|research (?:the|what|which|how|best)|latest version)\b|(?:תחפש|חיפוש)[^.\n]{0,10}(?:באינטרנט|ברשת)/i },
   'Google Calendar': { desc: 'events, meetings', ask: /\b(?:calendar(?! (?:widget|component|icon|view|page))|(?:book|schedule|have|move|cancel|what|my)\b[^.\n]{0,15}\bmeetings?|invite \w+ to)\b|יומן|פגיש/i },
   Graphify: { desc: 'code graph, callers', ask: /\b(?:graphify|who calls|callers|call graph|what (?:would|will|could) break|impact of|depends on)\b|מי קורא ל/i },
@@ -18,10 +18,10 @@ export const CONNECTOR_INFO: Record<string, { desc: string; ask: RegExp }> = {
   Browser: { desc: 'in-app browser', ask: /\b(?:localhost|screenshots?|(?:in|open) (?:the |a |my )?browser|navigate to|click through)\b|דפדפן|צילום מסך/i },
   Chrome: { desc: 'your own Chrome', ask: /\b(?:chrome|(?:my|logged[- ]in) (?:tab|browser|session))\b|כרום/i },
   'Computer use': { desc: 'desktop apps', ask: /\b(?:notepad|on my (?:computer|desktop|pc|mac|screen)|desktop app|open (?:excel|word|outlook|finder|explorer))\b|במחשב שלי/i },
-  'Scheduled tasks': { desc: 'run on a timer', ask: /\b(?:cron|remind me|recurring|every (?:day|morning|evening|night|week|month|hour|monday|sunday|\d+ (?:minutes|hours))|(?:run|do|send|check)\b[^.\n]{0,25}\b(?:daily|weekly|hourly))\b|תזכיר|תזכורת|כל (?:בוקר|יום|שבוע|שעה)/i },
+  'Scheduled tasks': { desc: 'run on a timer', ask: /\b(?:cron|remind me (?:to|every|at|on|in|tomorrow)|recurring|every (?:day|morning|evening|night|week|month|hour|monday|sunday|\d+ (?:minutes|hours))|(?:run|do|send|check)\b[^.\n]{0,25}\b(?:daily|weekly|hourly))\b|תזכיר|תזכורת|כל (?:בוקר|יום|שבוע|שעה)/i },
   Terminal: { desc: 'your terminal tabs', ask: /\b(?:my|the|in a) terminal\b|טרמינל/i },
   'Claude API docs': { desc: 'Claude API reference', ask: /\b(?:anthropic|claude (?:api|sdk|models?)|agent sdk)\b/i },
-  'Connector registry': { desc: 'find more connectors', ask: /\b(?:connectors?|mcp servers?|connect (?:claude|you) to)\b/i },
+  'Connector registry': { desc: 'find more connectors', ask: /\b(?:(?:find|add|install|need|is there) (?:a |an |the )?(?:[\w-]+ )?(?:connector|mcp server|integration)|connect (?:claude|you) to)\b/i },
   Visualize: { desc: 'charts, diagrams', ask: /\b(?:diagrams?|flow ?charts?|visuali[sz]e|(?:draw|make|plot|show|create|need)\b[^.\n]{0,20}\b(?:chart|graph|plot)s?)\b(?! (?:icon|button|page))|תרשים|(?:תעשה|תכין|תצייר)[^.\n]{0,10}גרף/i },
   Atlassian: { desc: 'Jira, Confluence', ask: /\b(?:jira|confluence|atlassian)\b|גירה/i },
 }
@@ -33,7 +33,7 @@ const STOP = new Set(
 )
 
 /** Everyday verbs that sit in many skill names. Alone they say too little: "write a test" is not about a writing skill. */
-const GENERIC = new Set('review write writing plan planning create creating build building test testing update design code data start analyze management using file files docs report close copy'.split(' '))
+const GENERIC = new Set('review write writing plan planning create creating build building test testing update design code data start analyze management using file files docs report close copy skill skills plugin memory task tasks agent agents claude'.split(' '))
 
 /**
  * What people ask for, in English and Hebrew, and the skill names made for it. A draft rarely
@@ -44,7 +44,7 @@ const INTENTS: [ask: RegExp, skill: RegExp][] = [
   [/\b(?:debug|\w+error|stack ?trace|throws?|undefined is not|stuck)\b/i, DEBUG],
   [/\b(?:write|add|create|need|missing|improve|increase|has|have|cover)\b[^.\n]{0,35}\b(?:(?<!ab )(?<!usability )tests(?! (?:folder|button|page))|test cases?|coverage|a test(?= (?:for|that)))\b|\btdd\b|(?:תכתו?ב|תוסי[ףפ]|לכתוב|להוסיף)[^.\n]{0,15}(?:בדיקות|טסטים)/i, /test-driven|tdd|testing-strategy|write-tests?|unit-tests?/],
   [/\bcode review\b|\b(?:review|look (?:over|at)|check|go over)\b[^.\n]{0,25}\b(?:(?:my|the|this|our) code|changes|prs?|pull requests?|diff|commits?)\b|\breview (?:the |my |this )?branch\b|\b(?:safe|ready) to merge\b|(?:תבדו?ק|תעבור|תסקור|תסתכל)[^.\n]{0,15}(?:קוד|שינויים)|קוד ריוויו|סקירת קוד/i, /^(?!receiving).*code-review|review-pr|pr-review/],
-  [/\breadme\b|\brunbook\b|\b(?:write|update|improve|explain|describe)\b[^.\n]{0,20}\b(?:docs|documentation)\b|\bdocument (?:the|this|our|my|how)\b|תיעוד|תתעד/i, /documentation|readme|write-docs/],
+  [/\b(?:write|create|add|update|improve|adjust|fix|polish|rewrite)\b[^.\n]{0,40}\breadme\b|\breadme\b[^.\n]{0,10}\b(?:for|with)\b|\brunbook\b|\b(?:write|update|improve|explain|describe)\b[^.\n]{0,20}\b(?:docs|documentation)\b|\bdocument (?:the|this|our|my|how)\b|תיעוד|תתעד/i, /documentation|readme|write-docs/],
   [/\b(?:make|write|prepare) (?:me )?(?:a|the) plan (?:for|to)\b|\bplan (?:the|a|an(?! usability)|out|how|this|our|my)\b(?!.*\b(?:sprint|campaign|trip|usability|interviews?)\b)|(?:step by step|implementation) plan|\b(?:break|split)\b[^.\n]{0,30}\binto\b[^.\n]{0,12}\b(?:tasks|steps)\b|תכנ[ןנ] (?:את|לי|איך)|לתכנן|תוכנית עבודה/i, /writing-plans|implementation-plan|make-plan/],
   [/\b(?:brainstorm\w*|(?:have|got) an idea|think (?:it|this) through|ideas (?:for|on|about)|(?:some|other|different) ways (?:we|to|i) c?)\b|\bways we could\b|סיעור מוחות|יש לי רעיון|רעיונות ל/i, /brainstorm/],
   [/\b(?:write|write up|draft|create)\b[^.\n]{0,15}\b(?:spec|prd|requirements)\b|(?:תכתו?ב|תכין)[^.\n]{0,12}אפיון/i, /write-spec|\bprd\b|requirements/],
@@ -114,14 +114,18 @@ export function suggest(
 ): Suggestion[] {
   const text = draft.trim()
   if (text.length < 12 || text.startsWith('/')) return []
-  // "notes.pdf" says pdf, not notes.
-  const ws = new Set(words(text.replace(/[\w-]+\.(?=[a-z]{2,4}\b)/gi, '')))
+  // Links and paths are full of words nobody asked about; "notes.pdf" says pdf, not notes.
+  const own = text.replace(/https?:\/\/\S+|\S*[\\/]\S*[\\/]\S*/g, ' ')
+  const ws = new Set(words(own.replace(/[\w-]+\.(?=[a-z]{2,4}\b)/gi, '')))
+  // A long prompt shares words with any description by chance.
+  const extra = Math.floor(ws.size / 10)
   if (!ws.size) return []
 
   const idx = indexOf(skills)
   const common = Math.max(3, skills.length * 0.12)
-  const asked = INTENTS.filter(([ask]) => ask.test(text)).map(([, skill]) => skill)
-  if (readKind(text).isBug) asked.push(DEBUG)
+  const asked = INTENTS.filter(([ask]) => ask.test(own)).map(([, skill]) => skill)
+  // "Retry if it fails" and "watch for errors" are not bug reports.
+  if (readKind(own.replace(/\b(?:if|until|unless|in case)\b[^.,\n]{0,25}\b(?:fail\w*|errors?)|\bfor (?:any )?(?:errors?|bugs?|failures?)\b|\bbug ?fix(?:es)?\b/gi, ' ')).isBug) asked.push(DEBUG)
   const skillHits: Suggestion[] = []
   for (const d of idx.docs) {
     let score = 0
@@ -142,16 +146,16 @@ export function suggest(
         score += 1
       }
     }
-    const own = d.skill.name.split(':').pop()!
-    const isMadeFor = asked.some(re => re.test(own))
+    const name = d.skill.name.split(':').pop()!
+    const isMadeFor = asked.some(re => re.test(name))
     if (isMadeFor) score += INTENT_SCORE
-    if (isMadeFor || nameHits >= 2 || nameHits + descHits >= (nameHits ? 2 : 3) + Math.floor(d.desc.size / 25)) skillHits.push({ kind: 'skill', name: d.skill.name, score: score + (used.includes(d.skill.name) ? 1 : 0) })
+    if (isMadeFor || nameHits >= 2 || nameHits + descHits >= (nameHits ? 2 : 3) + extra + Math.floor(d.desc.size / 25)) skillHits.push({ kind: 'skill', name: d.skill.name, score: score + (used.includes(d.skill.name) ? 1 : 0) })
   }
   skillHits.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name))
 
   const connHits: Suggestion[] = []
   for (const name of connectors) {
-    if (CONNECTOR_INFO[name]?.ask.test(text)) connHits.push({ kind: 'connector', name, score: 1 })
+    if (CONNECTOR_INFO[name]?.ask.test(own)) connHits.push({ kind: 'connector', name, score: 1 })
   }
 
   // A weak match beside a strong one is noise.
