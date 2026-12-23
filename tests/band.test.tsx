@@ -301,10 +301,10 @@ test('typing help shows one line, and +N more opens the rest', async ($, on) => 
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect(await ui.find({ type: 'Button', key: 'hint-frontend-design' })).toBeDefined()
   expect(await ui.find({ type: 'Button', key: 'improve' })).toBeDefined()
-  expect(await ui.find({ type: 'Text', key: 'hint-tip' })).toBe(undefined)
+  expect(await ui.find({ type: 'Text', text: /^✎/ })).toBe(undefined)
   expect(await label(ui, 'hints-more')).toMatch(/^\+\d more/)
   await ui.press({ key: 'hints-more' })
-  expect(await ui.find({ type: 'Text', key: 'hint-tip' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^✎/ })).toBeDefined()
   expect(await label(ui, 'hints-more')).toBe('less ▴')
   await ui.unmount()
 })
@@ -319,7 +319,7 @@ test('what a session costs is counted under its model and folder, and Insights s
   const spend = Object.values(live.spend as Record<string, unknown>)
   expect(spend).toEqual([{ models: { 'Opus 5.5': 1.5 }, projects: { shop: 1.5 } }])
   const p = await pane($, 'usage-insights')
-  expect((await p.find({ type: 'Text', key: 'in-total' }))?.text).toMatch(/^Last 7 days: \$1\.50/)
+  expect((await p.find({ type: 'Text', text: /^Last 7 days/ }))?.text).toMatch(/^Last 7 days: \$1\.50/)
   expect(await p.find({ type: 'Text', text: 'shop' })).toBeDefined()
   await p.press({ key: 'in-copy' })
   expect(copied[0]).toContain('- Opus 5.5: 100% · $1.50')
@@ -550,6 +550,7 @@ test('a tip can add a ready sentence to the draft', async ($, on) => {
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.prompt.edit({ origin: { kind: 'person' }, text: '', cursor: 0, start: 0, end: 0, inputText: 'x' })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'hints-more' })
   await ui.press({ key: 'advice-add' })
   expect(box).toBe('fix the login bug. Write a failing test that reproduces it, then fix it.')
   // once added, it is not offered again
@@ -1722,7 +1723,7 @@ test('a new session shows the context estimate and the last limits before any re
     const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
     const shown = (await ui.findAll({ type: 'Text', text: /^\d+%$/ })).map(x => x.text)
     // The 5h window has reset since, so it starts at 0.
-    expect(shown).toEqual(['12%', '0%', '44%'])
+    expect(shown).toEqual(['~12%', '0%', '44%'])
     await ui.press({ key: 'toggle' })
     expect(await ui.find({ type: 'Text', text: /^Limits from your last session/ })).toBeDefined()
     // The first reply brings the real ones.
