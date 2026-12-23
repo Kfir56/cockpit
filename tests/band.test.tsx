@@ -586,7 +586,7 @@ test('with chips in your own order, failed tests keep their room when Changes co
   await $.turn.start({ text: 'go', turnId: 't1' })
   await $.tool.call({ tool: 'Edit', file_path: '/repo/src/app.ts', old_string: 'a', new_string: 'b' })
   answer = { result: { stdout: '1 failed, 5 passed' } }
-  await $.tool.call({ tool: 'Bash', command: 'npm test' })
+  await $.tool.call({ tool: 'Bash', command: 'npm test 2>&1 | tail -5' })
   await $.turn.complete({ turnId: 't1', durationMs: 5000, reason: 'answer', answer: 'done', isAborted: false })
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal', props: { ...BAND.props, bodyColumns: 70 } })
   expect(await ui.find({ type: 'Button', key: 'tested' })).toBeDefined()
