@@ -34,7 +34,10 @@ export type FileChange = { path: string; added?: number; removed?: number }
 /** `servers` are the MCP server names behind it: two when the same service is connected twice. */
 export type Connector = { name: string; tools: number; servers: string[] }
 export type SkillEntry = { name: string; description: string; plugin?: string }
-export type Env = { connectors: Connector[]; plugins: string[]; skills: SkillEntry[]; commands: number; mode?: string }
+/** A plugin many people use that this person lacks. */
+export type PopularPlugin = { name: string; installs: number }
+/** `pluginsOff` are installed but switched off. */
+export type Env = { connectors: Connector[]; plugins: string[]; pluginsOff: string[]; skills: SkillEntry[]; commands: number; mode?: string }
 export type Todo = { content: string; status: string }
 export type Prefs = {
   isHidden: boolean
@@ -45,6 +48,8 @@ export type Prefs = {
   limitAlert: number
   /** Skill and connector suggestions while typing. */
   suggest: boolean
+  /** Offer popular plugins the person does not have, when one fits the prompt. */
+  popular: boolean
   /** Tips when a prompt looks too vague. */
   promptHints: boolean
   /** Popups for records and badges. */
@@ -171,7 +176,9 @@ declare module 'claude-code' {
       autoSkills: AutoSkill[]
       /** Skills turned on or off for this session only, from Settings. */
       sessionSkills: { on: string[]; off: string[]; told: boolean; wasTold: boolean }
-      hints: { draft: string; items: { kind: 'skill' | 'connector'; name: string; score: number }[] }
+      hints: { draft: string; items: { kind: 'skill' | 'connector'; name: string; score: number }[]; popular?: PopularPlugin }
+      /** The popular plugin whose Install button was pressed once. */
+      installArmed: string | null
       prefs: Shaped<Prefs>
       /** Whether prefs were read from the store this load; false after a hot reload. */
       prefsLoaded: Shaped<boolean>

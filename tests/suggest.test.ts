@@ -2,7 +2,8 @@
 import { expect, test } from 'claude-code/testing'
 import { improveRequest } from '../hooks/improve'
 import { pickModel } from '../hooks/fit'
-import { CONNECTOR_INFO, suggest } from '../hooks/suggest'
+import { CONNECTOR_INFO, askedSkills, suggest } from '../hooks/suggest'
+import { popularFor } from '../hooks/popular'
 
 const HARD_TASK = 'Find the root cause of the race condition in the payment queue, then redesign it so it stays correct with several workers.'
 
@@ -131,4 +132,29 @@ test('connectors follow what is asked, not everyday words', () => {
       'add a calendar widget to the sidebar', 'add a link to the docs in the menu'].map(x => [x, undefined] as [string, undefined]),
   ]
   expect(cases.filter(([x, want]) => first(x) !== want).map(([x]) => `${x} => ${first(x)}`)).toEqual([])
+})
+
+test('between skills that fit alike, the widely used one comes first, used or not', () => {
+  const skills = [
+    { name: 'engineering:debug', description: '', plugin: 'engineering' },
+    { name: 'superpowers:systematic-debugging', description: '', plugin: 'superpowers' },
+    { name: 'pdf', description: '' },
+  ]
+  const names = (draft: string) => suggest(draft, skills, []).map(x => x.name)
+  expect(names('the checkout is stuck on loading')[0]).toBe('superpowers:systematic-debugging')
+  // Popular never beats the fit.
+  expect(names('split this pdf into chapters')).toEqual(['pdf'])
+})
+
+test('a popular plugin is offered only when nothing at hand fits', () => {
+  const offer = (draft: string, skills: string[] = [], have: string[] = []) => popularFor(askedSkills(draft), skills, have)?.name
+  expect(offer('design a landing page for my bakery')).toBe('frontend-design')
+  expect(offer('תבנה לי דף נחיתה לעסק')).toBe('frontend-design')
+  expect(offer('add unit tests for the date parser')).toBe('superpowers')
+  expect(offer('write e2e tests for the checkout')).toBe('playwright')
+  expect(offer('design a landing page for my bakery', ['frontend-design:frontend-design'])).toBe(undefined)
+  expect(offer('design a landing page for my bakery', [], ['frontend-design'])).toBe(undefined)
+  expect(offer('add unit tests for the date parser', ['engineering:testing-strategy'])).toBe(undefined)
+  expect(offer('import this figma file', [], ['Figma'])).toBe(undefined)
+  for (const x of ['the login is broken', 'review my changes', 'make the font bigger', 'commit and push this']) expect(offer(x)).toBe(undefined)
 })

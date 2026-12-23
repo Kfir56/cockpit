@@ -264,6 +264,35 @@ test('a connector that connects after the start is suggested, one waiting for a 
   await ui.unmount()
 })
 
+test('a popular plugin installs after a second click, and ✕ stops offering one', async ($, on) => {
+  const live: Record<string, unknown> = { welcomed: true }
+  const ran: string[] = []
+  const toasts: string[] = []
+  let draft = 'write a prd and make a plan for the export feature'
+  stubEngine(on, {
+    live, toasts,
+    run: e => (e.argv.join(' ').startsWith('claude plugin') ? (ran.push(e.argv.join(' ')), { value: { exitCode: 0, stdout: '', stderr: '' } }) : undefined),
+  })
+  on('prompt.edit', () => ({ text: draft, cursor: 0 }))
+  const type = () => $.prompt.edit({ origin: { kind: 'person' }, text: '', cursor: 0, start: 0, end: 0, inputText: 'x' })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await type()
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /superpowers \(1\.2M installs\)/ })).toBeDefined()
+  await ui.press({ key: 'popular-install' })
+  expect(ran).toEqual([])
+  expect(await label(ui, 'popular-install')).toMatch(/^Sure\?/)
+  await ui.press({ key: 'popular-install' })
+  expect(ran).toEqual(['claude plugin install superpowers@claude-plugins-official --scope user'])
+  expect(toasts.at(-1)).toMatch(/superpowers is installed/)
+  draft = 'write browser tests for the checkout page'
+  await type()
+  await ui.press({ key: 'popular-no' })
+  expect(live.popularNo).toHaveLength(1)
+  expect(await ui.find({ type: 'Button', key: 'popular-no' })).toBe(undefined)
+  await ui.unmount()
+})
+
 test('the settings pane turns a chip off and the choice is saved', async ($, on) => {
   stubEngine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })

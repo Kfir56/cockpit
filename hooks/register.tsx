@@ -10,7 +10,8 @@ import { aheadOfClock, weekForecast } from './pace'
 import { risksOf } from './risk'
 import { adviceFor } from './advice'
 import { isBigJob, pickModel } from './fit'
-import { CONNECTOR_INFO, suggest } from './suggest'
+import { CONNECTOR_INFO, askedSkills, suggest } from './suggest'
+import { installArgv, popularFor } from './popular'
 import { CHECK_EVERY_MS, CLAUDE, COCKPIT_LATEST_URL, COCKPIT_VERSION, MIN_CLAUDE, buildItems, claudeUrl, cmpVersion, isDue, isFromMarketplace, isNewer, updateSteps, versionOf } from './updates'
 import type { UpdatesSeen } from './updates'
 import type { AutoSkill, Banked, CardSection, FileChange, Todo } from '../types'
@@ -95,6 +96,7 @@ const isCounted = atom({ plugin: 'cockpit', key: 'isCounted' } as const, false)
 const activity = atom({ plugin: 'cockpit', key: 'activity' } as const, null)
 const celebrated = atom({ plugin: 'cockpit', key: 'celebrated' } as const, [])
 const updates = atom({ plugin: 'cockpit', key: 'updates' } as const, null)
+const installArmed = atom({ plugin: 'cockpit', key: 'installArmed' } as const, null)
 const updating = atom({ plugin: 'cockpit', key: 'updating' } as const, null)
 const agents = atom({ plugin: 'cockpit', key: 'agents' } as const, [])
 
@@ -615,6 +617,7 @@ async function refreshEnv($: EngineInterface) {
   await update($, env, () => ({
     connectors,
     plugins,
+    pluginsOff: Object.entries((enabled ?? {}) as Record<string, unknown>).filter(([, on]) => on !== true).map(([id]) => id.split('@')[0]!),
     skills: commands
       .filter(c => c.source === 'plugin' || c.source === 'user')
       .map(c => ({ name: c.name, description: c.description, plugin: c.plugin }))
@@ -1425,6 +1428,37 @@ async function installedClaude($: EngineInterface) {
   return run?.exitCode === 0 ? /^\d+\.\d+\.\d+/.exec(run.stdout.trim())?.[0] : undefined
 }
 
+/** The Install button on a popular plugin: asks once more, installs it, then suggests its skills. */
+async function installPopular($: EngineInterface, name: string) {
+  if (await read($, updating)) return
+  if ((await read($, installArmed)) !== name) return void (await update($, installArmed, () => name))
+  const say = (text: string) => $.ui.toast(text, { place: 'bar', key: 'usage-install' })
+  await update($, updating, () => name)
+  try {
+    const run = await runTool($, installArgv(name), 300_000)
+    if (run.exitCode === 0) {
+      say(`${name} is installed. If it does not work here in a moment, start a new session.`)
+      await update($, hints, h => ({ draft: h.draft, items: h.items }))
+      $.clock.after(3000, () => void refreshEnv($).then(() => suggestLate($)).catch(() => undefined))
+    } else {
+      const why = `${run.stderr}\n${run.stdout}`.trim().split(/\r?\n/).filter(Boolean)[0]?.slice(0, 160)
+      say(`${name} was not installed${why ? `: ${why}` : '.'}`)
+    }
+  } catch {
+    say(`Could not install from here. In a terminal, run: ${installArgv(name).join(' ')}`)
+  } finally {
+    await update($, updating, () => null)
+    await update($, installArmed, () => null)
+  }
+}
+
+/** The ✕ on a popular plugin: it is not offered again. */
+async function refusePopular($: EngineInterface, name: string) {
+  await $.store.set('popularNo', [...new Set([...(((await $.store.get('popularNo')) ?? []) as string[]), name])])
+  await update($, hints, h => ({ draft: h.draft, items: h.items }))
+  $.ui.toast(`${name} will not be offered again.`, { place: 'bar', key: 'usage-install' })
+}
+
 /** The Update button: runs the update, then says what happened and what is left to do. */
 async function runUpdate($: EngineInterface, item: { name: string; latest?: string }) {
   if (await read($, updating)) return
@@ -1502,7 +1536,13 @@ async function rehint($: EngineInterface, draft: string) {
   const p = await getPrefs($)
   const max = { skills: p.maxSkills, connectors: p.maxConnectors }
   const items = p.suggest ? suggest(draft, ev.skills, ev.connectors.map(c => c.name), [...used, ...picked], max) : []
-  await update($, hints, h => (h.draft === draft && JSON.stringify(h.items) === JSON.stringify(items) ? h : { draft, items }))
+  const isLong = draft.trim().length >= 12 && !draft.trim().startsWith('/')
+  const refused = p.suggest && p.popular && isLong ? (((await $.store.get('popularNo')) ?? []) as string[]) : []
+  // A connector for the same service already does the job.
+  const have = [...ev.plugins, ...ev.pluginsOff, ...ev.connectors.map(c => c.name), ...refused]
+  const popular = p.suggest && p.popular && isLong ? popularFor(askedSkills(draft), ev.skills.map(s => s.name), have) : undefined
+  const next = popular ? { draft, items, popular } : { draft, items }
+  await update($, hints, h => (JSON.stringify(h) === JSON.stringify(next) ? h : next))
 }
 
 /** Follows the task list from TodoWrite, or from the app's plan tool and its advance steps. */
@@ -2377,10 +2417,11 @@ export const register: Register = on => {
         {group('type', 'While you type', helps || 'all off', [
           pills('type-pills', [
             pill('suggest', 'Skills and connectors', p.suggest, set(q => ({ suggest: !q.suggest }))),
+            pill('popular', 'Popular plugins you lack', p.popular, set(q => ({ popular: !q.popular }))),
             pill('hints', 'Prompt tips', p.promptHints, set(q => ({ promptHints: !q.promptHints }))),
             pill('modelhint', 'Model and thinking', p.modelHint, set(q => ({ modelHint: !q.modelHint }))),
           ]),
-          note('type-help', 'Skills and connectors: ones that fit your prompt, one click to use. Prompt tips: one tip for the kind of task. Model and thinking: the level that fits, and the Improve button.'),
+          note('type-help', 'Skills and connectors: ones that fit your prompt, one click to use. Popular plugins you lack: one that many people use for this kind of task, when nothing you have fits. Prompt tips: one tip for the kind of task. Model and thinking: the level that fits, and the Improve button.'),
           p.suggest ? choose('maxskills', 'Skills shown', p.maxSkills, [1, 2, 3, 4, 5], v => String(v), v => ({ maxSkills: v }), { min: 1, max: 10 }) : null,
           p.suggest ? choose('maxconn', 'Connectors shown', p.maxConnectors, [0, 1, 2, 3], v => String(v), v => ({ maxConnectors: v }), { min: 0, max: 10 }) : null,
         ])}
@@ -2803,8 +2844,10 @@ export const register: Register = on => {
       hint.draft && isBigJob(hint.draft) && five && (five.percent >= 75 || (fiveEta != null && fiveEta < 60))
         ? `This looks like a big job, and the 5h limit is at ${clamp(five.percent)}%${fiveLeft ? ` (resets in ${fiveLeft})` : ''}`
         : undefined
+    const armedPlugin = await read($, installArmed)
+    const busyWith = await read($, updating)
     const hintRow =
-      hint.items.length || advice || limitWarn || modelRow || improveRow || pickerRow ? (
+      hint.items.length || hint.popular || advice || limitWarn || modelRow || improveRow || pickerRow ? (
         <Box key="hints" flexDirection="column" gap="xs">
           {pickerRow}
           {modelRow}
@@ -2829,6 +2872,18 @@ export const register: Register = on => {
                 ),
               )}
               <Button key="hint-dismiss" plain dimColor label="✕" onPress={() => update($, hints, h => ({ ...h, items: [] }))} />
+            </Box>
+          ) : null}
+          {hint.popular ? (
+            <Box key="hint-popular" flexDirection="row" alignItems="center" gap="sm" flexWrap="wrap">
+              <Text size="caption" dimColor>{`Popular for this, and you don't have it: ${hint.popular.name} (${k(hint.popular.installs)} installs)`}</Text>
+              <Button
+                key="popular-install"
+                plain
+                label={busyWith === hint.popular.name ? 'Installing…' : armedPlugin === hint.popular.name ? 'Sure? It loads in every session' : 'Install'}
+                onPress={() => void installPopular($, hint.popular!.name)}
+              />
+              <Button key="popular-no" plain dimColor label="✕" onPress={() => void refusePopular($, hint.popular!.name)} />
             </Box>
           ) : null}
         </Box>
