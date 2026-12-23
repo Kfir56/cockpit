@@ -9,6 +9,12 @@ All notable changes to cockpit. Format follows [Keep a Changelog](https://keepac
 - **Your rules survive compacting.** Write "don't touch config.json" and cockpit tells Claude again after every compact, word for word. `/band rules` lists the rules of the chat, `/band rules clear` forgets them.
 - **Two more risky commands**: skipping commit checks (`git commit --no-verify`), and force-removing a worktree, which counts as discarding changes.
 
+## 0.34.1
+
+### Fixed
+- `/band show` said `Band shown.` even when nothing was on screen. It now says what is in the way: the band is folded (Ctrl+X, then Ctrl+A), a survey has its place, there are no usage numbers yet, or the session has no screen to draw on.
+- A bare `/band` no longer hides a band you already can't see. It tells you how to get it back.
+
 ## 0.34.0
 
 ### Added

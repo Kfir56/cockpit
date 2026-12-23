@@ -313,7 +313,8 @@ It only sees the current session, so totals, streaks and records stay with the b
 ## 🩺 Band not showing?
 
 - Check Claude Code is 2.1.352 or later. Run `claude update`, then restart.
-- Run `/band show`: the band may be hidden.
+- Run `/band show`: it turns the band on, or tells you what keeps it off the screen.
+- Press Ctrl+X, then Ctrl+A: Claude Code folds and unfolds the band with these keys.
 - Check cockpit is installed with user scope (`claude plugin install cockpit --marketplace Kfir56/cockpit --scope user`). A project or local install only works in one folder.
 - Restart Claude Code after installing.
 - Mods may be off: `"disableAllHooks": true` in your settings, `--safe-mode`, or your organization's policy stops them all.
