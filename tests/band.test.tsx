@@ -638,11 +638,11 @@ const NPM = 'https://registry.npmjs.org/@anthropic-ai/claude-code/latest'
 
 test('the updates chip stays hidden when everything is up to date', async ($, on) => {
   stubEngine(on, { latest: { claude: '2.1.353', cockpit: COCKPIT_VERSION } })
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect(await ui.find({ type: 'Button', key: 'updates' })).toBe(undefined)
   await ui.unmount()
-  const p = await pane($, 'usage-updates')
+  const p = await pane($, 'usage-updates', 'terminal')
   expect((await p.find({ type: 'Text', text: '2.1.353 · up to date' }))?.text).toBe('2.1.353 · up to date')
   expect(await p.find({ type: 'Button', key: 'upd-copy-0' })).toBe(undefined)
   expect(await p.find({ type: 'Button', key: 'upd-notes' })).toBe(undefined)
@@ -1499,7 +1499,7 @@ test('a reload without a new session keeps saved settings when a pin is saved', 
 })
 
 test('the default theme draws green, orange and red values', async ($, on) => {
-  stubEngine(on, { latest: { claude: '2.1.360' } })
+  stubEngine(on, { latest: { cockpit: '99.0.0' } })
   on('prompt.submit', (_, e) => ({ text: e.text }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   const saved = USAGE.rateLimits
