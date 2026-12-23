@@ -3,7 +3,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import { PRESETS, V060_DEFAULTS, applyPreset } from '../hooks/presets'
 import { CHIPS, CHIP_HELP, CHIP_ORDER, DEFAULT_PREFS, normalizePrefs } from '../hooks/prefs'
 import { THEMES, THEME_NAMES, color } from '../hooks/theme'
-import { COCKPIT_VERSION } from '../hooks/updates'
+import { COCKPIT_VERSION, claudeUrl, updateSteps } from '../hooks/updates'
 
 const BAND = {
   plugin: 'cockpit',
@@ -182,7 +182,7 @@ test('the model chip shows effort, and the suggestion switches the session itsel
 })
 
 const PANE = { title: 'x', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} }
-const pane = ($, id: string) => $.ui.mount({ plugin: 'cockpit', component: 'Pane', requestId: id, surface: 'desktop', props: PANE })
+const pane = ($, id: string, surface = 'desktop') => $.ui.mount({ plugin: 'cockpit', component: 'Pane', requestId: id, surface, props: PANE })
 
 test('the details card lists connectors, plugins and skills', async ($, on) => {
   stubEngine(on)
@@ -502,7 +502,7 @@ test('a pinned skill reaches the system prompt of the next session', async ($, o
   expect((await $.command.run({ command: 'band', args: 'pin frontend-design' })).text).toMatch(/pinned/)
   const p = await pane($, 'usage-settings')
   await p.press({ key: 'grp-skills' })
-  expect((await p.find({ type: 'Button', key: 'sk-frontend-design-all' }))?.props.label).toBe('● Every session')
+  expect(await label(p, 'sk-pin-frontend-design')).toBe('✕ Remove pin')
   await p.press({ key: 'grp-look' })
   await p.press({ key: 'set-mode-ponytail' })
   await p.unmount()
@@ -578,12 +578,12 @@ test('alert percents take any number from 1 to 100, and skills are pinned by sea
 
   await p.press({ key: 'grp-skills' })
   await p.input({ key: 'pin-find', text: 'front', kind: 'change' })
-  await p.press({ key: 'sk-frontend-design-all' })
-  expect((await p.find({ type: 'Button', key: 'sk-frontend-design-all' }))?.props.label).toBe('● Every session')
+  await p.press({ key: 'sk-pin-frontend-design' })
+  expect(await label(p, 'sk-pin-frontend-design')).toBe('✕ Remove pin')
   await p.input({ key: 'pin-find', text: '', kind: 'change' })
-  await p.press({ key: 'sk-frontend-design-off' })
-  expect((await p.find({ type: 'Button', key: 'sk-frontend-design-off' }))?.props.label).toBe('● Off')
-  expect((await p.find({ type: 'Button', key: 'sk-frontend-design-all' }))?.props.label).toBe('Every session')
+  await p.press({ key: 'set-here-frontend-design' })
+  expect(await label(p, 'set-here-frontend-design')).toBe('○ Off in this session')
+  expect(await label(p, 'sk-pin-frontend-design')).toBe('✕ Remove pin')
   await p.unmount()
 })
 
@@ -603,11 +603,11 @@ test('a skill your setup loads and you pinned shows once in Settings', async ($,
   stubEngine(on, { store: { prefs: { pinned: ['caveman:caveman', 'frontend-design'] } }, commands: SETUP_SKILLS, run: setupRun })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const p = await pane($, 'usage-settings')
-  expect(await p.find({ type: 'Text', text: '2 every session' })).not.toBe(undefined)
+  expect(await p.find({ type: 'Text', text: '2 pinned · 2 on now' })).not.toBe(undefined)
   await p.press({ key: 'grp-skills' })
   expect((await p.findAll({ type: 'Box', key: 'skill-caveman:caveman' })).length).toBe(1)
-  expect(await p.find({ type: 'Text', text: /your setup \(CLAUDE\.md\)/ })).not.toBe(undefined)
-  expect((await p.find({ type: 'Button', key: 'sk-caveman:caveman-all' }))?.props.label).toBe('● Every session')
+  expect(await p.find({ type: 'Text', text: /your CLAUDE\.md asks for it/ })).not.toBe(undefined)
+  expect(await label(p, 'set-here-caveman:caveman')).toBe('● On in this session')
   await p.unmount()
 })
 
@@ -619,9 +619,10 @@ test('this session and off reach Claude with the next message only', async ($, o
   const p = await pane($, 'usage-settings')
   await p.press({ key: 'grp-skills' })
   await p.input({ key: 'pin-find', text: 'front', kind: 'change' })
-  await p.press({ key: 'sk-frontend-design-this' })
-  await p.press({ key: 'sk-caveman:caveman-off' })
-  expect((await p.find({ type: 'Button', key: 'sk-caveman:caveman-off' }))?.props.label).toBe('● Off')
+  await p.press({ key: 'set-here-frontend-design' })
+  await p.press({ key: 'set-here-caveman:caveman' })
+  expect(await label(p, 'set-here-caveman:caveman')).toBe('○ Off in this session')
+  expect(await p.find({ type: 'Button', key: 'sk-pin-caveman:caveman' })).toBe(undefined)
   await p.unmount()
   await $.prompt.submit({ text: 'go' })
   const note = (seen.at(-1) ?? []).join('\n')
@@ -637,11 +638,11 @@ const NPM = 'https://registry.npmjs.org/@anthropic-ai/claude-code/latest'
 
 test('the updates chip stays hidden when everything is up to date', async ($, on) => {
   stubEngine(on, { latest: { claude: '2.1.353', cockpit: COCKPIT_VERSION } })
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect(await ui.find({ type: 'Button', key: 'updates' })).toBe(undefined)
   await ui.unmount()
-  const p = await pane($, 'usage-updates')
+  const p = await pane($, 'usage-updates', 'terminal')
   expect((await p.find({ type: 'Text', text: '2.1.353 · up to date' }))?.text).toBe('2.1.353 · up to date')
   expect(await p.find({ type: 'Button', key: 'upd-copy-0' })).toBe(undefined)
   expect(await p.find({ type: 'Button', key: 'upd-notes' })).toBe(undefined)
@@ -654,15 +655,15 @@ test('newer Claude Code and cockpit show as updates, with the command to copy', 
   const copied: string[] = []
   on('ui.open', (_, e) => (opened.push(e.id), { value: { isPlaced: true } }))
   on('ui.copy', (_, e) => (copied.push(e.text), { value: { isCopied: true } }))
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
-  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect((await ui.find({ type: 'Text', text: '⬆ 2 updates' }))?.props.color).toBe('suggestion')
   await ui.press({ key: 'updates' })
   expect(opened).toContain('usage-updates')
   await ui.unmount()
 
-  const p = await pane($, 'usage-updates')
+  const p = await pane($, 'usage-updates', 'terminal')
   expect((await p.find({ type: 'Text', text: '2.1.353 → 2.1.360' }))?.text).toBe('2.1.353 → 2.1.360')
   expect((await p.find({ type: 'Text', text: `${COCKPIT_VERSION} → 99.0.0` }))?.text).toBe(`${COCKPIT_VERSION} → 99.0.0`)
   expect((await p.find({ type: 'Text', text: 'claude update' }))?.text).toBe('claude update')
@@ -673,6 +674,77 @@ test('newer Claude Code and cockpit show as updates, with the command to copy', 
   await p.press({ key: 'upd-notes' })
   expect(copied[1]).toBe(notes)
   await p.unmount()
+})
+
+test("in the desktop app, the app's own Claude Code is not called outdated", async ($, on) => {
+  stubEngine(on, { latest: { claude: '2.1.360', cockpit: COCKPIT_VERSION } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Button', key: 'updates' })).toBe(undefined)
+  await ui.unmount()
+  const p = await pane($, 'usage-updates')
+  expect(await p.find({ type: 'Text', text: "2.1.353 · the app's own copy" })).toBeDefined()
+  expect(await p.find({ type: 'Button', key: 'upd-run-0' })).toBe(undefined)
+  await p.unmount()
+})
+
+// Answers `claude --version` from `at.version`, and lets a test act on every other claude or git command.
+const updateRun = (at: { version: string }, ran: string[], act: (cmd: string) => number = () => 0) => (e: { argv: string[] }) => {
+  const cmd = e.argv.join(' ')
+  if (cmd === 'claude --version') return { value: { exitCode: 0, stdout: `${at.version} (Claude Code)\n`, stderr: '' } }
+  if (e.argv[0] !== 'claude' && !cmd.includes('pull')) return undefined
+  ran.push(cmd)
+  const exitCode = act(cmd)
+  return { value: { exitCode, stdout: '', stderr: exitCode ? 'no access\n' : '' } }
+}
+
+test('Update now installs the new Claude Code and asks for a restart', async ($, on) => {
+  const at = { version: '2.1.353' }
+  const ran: string[] = []
+  const toasts: string[] = []
+  stubEngine(on, { toasts, latest: { claude: '2.1.360', cockpit: COCKPIT_VERSION }, run: updateRun(at, ran, () => ((at.version = '2.1.360'), 0)) })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const p = await pane($, 'usage-updates', 'terminal')
+  await p.press({ key: 'upd-run-0' })
+  expect(ran).toEqual(['claude update'])
+  expect(toasts.at(-1)).toMatch(/2\.1\.360 is installed\. Restart/)
+  expect(await p.find({ type: 'Text', text: /2\.1\.360 is installed: restart/ })).toBeDefined()
+  expect(await p.find({ type: 'Button', key: 'upd-run-0' })).toBe(undefined)
+  await p.unmount()
+})
+
+test('a version this computer is not offered stops showing as an update', async ($, on) => {
+  const toasts: string[] = []
+  stubEngine(on, { toasts, latest: { claude: '2.1.360', cockpit: COCKPIT_VERSION }, run: updateRun({ version: '2.1.353' }, []) })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const p = await pane($, 'usage-updates', 'terminal')
+  await p.press({ key: 'upd-run-0' })
+  expect(toasts.at(-1)).toMatch(/no newer version/)
+  expect(await p.find({ type: 'Button', key: 'upd-run-0' })).toBe(undefined)
+  await p.unmount()
+})
+
+test('Update now says why it failed and keeps the command to copy', async ($, on) => {
+  const ran: string[] = []
+  const toasts: string[] = []
+  stubEngine(on, { toasts, latest: { claude: '2.1.353', cockpit: '99.0.0' }, run: updateRun({ version: '2.1.353' }, ran, () => 1) })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const p = await pane($, 'usage-updates')
+  await p.press({ key: 'upd-run-1' })
+  expect(ran.length).toBe(1)
+  expect(ran[0]).toMatch(/^git -C .* pull --ff-only$/)
+  expect(toasts.at(-1)).toMatch(/did not finish: no access/)
+  expect(await p.find({ type: 'Button', key: 'upd-copy-1' })).toBeDefined()
+  await p.unmount()
+})
+
+test('cockpit from a marketplace updates through its marketplace', () => {
+  expect(updateSteps('cockpit (this band)', '/u/.claude/plugins/cache/cockpit/cockpit/0.1.0')).toEqual([
+    ['claude', 'plugin', 'marketplace', 'update', 'cockpit'],
+    ['claude', 'plugin', 'update', 'cockpit@cockpit'],
+  ])
+  expect(claudeUrl('stable')).toMatch(/claude-code\/stable$/)
+  expect(claudeUrl(undefined)).toMatch(/claude-code\/latest$/)
 })
 
 test('a Claude Code older than the band needs shows a red chip', async ($, on) => {
@@ -686,13 +758,13 @@ test('a Claude Code older than the band needs shows a red chip', async ($, on) =
 test('/band off updates hides the chip, and /band updates opens the view', async ($, on) => {
   stubEngine(on, { latest: { claude: '2.1.360' } })
   on('ui.open', () => ({ value: { isPlaced: true } }))
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.command.run({ command: 'band', args: 'off updates' })
-  let ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  let ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect(await ui.find({ type: 'Button', key: 'updates' })).toBe(undefined)
   await ui.unmount()
   await $.command.run({ command: 'band', args: 'on updates' })
-  ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect((await ui.find({ type: 'Button', key: 'updates' }))?.key).toBe('updates')
   await ui.unmount()
   expect((await $.command.run({ command: 'band', args: 'updates' })).text).toBe('Updates pane opened.')
@@ -705,9 +777,9 @@ test('a recent check is reused: the web is not asked again within a few hours', 
     latest: { claude: '2.1.999' },
     store: { updatesSeen: { checkedAt: Date.now() - 60_000, claude: '2.1.360', cockpit: COCKPIT_VERSION } },
   })
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   expect(fetched).toEqual([])
-  const p = await pane($, 'usage-updates')
+  const p = await pane($, 'usage-updates', 'terminal')
   expect((await p.find({ type: 'Text', text: '2.1.353 → 2.1.360' }))?.text).toBe('2.1.353 → 2.1.360')
   await p.press({ key: 'upd-check' })
   expect(fetched).toContain(NPM)
@@ -929,9 +1001,12 @@ test('the welcome card shows once, and a preset click stores it', async ($, on) 
   expect(await ui.find({ type: 'Button', key: 'welcome-custom' })).toBe(undefined)
   expect((await ui.find({ type: 'Text', text: '$1.50' }))).toBe(undefined)
   await ui.press({ key: 'welcome-everything' })
-  expect(await ui.find({ type: 'Button', key: 'welcome-ok' })).toBe(undefined)
+  // The look changes at once and the card stays, so the looks can be compared.
+  expect(await label(ui, 'welcome-everything')).toBe('● Everything')
   expect((await ui.find({ type: 'Text', text: '$1.50' }))?.text).toBe('$1.50')
   expect((sets.at(-1) as { preset: string }).preset).toBe('everything')
+  await ui.press({ key: 'welcome-ok' })
+  expect(await ui.find({ type: 'Button', key: 'welcome-ok' })).toBe(undefined)
   await ui.unmount()
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
@@ -939,17 +1014,17 @@ test('the welcome card shows once, and a preset click stores it', async ($, on) 
   expect((await ui.find({ type: 'Text', text: '$1.50' }))?.text).toBe('$1.50')
 })
 
-test('Got it hides the welcome card for good, and /band welcome brings it back', async ($, on) => {
+test('Done hides the welcome card for good, and /band welcome brings it back', async ($, on) => {
   stubEngine(on, { store: NOWELCOME })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   let ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect((await ui.find({ type: 'Button', key: 'welcome-ok' }))?.props.label).toBe('Got it ✕')
+  expect((await ui.find({ type: 'Button', key: 'welcome-ok' }))?.props.label).toBe('Done ✓')
   await ui.press({ key: 'welcome-ok' })
   expect(await ui.find({ type: 'Button', key: 'welcome-ok' })).toBe(undefined)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   expect(await ui.find({ type: 'Button', key: 'welcome-ok' })).toBe(undefined)
   await $.command.run({ command: 'band', args: 'welcome' })
-  expect((await ui.find({ type: 'Button', key: 'welcome-ok' }))?.props.label).toBe('Got it ✕')
+  expect((await ui.find({ type: 'Button', key: 'welcome-ok' }))?.props.label).toBe('Done ✓')
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   expect(await ui.find({ type: 'Button', key: 'welcome-ok' })).toBe(undefined)
 })
@@ -1424,7 +1499,7 @@ test('a reload without a new session keeps saved settings when a pin is saved', 
 })
 
 test('the default theme draws green, orange and red values', async ($, on) => {
-  stubEngine(on, { latest: { claude: '2.1.360' } })
+  stubEngine(on, { latest: { cockpit: '99.0.0' } })
   on('prompt.submit', (_, e) => ({ text: e.text }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   const saved = USAGE.rateLimits
@@ -1904,13 +1979,44 @@ test('a change keeps what another open session saved', async ($, on) => {
   await p.unmount()
 })
 
-test('This session on a pinned skill keeps it on here and unpins it', async ($, on) => {
-  stubEngine(on, { store: { prefs: { pinned: ['frontend-design'] } } })
+test('off here keeps the pin, and removing the pin keeps the skill on here', async ($, on) => {
+  const live: Record<string, unknown> = { welcomed: true, prefs: { pinned: ['frontend-design'] } }
+  const pins = () => (live.prefs as { pinned: string[] }).pinned
+  stubEngine(on, { live })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const p = await pane($, 'usage-settings')
   await p.press({ key: 'grp-skills' })
-  await p.press({ key: 'sk-frontend-design-this' })
-  expect(await label(p, 'sk-frontend-design-this')).toBe('● This session')
+  await p.press({ key: 'set-here-frontend-design' })
+  expect(await label(p, 'set-here-frontend-design')).toBe('○ Off in this session')
+  expect(pins()).toEqual(['frontend-design'])
+  await p.press({ key: 'set-here-frontend-design' })
+  await p.press({ key: 'sk-pin-frontend-design' })
+  expect(pins()).toEqual([])
+  expect(await label(p, 'set-here-frontend-design')).toBe('● On in this session')
+  // Off and unpinned: the row still stays, so either can be undone.
+  await p.press({ key: 'set-here-frontend-design' })
+  expect(await label(p, 'sk-pin-frontend-design')).toBe('+ Pin for every session')
+  await p.unmount()
+})
+
+test('a skill CLAUDE.md says not to use is not listed, and your own skill wins over a plugin one', async ($, on) => {
+  stubEngine(on, {
+    commands: [
+      { name: 'terse', description: 'mine', source: 'user' },
+      { name: 'terse:terse', description: 'the plugin one', source: 'plugin', plugin: 'terse' },
+      { name: 'loud', description: '', source: 'user' },
+    ],
+    run: e =>
+      e.argv[0] === 'node' && e.argv[2]?.includes('CLAUDE_CONFIG_DIR') && e.argv[2].includes('attachment')
+        ? { value: { exitCode: 0, stdout: JSON.stringify([{ src: 'CLAUDE.md', text: "Hebrew: use the terse skill. Don't use the loud skill." }]), stderr: '' } }
+        : { value: { exitCode: 0, stdout: '', stderr: '' } },
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const p = await pane($, 'usage-settings')
+  await p.press({ key: 'grp-skills' })
+  expect(await p.find({ type: 'Button', key: 'set-here-terse' })).toBeDefined()
+  expect(await p.find({ type: 'Button', key: 'set-here-terse:terse' })).toBe(undefined)
+  expect(await p.find({ type: 'Button', key: 'set-here-loud' })).toBe(undefined)
   await p.unmount()
 })
 
@@ -2046,7 +2152,7 @@ test('skill search keeps the space you type and says when nothing matches', asyn
   await p.press({ key: 'grp-skills' })
   await p.input({ key: 'pin-find', text: 'Front ', kind: 'change' })
   expect((await p.find({ type: 'Input', key: 'pin-find' }))?.props.value).toBe('Front ')
-  expect(await p.find({ type: 'Button', key: 'sk-frontend-design-all' })).toBeDefined()
+  expect(await p.find({ type: 'Button', key: 'sk-pin-frontend-design' })).toBeDefined()
   await p.input({ key: 'pin-find', text: 'zzz', kind: 'change' })
   expect(await p.find({ type: 'Text', text: 'No other skill matches “zzz”.' })).toBeDefined()
   await p.unmount()
