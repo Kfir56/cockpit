@@ -1357,14 +1357,15 @@ async function whyNotSeen($: EngineInterface): Promise<string | undefined> {
   // The first reading can have failed; without one there is nothing to draw.
   if ((await read($, usage)) === null && !isBooting) await boot($).catch(() => undefined)
   if ((await read($, usage)) === null) return 'Claude Code has not given cockpit its usage numbers yet. Send a message, and it appears after the reply.'
-  const surfaces = await $.session.surfaces().catch(() => undefined)
+  const asked = $.session.surfaces()
+  const surfaces = await asked.catch(() => undefined)
   if (!surfaces) return undefined
   if (!surfaces.length) return 'this session has no screen cockpit can draw on. Open it in a terminal or in the Code tab of the desktop app.'
   if (surfaces.some(x => lastDraw.has(x) && !lastDraw.get(x))) return undefined
   return surfaces.map(x => lastDraw.get(x)).find(Boolean) ?? 'this app has not drawn it yet. If it stays away, restart Claude Code.'
 }
 
-const bandShown = async ($: EngineInterface) => {
+async function bandShown($: EngineInterface) {
   const why = await whyNotSeen($)
   return why ? `The band is on, but you can't see it: ${why}` : 'Band shown.'
 }
