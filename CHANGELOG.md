@@ -2,6 +2,14 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.28.2
+
+### Changed
+- Connector suggestions need more than an everyday word: "add a button to the page" no longer suggests Artifacts, and "add a column to the table" no longer suggests Supabase. New ones are found: "what meetings do I have tomorrow", "who calls this function", Jira tickets.
+
+### Fixed
+- The Update now button stays on "Updating…" until the new version is loaded, so it can't be pressed twice.
+
 ## 0.28.1
 
 ### Added

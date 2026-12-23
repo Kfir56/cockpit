@@ -6,23 +6,24 @@ import { readKind } from './fit'
 
 export type Suggestion = { kind: 'skill' | 'connector'; name: string; score: number }
 
-/** What each connector is for, and words in a prompt that point at it. */
-export const CONNECTOR_INFO: Record<string, { desc: string; words: string[] }> = {
-  Supabase: { desc: 'database, SQL, auth', words: ['supabase', 'database', 'sql', 'postgres', 'table', 'schema', 'migration', 'rls', 'מסד', 'טבלה'] },
-  Vercel: { desc: 'deploys, domains, logs', words: ['vercel', 'deploy', 'deployment', 'production', 'prod', 'domain', 'preview', 'פריסה', 'דיפלוי', 'לייב'] },
-  Firecrawl: { desc: 'web search, scraping', words: ['firecrawl', 'scrape', 'crawl', 'website', 'search', 'research', 'url', 'web', 'חיפוש', 'אתר'] },
-  'Google Calendar': { desc: 'events, meetings', words: ['calendar', 'meeting', 'event', 'schedule', 'invite', 'יומן', 'פגישה', 'אירוע'] },
-  Graphify: { desc: 'code graph, callers', words: ['graphify', 'callers', 'symbol', 'dependency', 'dependencies', 'impact'] },
-  'Claude Docs': { desc: 'shared living docs', words: ['doc', 'document', 'docs', 'writeup', 'מסמך'] },
-  Artifacts: { desc: 'publish pages', words: ['artifact', 'publish', 'share', 'page', 'dashboard', 'פרסם', 'דף'] },
-  Browser: { desc: 'in-app browser', words: ['browser', 'localhost', 'screenshot', 'navigate', 'click', 'דפדפן'] },
-  Chrome: { desc: 'your own Chrome', words: ['chrome', 'logged', 'tab', 'כרום'] },
-  'Computer use': { desc: 'desktop apps', words: ['desktop', 'app', 'excel', 'word', 'notepad', 'window'] },
-  'Scheduled tasks': { desc: 'run on a timer', words: ['schedule', 'cron', 'every', 'daily', 'remind', 'recurring', 'תזכורת'] },
-  Terminal: { desc: 'your terminal tabs', words: ['terminal', 'shell', 'command', 'טרמינל'] },
-  'Claude API docs': { desc: 'Claude API reference', words: ['anthropic', 'claude', 'api', 'sdk', 'model'] },
-  'Connector registry': { desc: 'find more connectors', words: ['connector', 'integration', 'connect', 'mcp'] },
-  Visualize: { desc: 'charts, diagrams', words: ['chart', 'diagram', 'visualize', 'graph', 'plot', 'flowchart', 'תרשים', 'גרף'] },
+/** What each connector is for, and what in a prompt asks for it. Everyday words such as "page" or "table" are not enough alone. */
+export const CONNECTOR_INFO: Record<string, { desc: string; ask: RegExp }> = {
+  Supabase: { desc: 'database, SQL, auth', ask: /\b(?:supabase|databases?|sql|postgres\w*|(?:db )?schema|migrations?|rls|row level security|(?:create|drop|alter) (?:a |the )?(?:\w+ )?table)\b|מסד|(?:תיצו?ר|תמחק) טבל/i },
+  Vercel: { desc: 'deploys, domains, logs', ask: /\b(?:vercel|deploy\w*|(?:to|in|on) prod(?:uction)?|(?:connect|buy|add|my|custom) (?:a |my |the )?(?:custom )?domain|preview (?:url|link))\b|פריסה|דיפלוי|ללייב/i },
+  Firecrawl: { desc: 'web search, scraping', ask: /\b(?:firecrawl|scrap(?:e|ing)|crawl\w*|(?:search|look up|find)\b[^.\n]{0,20}\b(?:web|internet|online)|research (?:the|what|which|how|best)|latest version)\b|(?:תחפש|חיפוש)[^.\n]{0,10}(?:באינטרנט|ברשת)/i },
+  'Google Calendar': { desc: 'events, meetings', ask: /\b(?:calendar(?! (?:widget|component|icon|view|page))|(?:book|schedule|have|move|cancel|what|my)\b[^.\n]{0,15}\bmeetings?|invite \w+ to)\b|יומן|פגיש/i },
+  Graphify: { desc: 'code graph, callers', ask: /\b(?:graphify|who calls|callers|call graph|what (?:would|will|could) break|impact of|depends on)\b|מי קורא ל/i },
+  'Claude Docs': { desc: 'shared living docs', ask: /\b(?:claude docs?|(?:write|create|draft|share|shared)\b[^.\n]{0,12}\b(?:documents?|docs?|memo|writeup))\b|(?:תכתו?ב|תכין|תיצו?ר)[^.\n]{0,8}מסמך/i },
+  Artifacts: { desc: 'publish pages', ask: /\b(?:artifacts?|publish (?:this|it|the)|(?:page|link) (?:i|we) can share|share (?:this|it) (?:as|with))\b|תפרסם|פרסם/i },
+  Browser: { desc: 'in-app browser', ask: /\b(?:localhost|screenshots?|(?:in|open) (?:the |a |my )?browser|navigate to|click through)\b|דפדפן|צילום מסך/i },
+  Chrome: { desc: 'your own Chrome', ask: /\b(?:chrome|(?:my|logged[- ]in) (?:tab|browser|session))\b|כרום/i },
+  'Computer use': { desc: 'desktop apps', ask: /\b(?:notepad|on my (?:computer|desktop|pc|mac|screen)|desktop app|open (?:excel|word|outlook|finder|explorer))\b|במחשב שלי/i },
+  'Scheduled tasks': { desc: 'run on a timer', ask: /\b(?:cron|remind me|recurring|every (?:day|morning|evening|night|week|month|hour|monday|sunday|\d+ (?:minutes|hours))|(?:run|do|send|check)\b[^.\n]{0,25}\b(?:daily|weekly|hourly))\b|תזכיר|תזכורת|כל (?:בוקר|יום|שבוע|שעה)/i },
+  Terminal: { desc: 'your terminal tabs', ask: /\b(?:my|the|in a) terminal\b|טרמינל/i },
+  'Claude API docs': { desc: 'Claude API reference', ask: /\b(?:anthropic|claude (?:api|sdk|models?)|agent sdk)\b/i },
+  'Connector registry': { desc: 'find more connectors', ask: /\b(?:connectors?|mcp servers?|connect (?:claude|you) to)\b/i },
+  Visualize: { desc: 'charts, diagrams', ask: /\b(?:diagrams?|flow ?charts?|visuali[sz]e|(?:draw|make|plot|show|create|need)\b[^.\n]{0,20}\b(?:chart|graph|plot)s?)\b(?! (?:icon|button|page))|תרשים|(?:תעשה|תכין|תצייר)[^.\n]{0,10}גרף/i },
+  Atlassian: { desc: 'Jira, Confluence', ask: /\b(?:jira|confluence|atlassian)\b|גירה/i },
 }
 
 const STOP = new Set(
@@ -150,13 +151,8 @@ export function suggest(
 
   const connHits: Suggestion[] = []
   for (const name of connectors) {
-    const info = CONNECTOR_INFO[name]
-    if (!info) continue
-    // Hebrew words also match with a prefix letter attached (ה, ב, ל...).
-    const score = info.words.filter(w => ws.has(w) || (/[\u0590-\u05ff]/.test(w) && text.includes(w))).length
-    if (score > 0) connHits.push({ kind: 'connector', name, score })
+    if (CONNECTOR_INFO[name]?.ask.test(text)) connHits.push({ kind: 'connector', name, score: 1 })
   }
-  connHits.sort((a, b) => b.score - a.score)
 
   // A weak match beside a strong one is noise.
   const good = skillHits.filter(h => h.score * 2 > skillHits[0]!.score)
