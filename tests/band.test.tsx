@@ -1641,26 +1641,36 @@ test('the context meter drops after a typed /compact', async ($, on) => {
   await ui.unmount()
 })
 
-test("a rule such as don't touch is told again after every compact, once", async ($, on) => {
-  const live: Record<string, unknown> = { welcomed: true, days: {} }
+test("a rule such as don't touch is told again after every compact", async ($, on) => {
+  const live: Record<string, unknown> = { welcomed: true, days: {}, prefs: { ...DEFAULT_PREFS, autoCompact: 80 } }
   const toasts: string[] = []
-  stubEngine(on, { live, toasts })
+  const notes: string[] = []
+  stubEngine(on, { live, toasts, ownClock: true, context: { percent: 85, tokens: 170000, window: 200000 } })
+  const clock = mock.clock(on, { now: Date.now() })
   on('prompt.submit', (_, e) => ({ text: e.text }))
-  let after = [{ role: 'user', text: 'a summary', toolUses: [] }, { role: 'assistant', text: 'kept', toolUses: [] }]
-  on('session.compact', () => ({ messages: after }))
+  on('turn.complete', () => ({ text: '' }))
+  on('session.append', (_, e) => (notes.push(e.message.content[0].text), { message: e.message, uuid: 'n' }))
+  on('session.compact', () => ({ messages: [{ role: 'user', text: 'a summary', toolUses: [] }] }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  const compact = async (trigger = 'auto') => (await $.session.compact({ trigger, messages: [{ role: 'user', text: 'hi', toolUses: [] }] })).messages.map(m => m.text)
-  expect(await compact()).toEqual(['a summary', 'kept'])
+  const compact = async (more: object = {}) => {
+    await $.session.compact({ trigger: 'auto', messages: [{ role: 'user', text: 'hi', toolUses: [] }], ...more })
+    await clock.advance(2000)
+    await clock.settle()
+  }
+  await compact()
+  expect(notes).toEqual([])
   await $.prompt.submit({ text: "Fix the login form. Don't touch config.json." })
-  const texts = await compact()
-  expect(texts).toHaveLength(3)
-  expect(texts[0]).toBe('a summary')
-  expect(texts[1]).toMatch(/- Don't touch config\.json\./)
-  expect(texts[2]).toBe('kept')
+  await compact()
+  await compact({ agentId: 'a1' })
+  await compact({ trigger: 'precompute' })
+  expect(notes).toHaveLength(1)
+  expect(notes[0]).toMatch(/- Don't touch config\.json\.\n/)
   expect(toasts.at(-1)).toMatch(/told your rule again/)
-  // The reminder of the last compact is replaced, not doubled.
-  after = [after[0]!, { role: 'user', text: texts[1]!, toolUses: [] }]
-  expect(await compact('manual')).toHaveLength(2)
+  // The compact cockpit runs itself tells them too, once.
+  await $.turn.complete({ turnId: 't1', durationMs: 5000, reason: 'answer', answer: 'done', isAborted: false })
+  await clock.advance(3000)
+  await clock.settle()
+  expect(notes).toHaveLength(2)
   // Kept in memory only.
   expect(JSON.stringify(live)).not.toMatch(/config\.json/)
   expect((await $.command.run({ command: 'band', args: 'rules' })).text).toMatch(/Don't touch config\.json/)
@@ -1668,10 +1678,23 @@ test("a rule such as don't touch is told again after every compact, once", async
   await p.press({ key: 'grp-alerts' })
   await p.press({ key: 'set-rules' })
   await p.unmount()
-  expect((await compact())[0]).toBe('a summary')
+  await compact()
+  expect(notes).toHaveLength(2)
   expect((await $.command.run({ command: 'band', args: 'rules' })).text).toMatch(/is off/)
   await $.command.run({ command: 'band', args: 'rules clear' })
   expect((await $.command.run({ command: 'band', args: 'rules' })).text).toMatch(/^No rules/)
+})
+
+test('a custom amount under one is one, not off', async ($, on) => {
+  const live: Record<string, unknown> = { welcomed: true, days: {} }
+  stubEngine(on, { live })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const p = await pane($, 'usage-settings')
+  await p.press({ key: 'grp-alerts' })
+  await p.select({ key: 'set-agentalert', value: 'custom' })
+  await p.input({ key: 'set-agentalert-custom', text: '0.25' })
+  expect((live.prefs as { agentAlert: number }).agentAlert).toBe(1)
+  await p.unmount()
 })
 
 test('agents that cost a lot speak up while they work, and again at double', async ($, on) => {

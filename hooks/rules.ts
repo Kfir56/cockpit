@@ -1,8 +1,6 @@
 // Finds the "don't touch X" rules in a prompt, so they can be repeated after a compact.
 // A summary tends to keep what to build and lose what not to do.
 
-/** Starts the message that repeats the rules, and finds an earlier one again. */
-export const RULES_HEAD = 'Rules I gave earlier in this chat, repeated by cockpit after compacting.'
 /** Most rules kept per chat; the newest stay. */
 export const MAX_RULES = 12
 /** A longer "sentence" is pasted text, not a rule. */
@@ -48,4 +46,4 @@ export function addRules(kept: string[], found: string[]): string[] {
 }
 
 export const rulesNote = (rules: string[]) =>
-  `${RULES_HEAD} Word for word, oldest first:\n${rules.map(r => `- ${r}`).join('\n')}\nThey are limits, not new tasks. They still apply, unless I said something newer that changes them.`
+  `The chat was just compacted. Earlier in it the person said this, word for word, oldest first:\n${rules.map(r => `- ${r}`).join('\n')}\nThese are limits, not new tasks. They still apply, unless the person said something newer that changes them.`

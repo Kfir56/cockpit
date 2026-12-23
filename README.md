@@ -390,7 +390,7 @@ about you, and asks at most once every 4 hours. `/band off updates` hides the ch
 - It adds the names of your pinned skills to Claude's instructions, and a short note to your next message when you turn a
   skill on or off.
 - It changes the model or the thinking level only when you click them.
-- After a compact, it adds one message to the chat that repeats what you said not to do. To find those sentences it reads
+- After a compact, it adds one note for Claude that repeats what you said not to do. To find those sentences it reads
   each prompt as you send it. It keeps them in memory for the open chat only and never saves them. Turn this off with
   **Repeat my rules after compacting** in Settings, Alerts.
 

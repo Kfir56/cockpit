@@ -10,7 +10,7 @@ import { IMPROVE_MAX_CHARS, improveRequest } from './improve'
 import { aheadOfClock, weekForecast } from './pace'
 import { addSpend, insightsOf, weekEndsAt } from './insights'
 import { risksOf } from './risk'
-import { RULES_HEAD, addRules, rulesNote, rulesOf } from './rules'
+import { addRules, rulesNote, rulesOf } from './rules'
 import { TESTED_HELP, TESTED_SHORT, endOf, isCode, isTestRun } from './checks'
 import { adviceFor } from './advice'
 import { isBigJob, pickModel } from './fit'
@@ -832,7 +832,20 @@ async function chatRules($: EngineInterface) {
 async function compactNow($: EngineInterface) {
   const done = await $.session.compact({ instructions: COMPACT_KEEP })
   await refreshUsage($)
+  // Claude Code does not run a mod's own hook for a compact the mod asked for, so this one is told here.
+  if (!done.skip) await repeatRules($).catch(() => undefined)
   return done
+}
+
+/** Tells Claude the person's rules again, as a note it reads with its next request. */
+async function repeatRules($: EngineInterface) {
+  const { keepRules } = await getPrefs($)
+  const { list } = await chatRules($)
+  if (!keepRules || !list.length) return
+  const note = { type: 'text', text: rulesNote(list) }
+  const added = await $.session.append({ message: { type: 'user', content: [note] } })
+  if ('deny' in added && added.deny) return
+  $.ui.toast(`Claude is told your ${list.length === 1 ? 'rule' : `${list.length} rules`} again: /band rules`, { place: 'bar', key: 'usage-rules' })
 }
 
 /** The Compact button. Compacting is refused while Claude works, and can have nothing to do. */
@@ -1882,22 +1895,11 @@ export const register: Register = on => {
   on('session.compact', async ($, e, next) => {
     const r = await next(e)
     if (e.trigger === 'precompute') return r
+    // Later, once the summary is in place. A helper agent's own compact, or one that did not happen, has nothing to repeat.
+    const isMain = !e.agentId && Boolean(r.messages?.length)
     $.clock.after(1000, () => void refreshUsage($).catch(() => undefined))
-    // A helper agent's own compact, or one that did not happen, has nothing to repeat.
-    if (e.agentId || !r.messages?.length) return r
-    let list: string[] = []
-    try {
-      const { keepRules } = await getPrefs($)
-      const chat = await chatRules($)
-      if (keepRules) list = chat.list
-    } catch {
-      // The compact stands, without the reminder.
-    }
-    if (!list.length) return r
-    $.ui.toast(`Compacted. Claude was told your ${list.length === 1 ? 'rule' : `${list.length} rules`} again: /band rules`, { place: 'bar', key: 'usage-rules' })
-    // Right after the summary: before the messages it kept, which must stay in one piece.
-    const [summary, ...kept] = r.messages.filter(m => !m.text.startsWith(RULES_HEAD))
-    return { ...r, messages: [...(summary ? [summary] : []), { role: 'user' as const, text: rulesNote(list), toolUses: [] }, ...kept] }
+    if (isMain) $.clock.after(1000, () => void repeatRules($).catch(() => undefined))
+    return r
   }).catch(($, e, next) => next(e))
 
   on('command.run', { command: 'band' }, async ($, e) => ({ text: await usageCommand($, e.args) })).catch(() => ({
@@ -2557,7 +2559,8 @@ export const register: Register = on => {
             submitLabel="Set"
             onSubmit={v => {
               const raw = String(v).replace(/[%$]|min/g, '').trim()
-              const n = Math.round(Number(raw))
+              // Zero means off, so a small amount becomes 1.
+              const n = Number(raw) > 0 ? Math.max(1, Math.round(Number(raw))) : Number(raw)
               if (!raw || !Number.isFinite(n) || n < range.min || n > range.max) {
                 $.ui.toast(`Type a number from ${range.min} to ${range.max}.`, { place: 'bar', key: 'usage-custom' })
                 return
