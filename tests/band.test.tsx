@@ -247,6 +247,23 @@ test('typing a prompt suggests fitting skills and connectors, and a click uses o
   await ui.unmount()
 })
 
+test('a connector that connects after the start is suggested, one waiting for a sign-in is not', async ($, on) => {
+  const tools = [{ name: 'mcp__claude_ai_Atlassian__authenticate', description: '', mcp: true }]
+  stubEngine(on, { tools, ownClock: true })
+  const clock = mock.clock(on, { now: Date.now() })
+  on('prompt.edit', () => ({ text: 'move my meeting with the jira team to tomorrow', cursor: 0 }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.edit({ origin: { kind: 'person' }, text: '', cursor: 0, start: 0, end: 0, inputText: 'x' })
+  await clock.advance(400)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Button', key: 'hint-Google Calendar' })).toBe(undefined)
+  tools.push({ name: 'mcp__claude_ai_Google_Calendar__list_events', description: '', mcp: true })
+  await clock.advance(5000)
+  expect(await ui.find({ type: 'Button', key: 'hint-Google Calendar' })).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: 'hint-Atlassian' })).toBe(undefined)
+  await ui.unmount()
+})
+
 test('the settings pane turns a chip off and the choice is saved', async ($, on) => {
   stubEngine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })

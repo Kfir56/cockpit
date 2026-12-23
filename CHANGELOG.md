@@ -2,6 +2,12 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.28.4
+
+### Fixed
+- Connectors that finish connecting just after a session starts, such as Google Calendar, are listed and suggested before the first reply.
+- A connector that still needs a sign-in is not listed or suggested.
+
 ## 0.28.3
 
 ### Fixed

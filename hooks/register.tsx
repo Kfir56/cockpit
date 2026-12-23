@@ -596,6 +596,8 @@ async function refreshEnv($: EngineInterface) {
   // The same service can be connected twice, from claude.ai (`claude_ai_Notion`) and on this computer: one name, tools added up.
   const byName = new Map<string, { tools: number; servers: string[] }>()
   for (const [server, names] of byServer) {
+    // Not signed in yet: all it offers is a way to do so.
+    if (names.every(n => /^(complete_)?authenticat(e|ion)$/.test(n))) continue
     const id = server.replace(/^claude_ai_/i, '')
     const hint = CONNECTOR_HINTS.find(([re]) => names.some(n => re.test(n)))?.[1]
     const name = FRIENDLY[id] ?? hint ?? guessName(id, names)
@@ -1483,6 +1485,12 @@ async function checkUpdates($: EngineInterface, force = false) {
   }
 }
 
+/** For a draft typed while the skills or connectors were still loading: suggest now. */
+async function suggestLate($: EngineInterface) {
+  const { draft } = await read($, hints)
+  if (draft) await rehint($, draft).catch(() => undefined)
+}
+
 /** Recomputes the suggestions for the draft now in the prompt box. */
 async function rehint($: EngineInterface, draft: string) {
   const ev = await read($, env)
@@ -1643,9 +1651,14 @@ async function bootNow($: EngineInterface) {
   })
   // Slow work last, each on its own: none of them can hold up or break the band.
   await Promise.allSettled([refreshGit($), refreshModes($), refreshEnv($), refreshAgents($), bank($), checkUpdates($)])
-  // Typed while the skills were loading: suggest now.
-  const { draft, items } = await read($, hints)
-  if (draft && !items.length) await rehint($, draft).catch(() => undefined)
+  await suggestLate($)
+  // Connectors finish connecting after the session has started, and no event says so.
+  for (const ms of [1500, 5000, 15_000]) {
+    $.clock.after(ms, async () => {
+      await refreshEnv($).catch(() => undefined)
+      await suggestLate($)
+    })
+  }
   await refreshAutoSkills($).catch(() => undefined)
   await refreshEffort($).catch(() => undefined)
 }
