@@ -2,7 +2,7 @@
 import { expect, test } from 'claude-code/testing'
 import { improveRequest } from '../hooks/improve'
 import { pickModel } from '../hooks/fit'
-import { suggest } from '../hooks/suggest'
+import { CONNECTOR_INFO, suggest } from '../hooks/suggest'
 
 const HARD_TASK = 'Find the root cause of the race condition in the payment queue, then redesign it so it stays correct with several workers.'
 
@@ -111,4 +111,22 @@ test('small everyday asks get no skill', () => {
     'make the font bigger', 'translate the app to Spanish', 'תעשה את הכותרת יותר גדולה', 'תוסיף שדה של טלפון לטופס',
   ]
   expect(quiet.map(x => [x, suggest(x, COMMON, []).map(h => h.name).join(' ')]).filter(([, got]) => got).map(x => x.join(' => '))).toEqual([])
+})
+
+test('connectors follow what is asked, not everyday words', () => {
+  const all = Object.keys(CONNECTOR_INFO)
+  const first = (x: string) => suggest(x, [], all)[0]?.name
+  const cases: [string, string | undefined][] = [
+    ['create a table for orders in supabase', 'Supabase'], ['deploy this to production', 'Vercel'],
+    ['scrape the prices from this website', 'Firecrawl'], ['what meetings do I have tomorrow', 'Google Calendar'],
+    ['who calls the parseDate function', 'Graphify'], ['publish this as a page I can share', 'Artifacts'],
+    ['open localhost and take a screenshot', 'Browser'], ['open notepad on my computer', 'Computer use'],
+    ['remind me every morning to check the logs', 'Scheduled tasks'], ['create a jira ticket for this bug', 'Atlassian'],
+    ['draw a flowchart of the login process', 'Visualize'], ['תזכיר לי כל בוקר לבדוק את הלוגים', 'Scheduled tasks'],
+    ['מה יש לי ביומן מחר', 'Google Calendar'],
+    ...['add a print button to the invoice page', 'add a price column to the table', 'add a search box to the header',
+      'increase the timeout of the api call', 'translate the app to Spanish', 'change the word submit to send',
+      'add a calendar widget to the sidebar', 'add a link to the docs in the menu'].map(x => [x, undefined] as [string, undefined]),
+  ]
+  expect(cases.filter(([x, want]) => first(x) !== want).map(([x]) => `${x} => ${first(x)}`)).toEqual([])
 })

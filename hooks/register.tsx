@@ -1428,6 +1428,7 @@ async function runUpdate($: EngineInterface, item: { name: string; latest?: stri
   if (await read($, updating)) return
   await update($, updating, () => item.name)
   const say = (text: string) => $.ui.toast(text, { place: 'bar', key: 'usage-update' })
+  let isPulled = false
   try {
     for (const argv of updateSteps(item.name, $.plugin.root)) {
       const run = await runTool($, argv, 600_000)
@@ -1436,6 +1437,7 @@ async function runUpdate($: EngineInterface, item: { name: string; latest?: stri
       return void say(`The update did not finish${why ? `: ${why}` : '.'} You can copy the command and run it yourself.`)
     }
     if (item.name !== CLAUDE) {
+      isPulled = true
       return void say(isFromMarketplace($.plugin.root) ? `cockpit ${item.latest ?? ''} is installed. Restart Claude Code to use it.` : 'cockpit is updated. It reloads by itself.')
     }
     const installed = await installedClaude($)
@@ -1446,7 +1448,9 @@ async function runUpdate($: EngineInterface, item: { name: string; latest?: stri
   } catch {
     say('Could not start the update from here. Copy the command and run it in a terminal.')
   } finally {
-    await update($, updating, () => null)
+    // A folder reloads a moment after the pull: until then the old version still runs.
+    if (item.name === CLAUDE || isFromMarketplace($.plugin.root) || !isPulled) await update($, updating, () => null)
+    else $.clock.after(4000, () => void update($, updating, () => null))
     await checkUpdates($).catch(() => undefined)
   }
 }
