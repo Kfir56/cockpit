@@ -345,6 +345,26 @@ test('a reopened chat measures its context against the size last seen, as an est
   await ui.unmount()
 })
 
+test('chips follow the order picked in Settings, and the built-in order comes back', async ($, on) => {
+  const live: Record<string, unknown> = { welcomed: true, days: {}, prefs: { off: CHIPS.filter(c => !['context', 'cost', 'model'].includes(c)) } }
+  stubEngine(on, { live })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const p = await pane($, 'usage-settings')
+  await p.press({ key: 'grp-order' })
+  expect(await p.find({ type: 'Button', key: 'up-context' })).toBe(undefined)
+  await p.press({ key: 'up-cost' })
+  await p.press({ key: 'up-cost' })
+  const wide = { ...BAND, surface: 'desktop', props: { ...BAND.props, bodyColumns: 160 } }
+  const ui = await $.ui.mount(wide)
+  const words = async () => (await ui.findAll({ type: 'Text', text: /^(Context|Cost|Opus 5\.5)$/ })).map(x => x.text)
+  expect(await words()).toEqual(['Cost', 'Context', 'Opus 5.5'])
+  await p.press({ key: 'order-reset' })
+  expect(await words()).toEqual(['Context', 'Opus 5.5', 'Cost'])
+  expect((live.prefs as { order: string[] }).order).toEqual([])
+  await ui.unmount()
+  await p.unmount()
+})
+
 test('a look picked in one session reaches another that is open', async ($, on) => {
   const live: Record<string, unknown> = { welcomed: true, days: {} }
   stubEngine(on, { live, ownClock: true })
