@@ -2,6 +2,24 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.31.0
+
+### Changed
+- **A calmer look.** Numbers stay plain until they need attention, so a coloured number always means something. The theme colour stays on the meters, the model and the titles.
+- Meters that do not fit the first row now sit under the others, on the left. Git and Changes use a word instead of a symbol.
+- While you type, each line starts with one word (Skills, Model, Tip), in one text size, with shorter labels.
+- Settings: switches line up in columns.
+
+### Added
+- **Teal**, a fifth theme.
+- A short "Copied." after Copy as text in Insights.
+
+### Fixed
+- Insights could show more than 24 hours in a day. Longer totals now read in hours.
+- A look or setting changed in one session now reaches the others that are open, within half a minute.
+- The first Context estimate of a new model was far too low.
+- "+N more" counted one line too few.
+
 ## 0.30.0
 
 ### Added

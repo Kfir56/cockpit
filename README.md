@@ -32,7 +32,7 @@ The band answers three questions without you going to look:
 | 💡 | **Is my prompt good?** | Skill suggestions, tips for vague prompts, the right model, and a warning before a big job. |
 
 Works in the **Claude desktop app**, the **terminal** and **VS Code**. Everything runs on your
-computer. It uses a model only when you click **Improve this prompt** or **Compact**, or turn on
+computer. It uses a model only when you click **Improve prompt** or **Compact**, or turn on
 automatic compacting.
 
 ## 🚀 Install
@@ -66,7 +66,7 @@ The first time it runs, a welcome card lets you try three looks: **Minimal**, **
 **Everything**. Each click changes the band at once; press **Done** when you like it. You can change
 anything afterwards.
 
-**To update:** click the **⬆ update** chip, then **Update now**, and restart Claude Code. Or run
+**To update:** click the **↑ update** chip, then **Update now**, and restart Claude Code. Or run
 `claude plugin update cockpit@cockpit` yourself. To get updates by
 themselves, type `/plugin`, open **Marketplaces**, pick cockpit and turn on auto-update.
 
@@ -102,8 +102,8 @@ resources, deploys, publishes to npm, drops data, runs a script straight from th
 <tr>
 <td valign="top">
 
-### ✎ What Claude is doing
-After Claude edits files: `✎ 3 files +120 −30`. Click it to see them and ask for a review or tests.
+### What Claude is doing
+After Claude edits files: `Changed 3 files +120 −30`. Click it to see them and ask for a review or tests.
 While helper agents work, `2 agents` opens the list of their tasks.
 
 </td>
@@ -119,7 +119,7 @@ thinking level that fit, with one click to switch, and a button that improves yo
 <td valign="top">
 
 ### 🎨 Presets and themes
-Minimal, Balanced or Everything, and four colour themes (Claude, Ocean, Grape, Mono)
+Minimal, Balanced or Everything, and five colour themes (Claude, Ocean, Teal, Grape, Mono)
 that follow light and dark mode.
 
 </td>
@@ -159,7 +159,7 @@ Every chip can be turned off with `/band off <chip>`.
 
 | Chip | What it tells you |
 | --- | --- |
-| Context | How full the conversation is, measured against the size Claude Code compacts at (the same as `/context`). Before the first reply it is Claude Code's own estimate, marked `~`. Green is fine, orange from 60%, red from 85%. From 80% a Compact button appears: it shrinks the conversation to make room. |
+| Context | How full the conversation is, measured against the size Claude Code compacts at (the same as `/context`). Before the first reply it is Claude Code's own estimate, marked `~`. The number is plain while all is well, orange from 60%, red from 85%. From 80% a Compact button appears: it shrinks the conversation to make room. |
 | Limits (5h and week) | How much of your 5-hour and weekly usage is spent. Orange from 60%, red from 85%, when each resets, and a warning when you are ahead of an even pace or will run out (the weekly one from half used). A new session starts with the last limits seen and updates when Claude replies. The very first session shows – until then, and it stays – with an API key, which has no such limits. |
 | Cache | Replies are cheaper and faster while it's warm. Orange means it's about to cool. Once cold, it shows how many tokens the next reply rereads. |
 | Cost | What this session has cost so far, in dollars at API prices, and what the last prompt added. On a Pro or Max plan it is an estimate, not a bill. |
@@ -182,9 +182,9 @@ The best suggestion shows on one line, with **Improve** beside it; **+N more** o
 
 - **💡 Suggestions**: skills and connectors that fit the prompt. Click one to put it in front of your text. Among skills that fit equally well, widely used ones come first.
 - **Popular plugins**: when nothing you have fits the task and a widely used plugin does, one line offers it, with its number of installs. **Install** asks once more and then adds it from Anthropic's official list; **✕** stops offering it. The counts are a copy of [Anthropic's public install numbers](https://github.com/anthropics/claude-plugins-official/tree/stats/stats) from 18 December 2026.
-- **✎ Tips**: one short tip that fits the task (a bug, a new feature, tests, a review...), based on Anthropic's Claude Code guides, and a button that adds a ready sentence such as "Write a failing test that reproduces it, then fix it." Clear prompts get no tip. Tips are in English and Hebrew.
+- **Tips**: one short tip that fits the task (a bug, a new feature, tests, a review...), based on Anthropic's Claude Code guides, and a button that adds a ready sentence such as "Write a failing test that reproduces it, then fix it." Clear prompts get no tip. Tips are in English and Hebrew.
 - **🧠 Model and thinking**: a fit for the prompt (Haiku for quick questions, Sonnet for everyday work and bug fixes, Opus for hard or long jobs), judged on the whole prompt, with a button that switches the session to it. It stays quiet on Fable, and in a long chat it does not offer a cheaper model. It reads English, Hebrew, Arabic, Russian, Spanish, French, German, Portuguese, Chinese, Japanese and Korean, skips pasted code and logs, and says nothing when it is unsure.
-- **Improve this prompt**: rewrites what you typed to fit the model and thinking level you are on, with Undo. It runs only when you click it, and uses a little of your limit (one small Haiku call).
+- **Improve prompt**: rewrites what you typed to fit the model and thinking level you are on, with Undo. It runs only when you click it, and uses a little of your limit (one small Haiku call).
 - **⚠ Big-job warning**: when the prompt reads like a long task and the 5h limit is nearly used.
 
 </details>
@@ -205,12 +205,13 @@ budget, risk list, short labels, meters, theme and pins stay as you set them.
 
 ## 🎨 Themes
 
-Settings, Look. A theme colours the whole mod: the band's meters and model, the details card's section titles, Settings (titles and switches) and the other panes. Four choices; red always means danger in all of them.
+Settings, Look. A theme colours the whole mod: the band's meters and model, the details card's section titles, Settings (titles and switches) and the other panes. Five choices; red always means danger in all of them.
 
 | Theme | Look |
 | --- | --- |
 | Claude | Green, orange and red, with Claude orange titles. The default. |
 | Ocean | Blue meters and titles. |
+| Teal | Quiet blue-green meters and titles. |
 | Grape | Purple meters and titles. |
 | Mono | No colour except red for danger. Line counts keep their diff colours. |
 
@@ -220,7 +221,7 @@ In Mono a 70% value looks the same as 30% (no orange warning); the red at danger
 
 ## ⚙ Settings
 
-`/band settings`, or ⚙ Settings in the details card. Changes save as you click and stay between sessions. A switch is coloured when on and plain when off.
+`/band settings`, or Settings in the details card. Changes save as you click and stay between sessions. A switch has a coloured dot when on and is plain when off.
 
 ![Settings in the desktop app: presets, every chip as a switch, and folded groups](docs/screenshots/app-settings.png)
 
@@ -325,7 +326,7 @@ Claude Code's own plugin storage. There is no account, no tracking and no server
 
 What goes to Claude, always through your own Claude Code session:
 
-- your draft, when you click **Improve this prompt**
+- your draft, when you click **Improve prompt**
 - the names of skills you pin or switch on or off, so Claude loads them or leaves them
 
 To find skills your setup already loads, cockpit reads your `CLAUDE.md` files and the first lines of

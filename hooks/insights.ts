@@ -37,7 +37,7 @@ function shares(all: Record<string, number>[], max = 5): Share[] {
 /** `keys` are the last 14 day keys, oldest first. */
 export function insightsOf(days: Record<string, Day>, spend: Record<string, DaySpend>, keys: string[]): Insights {
   const week = keys.slice(-7)
-  const list = week.map(key => ({ key, usd: days[key]?.usd ?? 0, mins: days[key]?.mins ?? 0 }))
+  const list = week.map(key => ({ key, usd: days[key]?.usd ?? 0, mins: Math.min(days[key]?.mins ?? 0, 1440) })) // an old version could save more than a day
   const usd = list.reduce((a, d) => a + d.usd, 0)
   const before = keys.slice(0, -7).reduce((a, key) => a + (days[key]?.usd ?? 0), 0)
   const counted = week.filter(key => spend[key])
