@@ -7,6 +7,7 @@ import { THEME_LABELS, THEME_NAMES, color, roleFor } from './theme'
 import type { Role, ThemeName } from './theme'
 import { IMPROVE_MAX_CHARS, improveRequest } from './improve'
 import { aheadOfClock, weekForecast } from './pace'
+import { addSpend, insightsOf, weekEndsAt } from './insights'
 import { risksOf } from './risk'
 import { adviceFor } from './advice'
 import { isBigJob, pickModel } from './fit'
@@ -15,7 +16,7 @@ import { installArgv, popularFor } from './popular'
 import { CHECK_EVERY_MS, CLAUDE, COCKPIT_LATEST_URL, COCKPIT_VERSION, MIN_CLAUDE, buildItems, claudeUrl, cmpVersion, isDue, isFromMarketplace, isNewer, updateSteps, versionOf } from './updates'
 import type { UpdatesSeen } from './updates'
 import type { AutoSkill, Banked, CardSection, FileChange, Todo } from '../types'
-import type { Chip, Day, Life, Lifetime, Limit, Pace, Prefs, Records, Stats, Usage } from '../types'
+import type { Chip, Day, DaySpend, Life, Lifetime, Limit, Pace, Prefs, Records, Stats, Usage } from '../types'
 
 // One meter bar, shared by the band and the theme preview in Settings.
 // A bar needs a fill even when the theme draws the role plain. A terminal draws a thin line in half cells, so
@@ -57,7 +58,7 @@ const git = atom({ plugin: 'cockpit', key: 'git' } as const, null)
 const model = atom({ plugin: 'cockpit', key: 'model' } as const, null)
 const modes = atom({ plugin: 'cockpit', key: 'modes' } as const, [])
 // Shape tag: an older version stored `skills` as a count; that value is declined.
-const env = atom({ plugin: 'cockpit', key: 'env' } as const, null, { shape: 'env-3' })
+const env = atom({ plugin: 'cockpit', key: 'env' } as const, null, { shape: 'env-4' })
 const skillsUsed = atom({ plugin: 'cockpit', key: 'skillsUsed' } as const, [])
 const serversUsed = atom({ plugin: 'cockpit', key: 'serversUsed' } as const, [])
 const connectorsOpen = atom({ plugin: 'cockpit', key: 'connectorsOpen' } as const, false)
@@ -97,6 +98,7 @@ const activity = atom({ plugin: 'cockpit', key: 'activity' } as const, null)
 const celebrated = atom({ plugin: 'cockpit', key: 'celebrated' } as const, [])
 const updates = atom({ plugin: 'cockpit', key: 'updates' } as const, null)
 const installArmed = atom({ plugin: 'cockpit', key: 'installArmed' } as const, null)
+const hintsOpen = atom({ plugin: 'cockpit', key: 'hintsOpen' } as const, false)
 const updating = atom({ plugin: 'cockpit', key: 'updating' } as const, null)
 const agents = atom({ plugin: 'cockpit', key: 'agents' } as const, [])
 
@@ -135,6 +137,7 @@ const CHANGES_PANE = 'usage-changes'
 const AGENTS_PANE = 'usage-agents'
 const DETAILS_PANE = 'usage-details'
 const RECAP_PANE = 'usage-recap'
+const INSIGHTS_PANE = 'usage-insights'
 const UPDATES_PANE = 'usage-updates'
 const CHANGELOG_URL = 'https://github.com/Kfir56/cockpit/blob/main/CHANGELOG.md'
 const PROMPTS_PANE = 'usage-prompts'
@@ -295,6 +298,13 @@ async function bankNow($: EngineInterface) {
   const day = days[today] ?? { usd: 0, mins: 0 }
   days[today] = { usd: day.usd + d.usd, mins: Math.min(day.mins + d.mins, minsToday) }
   for (const key of Object.keys(days).sort().slice(0, -60)) delete days[key]
+  if (d.usd > 0) {
+    const spend = await load<Record<string, DaySpend>>($, 'spend', {})
+    const folder = String((await $.session.cwd().catch(() => '')) ?? '').split(/[\\/]/).filter(Boolean).pop()
+    spend[today] = addSpend(spend[today], d.usd, (await read($, model)) ?? 'unknown', folder ?? 'unknown')
+    for (const key of Object.keys(spend).sort().slice(0, -60)) delete spend[key]
+    await $.store.set('spend', spend)
+  }
 
   const lt = await load<Lifetime>($, 'lifetime', { usd: 0, mins: 0, tools: 0, turns: 0, sessions: 0 })
   const lifetime: Lifetime = {
@@ -387,7 +397,7 @@ async function toCompactWindow($: EngineInterface, u: Usage): Promise<Usage> {
   // Before the first reply, and right after a compact, there is no count yet: Claude Code's own estimate stands in.
   const tokens = u.context.tokens ?? b.totalTokens
   const window = Math.min(b.rawMaxTokens, u.context.window, (!isCounted && kept[b.model]) || Infinity)
-  return { ...u, context: { tokens, window, percent: tokens == null ? undefined : (tokens / window) * 100 } }
+  return { ...u, context: { tokens, window, percent: tokens == null ? undefined : (tokens / window) * 100, isEstimate: !isCounted } }
 }
 
 /**
@@ -1159,7 +1169,7 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
     !has('context') ? null : <Box key="d-ctx" flexDirection="row" flexWrap="wrap" gap="sm" alignItems="center">
       <Box width={isPane ? 11 : 10} flexShrink={0}><Text size="caption" dimColor>Context</Text></Box>
       {lead(u.context.percent == null ? undefined : clamp(u.context.percent))}
-      <Text size="caption" tabular>{`${k(u.context.tokens)} of ${k(u.context.window)} tokens`}</Text>
+      <Text size="caption" tabular>{`${u.context.isEstimate ? 'about ' : ''}${k(u.context.tokens)} of ${k(u.context.window)} tokens`}</Text>
       {ctxHistory.length > 1 ? (
         <Box mono><Text size="caption" color={hue(roleFor(clamp(ctxHistory[ctxHistory.length - 1] ?? 0)))}>{sparkline(ctxHistory)}</Text></Box>
       ) : null}
@@ -1278,6 +1288,7 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
       <Box flexDirection="row" flexWrap="wrap" columnGap="md" rowGap="xs" alignItems="center" flexShrink={1}>
         {smallButton({ Text, Button }, 'card-changes', 'Changes', () => void $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' }), { dimColor: true })}
         {smallButton({ Text, Button }, 'card-updates', 'Updates', () => void $.ui.open({ id: UPDATES_PANE, title: 'Updates' }), { dimColor: true })}
+        {smallButton({ Text, Button }, 'card-insights', 'Insights', () => void $.ui.open({ id: INSIGHTS_PANE, title: 'Insights' }), { dimColor: true })}
         {smallButton({ Text, Button }, 'recap', 'Recap', () => void $.ui.open({ id: RECAP_PANE, title: 'This session' }), { dimColor: true })}
         {smallButton({ Text, Button }, 'prompts', 'Prompts', () => void $.ui.open({ id: PROMPTS_PANE, title: 'Saved prompts' }), { dimColor: true })}
         {smallButton({ Text, Button }, 'settings', isTerminal ? 'Settings' : '⚙ Settings', () => void $.ui.open({ id: SETTINGS_PANE, title: 'Band settings' }), { dimColor: true })}
@@ -1321,6 +1332,9 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
     case 'recap':
       await $.ui.open({ id: RECAP_PANE, title: 'This session' })
       return 'Session recap opened.'
+    case 'insights':
+      await $.ui.open({ id: INSIGHTS_PANE, title: 'Insights' })
+      return 'Insights opened.'
     case 'changes':
       await $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' })
       return 'Changes pane opened.'
@@ -1378,6 +1392,7 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
         '/band          show or hide the band',
         '/band hide · /band show   hide or show the band',
         '/band stats    today, week, streak, records, achievements',
+        '/band insights where your usage went: by day, project and model',
         '/band skills   browse every skill, click one to use it',
         '/band chips    which chips are on',
         `/band off <chip> · /band on <chip>   (${CHIPS.join(', ')})`,
@@ -1788,6 +1803,7 @@ export const register: Register = on => {
 
   // However the model was switched, the chip follows at once.
   on('classic.PostModelSwitch', async ($, e, next) => {
+    if (e.to_model) await bank($).catch(() => undefined) // what was spent so far belongs to the model before
     if (e.to_model) await update($, model, () => modelName(e.to_model))
     return next(e)
   }).catch(($, e, next) => next(e))
@@ -2044,6 +2060,71 @@ export const register: Register = on => {
           {open.length ? (
             <Button key="recap-continue" plain label="Continue the open tasks" onPress={() => void $.prompt.fill({ text: `Continue with the open tasks: ${open.map(x => x.content).join('; ')}` })} />
           ) : null}
+        </Box>
+      </Box>
+    )
+  })
+
+  on('ui.render', { component: 'Pane', requestId: INSIGHTS_PANE }, async ($, e) => {
+    const { Box, Text, Button } = $.ui.resolve(e)
+    await read($, life) // draws again after each count
+    const days = await load<Record<string, Day>>($, 'days', {})
+    const spend = await load<Record<string, DaySpend>>($, 'spend', {})
+    const t = Date.now()
+    // From noon, so a day with a clock change is not skipped or counted twice.
+    const noon = new Date(t).setHours(12, 0, 0, 0)
+    const x = insightsOf(days, spend, Array.from({ length: 14 }, (_, i) => dayKey(noon - (13 - i) * 86_400_000)))
+    if (!x.usd && !x.mins) return emptyLine(Text, 'no-insights', 'Nothing counted in the last 7 days yet.')
+    const th = (await getPrefs($)).theme
+    const week = (await read($, usage))?.limits.find(l => l.kind === 'seven_day')
+    const endsAt = weekEndsAt(week, t)
+    const dayName = (key: string) => new Date(`${key}T12:00:00`).toLocaleDateString('en', { weekday: 'short', day: 'numeric' })
+    const top = Math.max(...x.days.map(d => d.usd), 0.01)
+    const isTerminal = e.surface === 'terminal'
+    const change = x.change == null ? '' : x.change === 0 ? 'same as the 7 days before' : `${Math.abs(x.change)}% ${x.change > 0 ? 'more' : 'less'} than the 7 days before`
+    const weekLine = endsAt == null ? '' : endsAt > 100 ? 'At this pace the weekly limit runs out before it resets.' : `At this pace you use about ${endsAt}% of the weekly limit by its reset.`
+    const rows = [
+      { title: 'By day', list: x.days.map(d => ({ name: dayName(d.key), share: (d.usd / top) * 100, value: usd(d.usd), more: d.mins ? span(d.mins) : '' })) },
+      { title: 'By project', list: x.projects.map(p => ({ name: p.name, share: p.percent, value: `${p.percent}%`, more: usd(p.usd) })) },
+      { title: 'By model', list: x.models.map(m => ({ name: m.name, share: m.percent, value: `${m.percent}%`, more: usd(m.usd) })) },
+    ].filter(g => g.list.length)
+    const total = `${usd(x.usd)} · ${span(x.mins)}`
+    const asText = [
+      `Claude Code, last 7 days: ${total}${change ? ` (${change})` : ''}`,
+      ...(weekLine ? [weekLine] : []),
+      ...rows.flatMap(g => ['', g.title, ...g.list.map(r => `- ${r.name}: ${[r.value, r.more].filter(Boolean).join(' · ')}`)]),
+    ].join('\n')
+    const barOf = (share: number) => {
+      const n = share > 0 ? Math.max(1, Math.round(share / 10)) : 0
+      const tint = color(th, 'accent', e.surface)
+      return isTerminal ? (
+        <Box width={11} flexShrink={0}><Text color={tint}>{'━'.repeat(n)}</Text></Box>
+      ) : (
+        <Box width={11} height={0.3} flexShrink={0}>{n ? <Box width={n} height={0.3} backgroundColor={tint ?? 'text'} /> : null}</Box>
+      )
+    }
+    return (
+      <Box flexDirection="column" gap="xs" paddingRight="sm">
+        <Text key="in-total" weight="semibold">{`Last 7 days: ${total}`}</Text>
+        {change ? <Text key="in-change" size="caption" dimColor>{change}</Text> : null}
+        {weekLine ? <Text key="in-week" size="caption" color={endsAt! > 100 ? color(th, 'warn', e.surface) : undefined}>{weekLine}</Text> : null}
+        {rows.map(g => (
+          <Box key={`in-${g.title}`} flexDirection="column" gap="xs" paddingTop="sm">
+            <Text weight="semibold" color={color(th, 'accent', e.surface)}>{g.title}</Text>
+            {g.list.map(r => (
+              <Box key={`in-${g.title}-${r.name}`} flexDirection="row" gap="sm" alignItems="center">
+                <Box width={16} flexShrink={0}><Text size="caption" wrap="truncate">{r.name}</Text></Box>
+                {barOf(r.share)}
+                <Text size="caption" tabular>{r.value}</Text>
+                {r.more ? <Text size="caption" dimColor tabular>{r.more}</Text> : null}
+              </Box>
+            ))}
+          </Box>
+        ))}
+        {x.since ? <Text key="in-since" size="caption" dimColor>{`Projects and models are counted from ${dayName(x.since)}.`}</Text> : null}
+        <Text key="in-note" size="caption" dimColor>Dollars are API prices. On a Pro or Max plan they are an estimate, not a bill.</Text>
+        <Box key="in-actions" flexDirection="row" paddingTop="sm">
+          <Button key="in-copy" plain label="Copy as text" onPress={press => void $.ui.copy({ text: asText, surface: press.surface })} />
         </Box>
       </Box>
     )
@@ -2402,14 +2483,14 @@ export const register: Register = on => {
           p.alerts ? choose('limit', '5h and weekly alert at', p.limitAlert, [50, 60, 70, 80, 85, 90, 95], v => `${v}%`, v => ({ limitAlert: v }), { min: 1, max: 100 }) : null,
           p.breakReminder ? choose('breakmin', 'Break after', p.breakMinutes, [45, 60, 90, 120], v => `${v} min`, v => ({ breakMinutes: v }), { min: 5, max: 600 }) : null,
           choose('autocompact', 'Compact by itself at', p.autoCompact, [0, 60, 70, 80, 90], v => (v ? `${v}%` : 'Off'), v => ({ autoCompact: v }), { min: 0, max: 100 }),
-          p.autoCompact ? note('autocompact-help', 'After a reply, once context passes this, the band shrinks the conversation to a summary, like /compact. Small details can get lost.') : null,
+          p.autoCompact ? note('autocompact-help', 'Shrinks the conversation to a summary, like /compact. Small details can get lost.') : null,
           choose('budget', 'Daily budget', p.budget, [0, 5, 10, 20, 50, 100], v => (v ? `$${v}` : 'Off'), v => ({ budget: v }), { min: 0, max: 10000 }),
           p.budget ? note('budget-help', 'Pops up at 80% and at 100% of the budget. It never stops Claude.') : null,
         ])}
 
         {group('risk', 'Risky commands', riskSummary, [
           pills('ask-pills', [pill('ask', 'Ask me before these run', p.riskAsk, set(q => ({ riskAsk: !q.riskAsk })))]),
-          note('ask-help', 'When on, Claude waits for your OK before it runs one of the risks below that are on, even in modes that skip permissions.'),
+          note('ask-help', 'Claude waits for your OK first, even in modes that skip permissions.'),
           note('risk-help', isRiskOff ? 'The Risk chip is off, so the band shows no warnings. Turn it on above. The list still sets what to ask about:' : 'Warn on the band when Claude does any of these:'),
           pills('risk-pills', RISK_LABELS.map(r => pill(`risk-${r}`, r, !p.riskOff.includes(r), set(q => ({ riskOff: flipIn(q.riskOff, r) }))))),
         ])}
@@ -2418,10 +2499,11 @@ export const register: Register = on => {
           pills('type-pills', [
             pill('suggest', 'Skills and connectors', p.suggest, set(q => ({ suggest: !q.suggest }))),
             pill('popular', 'Popular plugins you lack', p.popular, set(q => ({ popular: !q.popular }))),
+            pill('onehint', 'One line at a time', p.oneHint, set(q => ({ oneHint: !q.oneHint }))),
             pill('hints', 'Prompt tips', p.promptHints, set(q => ({ promptHints: !q.promptHints }))),
             pill('modelhint', 'Model and thinking', p.modelHint, set(q => ({ modelHint: !q.modelHint }))),
           ]),
-          note('type-help', 'Skills and connectors: ones that fit your prompt, one click to use. Popular plugins you lack: one that many people use for this kind of task, when nothing you have fits. Prompt tips: one tip for the kind of task. Model and thinking: the level that fits, and the Improve button.'),
+          note('type-help', 'One line at a time shows the best suggestion and folds the rest behind “+N more”. Popular plugins come up when you have no skill made for the task.'),
           p.suggest ? choose('maxskills', 'Skills shown', p.maxSkills, [1, 2, 3, 4, 5], v => String(v), v => ({ maxSkills: v }), { min: 1, max: 10 }) : null,
           p.suggest ? choose('maxconn', 'Connectors shown', p.maxConnectors, [0, 1, 2, 3], v => String(v), v => ({ maxConnectors: v }), { min: 0, max: 10 }) : null,
         ])}
@@ -2453,7 +2535,7 @@ export const register: Register = on => {
             pill('compact', 'Short labels', p.compact, set(q => ({ compact: !q.compact }))),
             pill('meters', 'Meter bars', p.meters === 'bar', set(q => ({ meters: q.meters === 'bar' ? 'number' : 'bar' }))),
           ]),
-          note('look-help', 'Second row: chips that do not fit go on a second line; when off, they fold behind “+N more”. Short labels: Ctx and Wk, without reset times. Meter bars: when off, only the percent shows.'),
+          note('look-help', 'Without a second row, chips that do not fit fold behind “+N more”. Short labels also hide reset times.'),
           note('card-help', 'Show in the details card:'),
           pills('card-pills', CARD_SECTIONS.map(c => pill(`card-${c}`, CARD_LABELS[c], !p.cardOff.includes(c), set(q => ({ cardOff: flipIn(q.cardOff, c) as Prefs['cardOff'] }))))),
           !p.off.includes('modes') && md.length
@@ -2468,7 +2550,7 @@ export const register: Register = on => {
         ])}
 
         {group('skills', 'Skills', skillSummary, [
-          note('skills-help', 'A pinned skill loads in every session. Turning a skill off here keeps its pin, so new sessions still load it. One that your setup loads can be turned off here; to stop it for good, change your CLAUDE.md or that plugin.'),
+          note('skills-help', 'Pinned skills load in every session. On and Off change this session only and keep the pin.'),
           ...listed.map(name => skillRow(name, sourceOf(name))),
           <Input
             key="pin-find"
@@ -2537,7 +2619,7 @@ export const register: Register = on => {
 
     // Many terminals draw ⚠ two cells wide, over the space after it.
     const warnSign = isTerminal ? '⚠  ' : '⚠ '
-    const meter = (key: string, label: string, raw?: number, extra?: string, quiet?: string) => {
+    const meter = (key: string, label: string, raw?: number, extra?: string, quiet?: string, isEstimate?: boolean) => {
       const pct = raw == null ? undefined : clamp(raw)
       const showBar = pr.meters === 'bar'
       return (
@@ -2545,7 +2627,7 @@ export const register: Register = on => {
           <Text size="caption" dimColor>{label}</Text>
           {pct == null || !showBar ? null : bar(pct)}
           <Text size="caption" weight={strong} tabular color={pct == null ? undefined : hue(roleFor(pct))}>
-            {pct == null ? '–' : `${pct}%`}
+            {pct == null ? '–' : `${isEstimate ? '~' : ''}${pct}%`}
           </Text>
           {quiet ? <Text size="caption" dimColor tabular>{quiet}</Text> : null}
           {extra ? <Text size="caption" color={hue('warn')} tabular>{extra}</Text> : null}
@@ -2576,7 +2658,7 @@ export const register: Register = on => {
       items.push({ key, group, prio, cells: isTerminal ? text.length + 2 : Math.ceil(text.length * 0.8) + 2, node })
 
     const short = (full: string) => (pr.compact || isNarrow ? (SHORT[full] ?? full) : full)
-    if (shows('context')) add(0, 0, `${short('Context')} ▬▬▬▬▬ 100%`, meter('ctx', short('Context'), u.context.percent), 'ctx')
+    if (shows('context')) add(0, 0, `${short('Context')} ▬▬▬▬▬ 100%`, meter('ctx', short('Context'), u.context.percent, undefined, undefined, u.context.isEstimate), 'ctx')
     if (shows('context') && ctxPct != null && ctxPct >= 80) {
       add(0, 1, 'Compact', smallButton({ Text, Button }, 'compact', 'Compact', () => void pressCompact($), { weight: strong }), 'compact')
     }
@@ -2846,46 +2928,61 @@ export const register: Register = on => {
         : undefined
     const armedPlugin = await read($, installArmed)
     const busyWith = await read($, updating)
+    const skillsRow = hint.items.length ? (
+      <Box key="hint-items" flexDirection="row" alignItems="center" gap="sm" flexWrap="wrap">
+        <Text size="caption" dimColor>💡 Fits this prompt:</Text>
+        {hint.items.map(it =>
+          it.kind === 'skill' ? (
+            <Button key={`hint-${it.name}`} plain label={`/${it.name}`} onPress={fillWith(`/${it.name} `, it.name)} />
+          ) : (
+            <Button key={`hint-${it.name}`} plain label={`${it.name} ↗`} onPress={fillWith(`Use ${it.name}: `)} />
+          ),
+        )}
+        <Button key="hint-dismiss" plain dimColor label="✕" onPress={() => update($, hints, h => ({ ...h, items: [] }))} />
+      </Box>
+    ) : null
+    const popularRow = hint.popular ? (
+      <Box key="hint-popular" flexDirection="row" alignItems="center" gap="sm" flexWrap="wrap">
+        <Text size="caption" dimColor>{`Popular for this, and you don't have it: ${hint.popular.name} (${k(hint.popular.installs)} installs)`}</Text>
+        <Button
+          key="popular-install"
+          plain
+          label={busyWith === hint.popular.name ? 'Installing…' : armedPlugin === hint.popular.name ? 'Sure? It loads in every session' : 'Install'}
+          onPress={() => void installPopular($, hint.popular!.name)}
+        />
+        <Button key="popular-no" plain dimColor label="✕" onPress={() => void refusePopular($, hint.popular!.name)} />
+      </Box>
+    ) : null
+    const tipRow = advice?.tip || advice?.add ? (
+      <Box key="hint-advice" flexDirection="column" gap="xs">
+        {advice?.tip ? <Text key="hint-tip" size="caption" dimColor>{`${isTerminal ? '✎  ' : '✎ '}${advice.tip}`}</Text> : null}
+        {advice?.add ? (
+          <Box key="hint-add" flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm">
+            <Button key="advice-add" plain label={`+ ${advice.add}`} onPress={() => addToDraft($, advice.add!)} />
+          </Box>
+        ) : null}
+      </Box>
+    ) : null
+    // The most useful first: one click on a skill does more than a tip to read.
+    const helpRows = [skillsRow, popularRow, modelRow, tipRow].filter(Boolean)
+    const isFolded = pr.oneHint && helpRows.length > 1
+    const showAll = !isFolded || (await read($, hintsOpen))
+    const moreHelp = isFolded ? (
+      <Button key="hints-more" plain dimColor label={showAll ? 'less ▴' : `+${helpRows.length - 1} more ▾`} onPress={() => void update($, hintsOpen, v => !v)} />
+    ) : null
     const hintRow =
-      hint.items.length || hint.popular || advice || limitWarn || modelRow || improveRow || pickerRow ? (
+      helpRows.length || limitWarn || improveRow || pickerRow ? (
         <Box key="hints" flexDirection="column" gap="xs">
           {pickerRow}
-          {modelRow}
-          {improveRow}
           {limitWarn ? (
             <Text key="hint-limit" size="caption" color={hue('warn')}>{`${warnSign}${limitWarn}`}</Text>
           ) : null}
-          {advice?.tip ? <Text key="hint-tip" size="caption" dimColor>{`${isTerminal ? '✎  ' : '✎ '}${advice.tip}`}</Text> : null}
-          {advice?.add ? (
-            <Box key="hint-add" flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm">
-              <Button key="advice-add" plain label={`+ ${advice.add}`} onPress={() => addToDraft($, advice.add!)} />
-            </Box>
-          ) : null}
-          {hint.items.length ? (
-            <Box key="hint-items" flexDirection="row" alignItems="center" gap="sm" flexWrap="wrap">
-              <Text size="caption" dimColor>💡 Fits this prompt:</Text>
-              {hint.items.map(it =>
-                it.kind === 'skill' ? (
-                  <Button key={`hint-${it.name}`} plain label={`/${it.name}`} onPress={fillWith(`/${it.name} `, it.name)} />
-                ) : (
-                  <Button key={`hint-${it.name}`} plain label={`${it.name} ↗`} onPress={fillWith(`Use ${it.name}: `)} />
-                ),
-              )}
-              <Button key="hint-dismiss" plain dimColor label="✕" onPress={() => update($, hints, h => ({ ...h, items: [] }))} />
-            </Box>
-          ) : null}
-          {hint.popular ? (
-            <Box key="hint-popular" flexDirection="row" alignItems="center" gap="sm" flexWrap="wrap">
-              <Text size="caption" dimColor>{`Popular for this, and you don't have it: ${hint.popular.name} (${k(hint.popular.installs)} installs)`}</Text>
-              <Button
-                key="popular-install"
-                plain
-                label={busyWith === hint.popular.name ? 'Installing…' : armedPlugin === hint.popular.name ? 'Sure? It loads in every session' : 'Install'}
-                onPress={() => void installPopular($, hint.popular!.name)}
-              />
-              <Button key="popular-no" plain dimColor label="✕" onPress={() => void refusePopular($, hint.popular!.name)} />
-            </Box>
-          ) : null}
+          {showAll ? helpRows : null}
+          <Box key="hint-line" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap="md" rowGap="xs">
+            {showAll ? null : helpRows[0]}
+            {improveRow}
+            {moreHelp}
+          </Box>
         </Box>
       ) : null
 

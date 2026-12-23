@@ -2,6 +2,19 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.30.0
+
+### Added
+- **Insights** (`/band insights`, or Insights in the details card): the last 7 days by day, project and model, the change from the week before, and how much of the weekly limit you will have used by its reset. **Copy as text** copies it as a short report.
+
+### Changed
+- **Calmer while you type**: the best suggestion shows on one line, with Improve beside it. The rest is behind **+N more**. Turn off **One line at a time** in Settings to see everything, as before.
+- Context shows `~` before the first reply, because until then it is an estimate.
+- Shorter explanations in Settings.
+
+### Fixed
+- Suggestions could stop until the next restart when cockpit was updated to 0.29.0 in a running session.
+
 ## 0.29.0
 
 ### Added
