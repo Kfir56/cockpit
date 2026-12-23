@@ -267,6 +267,12 @@ async function sessionKey($: EngineInterface, startedAt: number) {
   return path?.split(/[\\/]/).pop() || String(startedAt)
 }
 
+/** The model in use, asked for when the band has not read it yet (a chat that was just reopened). */
+async function modelNow($: EngineInterface) {
+  const id = await $.session.model().catch(() => undefined)
+  return (await read($, model)) ?? (id ? modelName(id) : 'unknown')
+}
+
 async function bankNow($: EngineInterface) {
   const u = await read($, usage)
   if (!u) return
@@ -303,7 +309,7 @@ async function bankNow($: EngineInterface) {
   if (d.usd > 0) {
     const spend = await load<Record<string, DaySpend>>($, 'spend', {})
     const folder = String((await $.session.cwd().catch(() => '')) ?? '').split(/[\\/]/).filter(Boolean).pop()
-    spend[today] = addSpend(spend[today], d.usd, (await read($, model)) ?? 'unknown', folder ?? 'unknown')
+    spend[today] = addSpend(spend[today], d.usd, await modelNow($), folder ?? 'unknown')
     for (const key of Object.keys(spend).sort().slice(0, -60)) delete spend[key]
     await $.store.set('spend', spend)
   }
@@ -393,7 +399,9 @@ async function toCompactWindow($: EngineInterface, u: Usage): Promise<Usage> {
   if (!b?.rawMaxTokens) return u
   // A new session can name the model's full window until Claude replies, so the size last seen for this model, or else the largest seen for any, stands in.
   const kept = ((await $.store.get('lastWindows')) ?? {}) as Record<string, number>
-  const isCounted = u.context.tokens != null
+  // A reopened chat has its count at once, but the full window until its first reply, as a new session does.
+  const hasReplied = (await read($, turn)).lastMs != null || (u.limits.length > 0 && !u.isLimitsOld)
+  const isCounted = u.context.tokens != null && hasReplied
   if (isCounted && b.model && kept[b.model] !== b.rawMaxTokens) await $.store.set('lastWindows', { ...kept, [b.model]: b.rawMaxTokens })
   if (isCounted && b.rawMaxTokens >= u.context.window) return u
   // Before the first reply, and right after a compact, there is no count yet: Claude Code's own estimate stands in.
@@ -1158,7 +1166,7 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
       </Text>
       {smallButton({ Text, Button }, 'card-see', 'See files', () => void $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' }), { dimColor: true })}
       <Text size="caption" color={riskCard.shown.length ? 'error' : undefined} dimColor={!riskCard.shown.length}>
-        {riskCard.shown.length ? `⚠ ${riskCard.shown.join(' · ')}` : riskCard.all.length ? `⚠ ${riskCard.all.join(' · ')} (hidden)` : 'no warnings'}
+        {riskCard.shown.length ? `⚠ ${riskCard.shown.join(' · ')}` : riskCard.all.length ? `⚠ ${riskCard.all.join(' · ')} (hidden)` : '· no warnings'}
       </Text>
     </Box>
   )
@@ -1303,6 +1311,12 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
   ]
 }
 
+/** Opens a pane in front. Opening one that is already there behind another does not raise it, so it is closed first. */
+async function showPane($: EngineInterface, id: string, title: string) {
+  await $.ui.close({ id }).catch(() => undefined)
+  await $.ui.open({ id, title })
+}
+
 async function usageCommand($: EngineInterface, args: string): Promise<string> {
   const [verb = 'toggle', chip] = args.trim().toLowerCase().split(/\s+/).filter(Boolean)
   const p = await storedPrefs($)
@@ -1332,25 +1346,25 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
       await save(resetPrefs(p, false))
       return 'Settings are back to Balanced. Pinned skills and hidden modes kept; `/band reset all` clears them too.'
     case 'prompts':
-      await $.ui.open({ id: PROMPTS_PANE, title: 'Saved prompts' })
+      await showPane($, PROMPTS_PANE, 'Saved prompts')
       return 'Saved prompts pane opened.'
     case 'recap':
-      await $.ui.open({ id: RECAP_PANE, title: 'This session' })
+      await showPane($, RECAP_PANE, 'This session')
       return 'Session recap opened.'
     case 'insights':
-      await $.ui.open({ id: INSIGHTS_PANE, title: 'Insights' })
+      await showPane($, INSIGHTS_PANE, 'Insights')
       return 'Insights opened.'
     case 'changes':
-      await $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' })
+      await showPane($, CHANGES_PANE, 'Last turn changed')
       return 'Changes pane opened.'
     case 'details':
-      await openDetails($)
+      await showPane($, DETAILS_PANE, 'Details')
       return 'Details pane opened.'
     case 'agents':
-      await $.ui.open({ id: AGENTS_PANE, title: 'Agents' })
+      await showPane($, AGENTS_PANE, 'Agents')
       return 'Agents pane opened.'
     case 'updates':
-      await $.ui.open({ id: UPDATES_PANE, title: 'Updates' })
+      await showPane($, UPDATES_PANE, 'Updates')
       return 'Updates pane opened.'
     case 'pin':
     case 'unpin': {
@@ -1367,13 +1381,15 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
       if (chip && !SETTINGS_GROUPS.includes(chip)) return `Name a group: ${SETTINGS_GROUPS.join(', ')}.`
       // Only the group that was asked for, so it is in sight without scrolling.
       if (chip) await update($, settingsOpen, () => [chip])
-      await $.ui.open({ id: SETTINGS_PANE, title: 'Band settings' })
+      await showPane($, SETTINGS_PANE, 'Band settings')
+      // Once it is drawn, the group asked for moves into sight.
+      if (chip) $.clock.after(200, () => void $.ui.scroll({ in: SETTINGS_PANE, to: { key: `grp-${chip}` }, block: 'start' }).catch(() => undefined))
       return 'Settings pane opened.'
     case 'welcome':
       await update($, welcome, () => true)
       return p.isHidden ? 'The band is hidden, so the welcome card has nowhere to show. Run `/band show` first.' : 'Welcome card shown.'
     case 'skills':
-      await $.ui.open({ id: SKILLS_PANE, title: 'Skills' })
+      await showPane($, SKILLS_PANE, 'Skills')
       return 'Skills pane opened.'
     case 'chips':
       return CHIPS.map(c => `${p.off.includes(c) ? '○' : '●'} ${c}`).join('\n')
@@ -2090,11 +2106,13 @@ export const register: Register = on => {
     const change = x.change == null ? '' : x.change === 0 ? 'same as the 7 days before' : `${Math.abs(x.change)}% ${x.change > 0 ? 'more' : 'less'} than the 7 days before`
     const weekLine = endsAt == null ? '' : endsAt > 100 ? 'At this pace the weekly limit runs out before it resets.' : `At this pace you use about ${endsAt}% of the weekly limit by its reset.`
     const rows = [
-      { title: 'By day', list: x.days.map(d => ({ name: dayName(d.key), share: (d.usd / top) * 100, value: usd(d.usd), more: d.mins ? hours(d.mins) : '' })) },
+      { title: 'By day', list: x.days.map(d => ({ name: dayName(d.key), share: (d.usd / top) * 100, value: usd(d.usd), more: d.mins && d.mins < 1440 ? hours(d.mins) : '' })) },
       { title: 'By project', list: x.projects.map(p => ({ name: p.name, share: p.percent, value: `${p.percent}%`, more: usd(p.usd) })) },
       { title: 'By model', list: x.models.map(m => ({ name: m.name, share: m.percent, value: `${m.percent}%`, more: usd(m.usd) })) },
     ].filter(g => g.list.length)
-    const total = `${usd(x.usd)} · ${hours(x.mins)}`
+    // A day at the cap was counted too high by an old version, so hours would mislead.
+    const total = x.days.some(d => d.mins >= 1440) ? usd(x.usd) : `${usd(x.usd)} · ${hours(x.mins)}`
+    const nameWidth = Math.min(20, Math.max(...rows.flatMap(g => g.list.map(y => y.name.length))) + 1)
     const asText = [
       `Claude Code, last 7 days: ${total}${change ? ` (${change})` : ''}`,
       ...(weekLine ? [weekLine] : []),
@@ -2120,7 +2138,7 @@ export const register: Register = on => {
             <Text weight="semibold" color={color(th, 'accent', e.surface)}>{g.title}</Text>
             {g.list.map(r => (
               <Box key={`in-${g.title}-${r.name}`} flexDirection="row" gap="sm" alignItems="center">
-                <Box width={Math.min(20, Math.max(...g.list.map(y => y.name.length)) + 1)} flexShrink={0}><Text size="caption" wrap="truncate" dimColor={!r.share}>{r.name}</Text></Box>
+                <Box width={nameWidth} flexShrink={0}><Text size="caption" wrap="truncate" dimColor={!r.share}>{r.name}</Text></Box>
                 {barOf(r.share)}
                 <Box width={Math.max(...g.list.map(y => y.value.length))} flexShrink={0} justifyContent="flex-end"><Text size="caption" tabular dimColor={!r.share}>{r.value}</Text></Box>
                 {r.more ? <Text size="caption" dimColor tabular>{r.more}</Text> : null}
@@ -2457,8 +2475,8 @@ export const register: Register = on => {
           {pill('shown', 'Show the band', !p.isHidden, set(q => ({ isHidden: !q.isHidden })))}
           <Text size="caption" dimColor>Changes save as you click.</Text>
           {canUndo ? (
-            <Button key="undo" plain label="↶ Undo" onPress={() => void undoPrefs($)}>
-              <Text size="caption" weight="medium" color={sTint('link')}>↶ Undo</Text>
+            <Button key="undo" plain label="Undo" onPress={() => void undoPrefs($)}>
+              <Text size="caption" weight="medium" color={sTint('link')}>Undo</Text>
             </Button>
           ) : null}
         </Box>
@@ -2582,7 +2600,7 @@ export const register: Register = on => {
           matches.length > 6 ? note('pin-more', `${matches.length - 6} more match. Type more of the name to narrow it down.`) : null,
         ])}
 
-        <Box key="defaults" paddingTop="sm" flexDirection="row" flexWrap="wrap" gap="sm" alignItems="center">
+        <Box key="defaults" paddingTop={sectionTop} flexDirection="column" gap="xs" alignItems="flex-start">
           {smallButton({ Text, Button }, 'set-defaults', armed ? 'Sure? Resets all but pinned skills and hidden modes' : 'Back to defaults', () => {
             if (!armed) return void update($, resetArmed, () => true)
             void update($, resetArmed, () => false)
@@ -2911,9 +2929,11 @@ export const register: Register = on => {
     const cols = e.props.bodyColumns ?? 120
     const isLineOnly = pr.oneHint && !(await read($, hintsOpen))
     const helpLine = (key: string, word: string, nodes: RenderChildren[]) => (
-      <Box key={key} flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm">
+      <Box key={key} flexDirection="row" gap="sm">
         <Box width={isLineOnly ? undefined : 8} flexShrink={0}><Text size="caption" dimColor>{word}</Text></Box>
-        {nodes}
+        <Box flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm" flexShrink={1}>
+          {nodes}
+        </Box>
       </Box>
     )
     const modelRow = fit && !isFit ? helpLine('hint-model', 'Model', [
@@ -3016,7 +3036,7 @@ export const register: Register = on => {
             smallButton(ui2, `welcome-${n}`, `${pr.preset === n ? '●' : '○'} ${n[0]!.toUpperCase()}${n.slice(1)}`, () => void changePrefs($, q => applyPreset(q, n)), pr.preset === n ? { weight: strong } : { dimColor: true }),
           )}
           {pr.preset === 'custom' && !tight ? smallButton(ui2, 'welcome-custom', '● Custom', () => {}, { weight: strong }) : null}
-          {canUndoLook ? smallButton(ui2, 'welcome-undo', '↶ Undo', () => void undoPrefs($), { dimColor: true }) : null}
+          {canUndoLook ? smallButton(ui2, 'welcome-undo', 'Undo', () => void undoPrefs($), { dimColor: true }) : null}
           {tight ? null : smallButton(ui2, 'welcome-details', 'Details', async () => { await (isTerminal ? openDetails($) : update($, isOpen, () => true)); await closeWelcome() }, { dimColor: true })}
           {tight ? null : smallButton(ui2, 'welcome-settings', 'Settings', async () => { await $.ui.open({ id: SETTINGS_PANE, title: 'Band settings' }); await closeWelcome() }, { dimColor: true })}
           {smallButton(ui2, 'welcome-ok', 'Done', () => void closeWelcome(), { weight: strong, color: hue('link') })}

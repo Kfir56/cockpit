@@ -227,7 +227,7 @@ In Mono a 70% value looks the same as 30% (no orange warning); the red at danger
 
 At the top: the Show the band switch, the preset row, and **On the band**, every chip in one place with the ones people check most first (Context, Limits, Model, Risk, Changes…). A line under them names the chips that are on but have nothing to show right now, such as Agents when none are working. "What each chip shows" folds open a sentence for each.
 
-**↶ Undo** appears after your first change and takes back one change per click, a preset or Back to defaults included. It covers changes made since you opened Settings, except skill choices.
+**Undo** appears after your first change and takes back one change per click, a preset or Back to defaults included. It covers changes made since you opened Settings, except skill choices.
 
 Below that, five folded groups for the finer settings. One is open at a time, and `/band settings risk` (or `alerts`, `type`, `look`, `skills`) opens Settings at that group:
 

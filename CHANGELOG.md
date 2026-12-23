@@ -20,6 +20,9 @@ All notable changes to cockpit. Format follows [Keep a Changelog](https://keepac
 - A look or setting changed in one session now reaches the others that are open, within half a minute.
 - The first Context estimate of a new model was far too low.
 - "+N more" counted one line too few.
+- A reopened chat showed its Context against the full window until the first reply.
+- `/band settings`, and the other pane commands, now bring an open pane to the front. `/band settings look` scrolls to that group.
+- Insights counted a reopened chat under "unknown" instead of its model.
 
 ## 0.30.0
 
