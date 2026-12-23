@@ -127,6 +127,7 @@ function readLook(raw: object, d: Prefs): Prefs['custom'] {
 /** Reads any stored prefs, from any earlier version, into the current shape. */
 export function normalizePrefs(raw: unknown, d: Prefs = DEFAULT_PREFS): Prefs {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const badAt = Math.max(6, Math.min(num(r.badAt, DEFAULT_PREFS.badAt), 100))
   return {
     isHidden: bool(r.isHidden, d.isHidden),
     off: Array.isArray(r.off) ? (r.off.filter(c => CHIPS.includes(c as Chip)) as Chip[]) : d.off,
@@ -152,8 +153,9 @@ export function normalizePrefs(raw: unknown, d: Prefs = DEFAULT_PREFS): Prefs {
     hiddenModes: strings(r.hiddenModes, d.hiddenModes),
     pinned: strings(r.pinned, d.pinned),
     order: Array.isArray(r.order) ? [...new Set(r.order.filter(c => CHIPS.includes(c as Chip)) as Chip[])] : d.order,
-    warnAt: num(r.warnAt, d.warnAt),
-    badAt: num(r.badAt, d.badAt),
+    // Orange always starts below red.
+    warnAt: Math.max(1, Math.min(num(r.warnAt, d.warnAt), badAt - 1)),
+    badAt,
     rows: r.rows === 1 ? 1 : 2,
     modelHint: bool(r.modelHint, d.modelHint),
     preset: r.preset === 'minimal' || r.preset === 'balanced' || r.preset === 'everything' ? r.preset : 'custom',

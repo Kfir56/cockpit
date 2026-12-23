@@ -365,6 +365,16 @@ test('chips follow the order picked in Settings, and the built-in order comes ba
   await p.unmount()
 })
 
+test('in your own order, a small chip does not jump ahead of one that did not fit', async ($, on) => {
+  const shown = ['cost', 'context', 'model']
+  stubEngine(on, { live: { welcomed: true, days: {}, prefs: { off: CHIPS.filter(c => !shown.includes(c)), rows: 1, order: shown } } })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal', props: { ...BAND.props, bodyColumns: 34 } })
+  expect(await ui.find({ type: 'Button', key: 'more' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^Opus/ })).toBe(undefined)
+  await ui.unmount()
+})
+
 test('a look picked in one session reaches another that is open', async ($, on) => {
   const live: Record<string, unknown> = { welcomed: true, days: {} }
   stubEngine(on, { live, ownClock: true })
@@ -1642,7 +1652,7 @@ test('picking a theme in Settings saves it', async ($, on) => {
   // one line per theme, each in its own colours
   const colours = async (v: RegExp) => (await p.findAll({ type: 'Text', text: v })).map(x => x.props.color)
   expect(await colours(/^30%$/)).toEqual(THEME_NAMES.map(() => undefined))
-  expect(await colours(/^70%$/)).toEqual(THEME_NAMES.map(n => THEMES[n].warn))
+  expect(await colours(/^60%$/)).toEqual(THEME_NAMES.map(n => THEMES[n].warn))
   expect(await colours(/^90%$/)).toEqual(THEME_NAMES.map(() => 'error'))
   await p.unmount()
 })

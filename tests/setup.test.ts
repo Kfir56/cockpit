@@ -1,6 +1,6 @@
 // @ts-nocheck
 import { expect, test } from 'claude-code/testing'
-import { CHIPS, DEFAULT_PREFS } from '../hooks/prefs'
+import { CHIPS, DEFAULT_PREFS, normalizePrefs } from '../hooks/prefs'
 import { fullOrder, moveChip, readSetup, setupText } from '../hooks/setup'
 import { figureColor } from '../hooks/theme'
 
@@ -29,5 +29,7 @@ test('a setup survives the trip, and leaves pins and risk warnings alone', () =>
 
 test('figures turn orange and red at the levels picked', () => {
   const at = { warnAt: 70, badAt: 95 }
+  // Saved the wrong way round, orange still starts below red.
+  expect(normalizePrefs({ warnAt: 90, badAt: 50 })).toMatchObject({ warnAt: 49, badAt: 50 })
   expect([65, 75, 96].map(v => figureColor('default', v, 'desktop', at))).toEqual([undefined, 'warning', 'error'])
 })

@@ -2602,10 +2602,10 @@ export const register: Register = on => {
                   </Button>
                 </Box>
                 {isNarrow ? null : <Text size="caption" weight="semibold" color={color(n, 'accent', e.surface)}>Room left</Text>}
-                {[30, 70, 90].map(v => (
+                {[Math.floor(p.warnAt / 2), p.warnAt, p.badAt].map(v => (
                   <Box key={`pv-${n}-${v}`} flexDirection="row" gap="xs" alignItems="center">
-                    {themedBar({ Box, Text }, n, e.surface, v)}
-                    <Text size="caption" weight="medium" tabular color={figureColor(n, v, e.surface)}>{`${v}%`}</Text>
+                    {themedBar({ Box, Text }, n, e.surface, v, BAR_W, p)}
+                    <Text size="caption" weight="medium" tabular color={figureColor(n, v, e.surface, p)}>{`${v}%`}</Text>
                   </Box>
                 ))}
               </Box>
@@ -2618,8 +2618,8 @@ export const register: Register = on => {
             pill('meters', 'Meter bars', p.meters === 'bar', set(q => ({ meters: q.meters === 'bar' ? 'number' : 'bar' }))),
           ]),
           note('look-help', 'Without a second row, chips that do not fit fold behind “+N more”. Short labels also hide reset times.'),
-          choose('warnat', 'Meters turn orange at', p.warnAt, [50, 60, 70, 80], v => `${v}%`, v => ({ warnAt: v }), { min: 1, max: 100 }),
-          choose('badat', 'Meters turn red at', p.badAt, [75, 80, 85, 90, 95], v => `${v}%`, v => ({ badAt: v }), { min: 1, max: 100 }),
+          choose('warnat', 'Meters turn orange at', p.warnAt, [50, 60, 70, 80], v => `${v}%`, v => (v < p.badAt ? { warnAt: v } : { warnAt: v, badAt: v + 5 }), { min: 1, max: 95 }),
+          choose('badat', 'Meters turn red at', p.badAt, [75, 80, 85, 90, 95], v => `${v}%`, v => (v > p.warnAt ? { badAt: v } : { badAt: v, warnAt: v - 5 }), { min: 6, max: 100 }),
           note('card-help', 'Show in the details card:'),
           pills('card-pills', CARD_SECTIONS.map(c => pill(`card-${c}`, CARD_LABELS[c], !p.cardOff.includes(c), set(q => ({ cardOff: flipIn(q.cardOff, c) as Prefs['cardOff'] }))))),
           !p.off.includes('modes') && md.length
@@ -2662,7 +2662,11 @@ export const register: Register = on => {
             submitLabel="Use"
             onSubmit={async v => {
               const ok = readSetup(String(v), await getPrefs($)) != null
-              if (ok) await changePrefs($, q => readSetup(String(v), q) ?? q)
+              if (ok) {
+                await changePrefs($, q => readSetup(String(v), q) ?? q)
+                // Out of the field, so the next words typed don't land in it.
+                void $.ui.focus({ requestId: 'usage-settings', key: 'setup-copy' })
+              }
               $.ui.toast(ok ? 'Setup in use. Undo at the top takes it back.' : 'That is not a cockpit setup. Copy it again with Copy my setup.', { place: 'bar', key: 'usage-setup' })
             }}
           />,
@@ -2932,8 +2936,13 @@ export const register: Register = on => {
     const budget = Math.max(30, (e.props.bodyColumns ?? 120) - 6)
     const kept = new Set<string>()
     let used = 0
+    let isFull = false
     for (const it of [...items].sort((a, b) => a.prio - b.prio)) {
-      if (used + it.cells > budget) continue
+      // In the person's own order a smaller chip never jumps ahead of one that did not fit.
+      if (isFull || used + it.cells > budget) {
+        isFull = isArranged
+        continue
+      }
       used += it.cells
       kept.add(it.key)
     }
@@ -2950,16 +2959,16 @@ export const register: Register = on => {
         ? (
             // Under the first row's halves: meters on the left, the rest on the right.
             <Box key="row2" flexDirection="row" alignItems="center" justifyContent="space-between" gap="md">
-              <Box key="left2" flexDirection="row" alignItems="center" gap="md" flexWrap="wrap">
+              <Box key="left2" flexDirection="row" alignItems="center" columnGap="md" flexWrap="wrap" flexShrink={isArranged ? 1 : 0}>
                 {dropped.filter(isLeft).map(it => it.node)}
               </Box>
-              <Box key="right2" flexDirection="row" alignItems="center" justifyContent="flex-end" gap={isTerminal ? 'md' : 'sm'} flexWrap="wrap" flexShrink={1}>
+              <Box key="right2" flexDirection="row" alignItems="center" justifyContent="flex-end" columnGap={isTerminal ? 'md' : 'sm'} flexWrap="wrap" flexShrink={1}>
                 {dropped.filter(it => !isLeft(it)).map(it => it.node)}
               </Box>
             </Box>
           )
         : (
-            <Box key="row2" flexDirection="row" alignItems="center" justifyContent="flex-end" gap={isTerminal ? 'md' : 'sm'} flexWrap="wrap">
+            <Box key="row2" flexDirection="row" alignItems="center" justifyContent="flex-end" columnGap={isTerminal ? 'md' : 'sm'} flexWrap="wrap">
               {moreShown ? dropped.map(it => it.node) : null}
               <Button
                 key="more"
