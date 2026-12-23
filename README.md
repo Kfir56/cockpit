@@ -67,8 +67,9 @@ is [Node.js](https://nodejs.org) (for the Modes chip and for finding skills your
 > `--scope local` turn it on in one folder only.
 
 The first time it runs, a welcome card lets you try three looks: **Minimal**, **Balanced** and
-**Everything**. Each click changes the band at once; press **Done** when you like it. You can change
-anything afterwards.
+**Everything**. Each click changes the band at once. **Ask me before risky commands** makes Claude
+wait for your OK before it deletes a folder, force-pushes and similar. Press **Done** when you like
+it. You can change anything afterwards.
 
 **To update:** click the **↑ update** chip, then **Update now**, and restart Claude Code. Or run
 `claude plugin update cockpit@cockpit` yourself. To get updates by
@@ -104,6 +105,7 @@ ahead of an even pace, and when one will run out. A **Compact** button shows fro
 A red chip when Claude force-pushes, throws away uncommitted changes, deletes folders or cloud
 resources, deploys, publishes to npm, drops data, runs a script straight from the web, uses
 `chmod 777` or edits `.env`. Turn on **Ask me before these run** and Claude waits for your OK first.
+While permissions are bypassed, the band offers this in one click.
 
 </td>
 </tr>
@@ -144,10 +146,11 @@ each one `/band` command away.
 ### Insights: where your usage goes
 
 `/band insights`, or **Insights** in the details card, shows your last 7 days by day, project and
-model, and the change from the week before. It also tells how much of the weekly limit you will have
+model, how much of it helper agents used, and the change from the week before. It also tells how much of the weekly limit you will have
 used by its reset at your current pace. **Copy as text** turns it into a short report. It is counted
-on your computer from the day you install cockpit (projects and models from version 0.30.0), it sees
-only sessions cockpit ran in, and what helper agents cost counts under the session's own model.
+on your computer from the day you install cockpit (projects and models from version 0.30.0,
+helper agents from 0.34.0), it sees only sessions cockpit ran in, and what helper agents cost also
+counts under the session's own model.
 
 <img src="docs/screenshots/insights.png" width="560" alt="Insights: spending and hours of the last 7 days by day, project and model, with made-up numbers">
 
@@ -174,7 +177,7 @@ Every chip can be turned off with `/band off <chip>`.
 | Cache | Replies are cheaper and faster while it's warm. Orange means it's about to cool. Once cold, it shows how many tokens the next reply rereads. |
 | Cost | What this session has cost so far, in dollars at API prices, and what the last prompt added. On a Pro or Max plan it is an estimate, not a bill. |
 | Risk | A red warning when Claude does something hard to undo, like a force push or a recursive delete. Most warnings clear on your next prompt; "bypass permissions on" stays while that mode is on, checked at each prompt. The ✕ hides a warning until a new risky action (for bypass, until the mode changes). |
-| Changes | The files Claude edited in its last turn, and how many uncommitted lines they hold. After a code change it also says `not tested`, `tests passed` or `tests failed`, read from the commands Claude ran and not from what it says. Click it to see them. |
+| Changes | The files Claude edited in its last turn, and how many uncommitted lines they hold. After a code change it also says `not tested`, `tests passed` or `tests failed`, read from the commands Claude ran and not from what it says. That stays until the next code change or test run. Click it to see them. |
 | Agents | How many helper agents are working for Claude right now. Click it to see what each one does. |
 | Git | The branch you are on and how many lines are uncommitted. Hidden outside a git folder. |
 | Timer | "Working" counts up while Claude answers; "Last reply" is how long the last answer took. |
@@ -247,7 +250,7 @@ Below that, six folded groups for the finer settings. One is open at a time, and
 <summary><b>What each group holds</b></summary>
 
 - **Alerts**: popups when context or limits pass a percent you pick, after a long stretch without a break, or for a new record, and a daily budget. **Compact by itself at** (off by default) shrinks the conversation to a summary after a reply once context passes the percent you pick, like `/compact`. It waits while Claude or a helper agent is working.
-- **Risky commands**: which risky actions to warn about. **Ask me before these run** (off by default) makes Claude wait for your OK before a risky command runs, even in modes that skip permissions. In a terminal, a line above the question names the risk. In runs with nobody to ask, such as `claude -p`, the command is refused. It is a safety net, not a wall: a command written to hide what it does can get past it.
+- **Risky commands**: which risky actions to warn about. **Ask me before these run** (off by default) makes Claude wait for your OK before a risky command runs, even in modes that skip permissions. In a terminal, a line above the question names the risk, though Claude Code sometimes hides that line. In runs with nobody to ask, such as `claude -p`, the command is refused. It is a safety net, not a wall: a command written to hide what it does can get past it.
 - **While you type**: suggestions, prompt tips, model and thinking suggestions, and how many to show.
 - **Look**: the colour theme, a second row or `+N more`, short labels, meter bars, when meters turn orange and red, which sections the details card shows, and which modes to show.
 - **Skills**: one list, each skill once, with where it comes from (your setup, or pinned by you). Each skill has two buttons. **On / Off in this session** changes only the chat you are in, from your next message, and keeps the pin. **Pin for every session / Remove pin** decides what new sessions load. A skill your CLAUDE.md or a plugin asks for can be turned off for this session only; to stop it for good, change your CLAUDE.md or that plugin. Type in **Add a skill** to find more.

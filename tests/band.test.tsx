@@ -317,7 +317,7 @@ test('what a session costs is counted under its model and folder, and Insights s
   on('ui.copy', (_, e) => (copied.push(e.text), { value: undefined }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const spend = Object.values(live.spend as Record<string, unknown>)
-  expect(spend).toEqual([{ models: { 'Opus 5.5': 1.5 }, projects: { shop: 1.5 } }])
+  expect(spend).toEqual([{ models: { 'Opus 5.5': 1.5 }, projects: { shop: 1.5 }, who: { chat: 1.5, agents: 0 } }])
   const p = await pane($, 'usage-insights')
   expect((await p.find({ type: 'Text', text: /^Last 7 days/ }))?.text).toMatch(/^Last 7 days: \$1\.50/)
   expect(await p.find({ type: 'Text', text: 'shop' })).toBeDefined()
@@ -524,6 +524,56 @@ test('the risk chip comes back for a repeated command', async ($, on) => {
   await ui.unmount()
 })
 
+test('bypass mode offers to ask first, and one press turns it on', async ($, on) => {
+  const toasts: string[] = []
+  stubEngine(on, { permMode: () => 'bypassPermissions', toasts })
+  on('tool.check', () => ({ decision: 'allow' }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const check = async () => (await $.tool.check({ tool: 'Bash', input: { command: 'rm -rf build' } })).decision
+  expect(await check()).toBe('allow')
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'risk-ask' })
+  expect(await ui.find({ type: 'Button', key: 'risk-ask' })).toBe(undefined)
+  expect((await ui.find({ type: 'Text', text: /bypass permissions on/ }))?.text).toBe('⚠ bypass permissions on')
+  expect(toasts.at(-1)).toMatch(/waits for your OK/)
+  expect(await check()).toBe('ask')
+  await ui.unmount()
+})
+
+test('the welcome card offers to ask first, off until pressed', async ($, on) => {
+  const sets: unknown[] = []
+  stubEngine(on, { sets, store: NOWELCOME })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await label(ui, 'welcome-ask')).toBe('○ Ask me before risky commands')
+  await ui.press({ key: 'welcome-ask' })
+  expect(await label(ui, 'welcome-ask')).toBe('● Ask me before risky commands')
+  expect((sets.at(-1) as { riskAsk: boolean }).riskAsk).toBe(true)
+  // It is not part of a look.
+  expect(await label(ui, 'welcome-balanced')).toBe('● Balanced')
+  await ui.press({ key: 'welcome-minimal' })
+  expect(await label(ui, 'welcome-ask')).toBe('● Ask me before risky commands')
+  await ui.unmount()
+})
+
+test('Insights splits out what helper agents cost, once per agent', async ($, on) => {
+  const live: Record<string, unknown> = { welcomed: true }
+  const agent = { id: 'a1', description: 'Find it', type: 'Explore', status: 'running', startTime: Date.now(), cost: { usd: 0.45 } }
+  stubEngine(on, { live, agents: [agent], ownClock: true })
+  on('turn.complete', () => ({ text: '' }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  agent.cost.usd = 0.6
+  await $.turn.complete({ turnId: 't1', agentId: 'a1', durationMs: 10, reason: 'answer', answer: 'done', isAborted: false })
+  await $.turn.complete({ turnId: 't2', agentId: 'a1', durationMs: 10, reason: 'answer', answer: 'done', isAborted: false })
+  const [day] = Object.values(live.spend as Record<string, { who: Record<string, number> }>)
+  expect(Math.round(day!.who.agents! * 100)).toBe(60)
+  expect(Math.round(day!.who.chat! * 100)).toBe(90)
+  const p = await pane($, 'usage-insights')
+  expect(await p.find({ type: 'Text', text: 'Helper agents' })).toBeDefined()
+  expect(await p.find({ type: 'Text', text: '40%' })).toBeDefined()
+  await p.unmount()
+})
+
 test('bypass permissions stays hidden until the mode changes', async ($, on) => {
   let mode = 'bypassPermissions'
   stubEngine(on, { permMode: () => mode })
@@ -583,6 +633,12 @@ test('beside Changes, the band says what the last test run showed, and a new edi
   expect(await chip('t1', async () => { await edit(); await run({ result: { stdout: '1 failed, 5 passed' } }) })).toBe('tests failed')
   expect(await chip('t2', async () => { await edit(); await run({ result: { stdout: '6 passed' } }) })).toBe('tests passed')
   expect(await chip('t3', async () => { await run({ result: { stdout: '6 passed' } }); await edit() })).toBe('not tested')
+  // Tests asked for a turn after the edit count too, with no new change beside them.
+  expect(await chip('t4', () => run({ result: { stdout: '6 passed' } }))).toBe('tests passed')
+  expect(await ui.find({ type: 'Button', key: 'changes' })).toBe(undefined)
+  const p = await pane($, 'usage-changes')
+  expect(await p.find({ type: 'Text', text: /^Tests ran after the last code change and passed/ })).toBeDefined()
+  await p.unmount()
   await ui.unmount()
 })
 

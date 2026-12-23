@@ -2,6 +2,15 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.34.0
+
+### Added
+- **Ask before risky commands, offered up front.** The welcome card has a switch for it, and while permissions are bypassed the band offers it in one click. It stays off until you turn it on.
+- **What helper agents cost you**: Insights now splits your week between the main chat and helper agents.
+
+### Fixed
+- `tests passed` went missing when the tests ran a turn after the edit.
+
 ## 0.33.0
 
 ### Added

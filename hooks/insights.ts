@@ -4,10 +4,15 @@ import type { Day, DaySpend, Limit } from '../types'
 
 const WEEK_MS = 7 * 86_400_000
 
-/** Adds what a session cost since the last count to a day, under its model and its folder. */
-export function addSpend(day: DaySpend | undefined, usd: number, model: string, project: string): DaySpend {
-  const plus = (o: Record<string, number> = {}, key: string) => ({ ...o, [key]: (o[key] ?? 0) + usd })
-  return { models: plus(day?.models, model), projects: plus(day?.projects, project) }
+/** Adds what a session cost since the last count to a day, under its model and its folder. `agentUsd` is the part helper agents cost. */
+export function addSpend(day: DaySpend | undefined, usd: number, model: string, project: string, agentUsd = 0): DaySpend {
+  const plus = (o: Record<string, number> = {}, key: string, v = usd) => ({ ...o, [key]: (o[key] ?? 0) + v })
+  return {
+    models: plus(day?.models, model),
+    projects: plus(day?.projects, project),
+    // An agent's figure can arrive before the session's own: the chat then goes down now and up at the next count.
+    who: plus(plus(day?.who, 'chat', usd - agentUsd), 'agents', agentUsd),
+  }
 }
 
 export type Share = { name: string; usd: number; percent: number }
@@ -19,8 +24,12 @@ export type Insights = {
   change?: number
   models: Share[]
   projects: Share[]
+  /** The main chat (`chat`) and helper agents (`agents`); empty when no agent cost anything. */
+  who: Share[]
   /** The first of these days that has models and projects, when earlier ones were not counted that way. */
   since?: string
+  /** The same for `who`, which was added later. */
+  whoSince?: string
 }
 
 /** Biggest first; past `max` the small ones become one "other" line. */
@@ -42,6 +51,9 @@ export function insightsOf(days: Record<string, Day>, spend: Record<string, DayS
   const before = keys.slice(0, -7).reduce((a, key) => a + (days[key]?.usd ?? 0), 0)
   const counted = week.filter(key => spend[key])
   const firstUsed = list.find(d => d.usd > 0)?.key
+  const split = counted.filter(key => spend[key]!.who)
+  const who = shares(split.map(key => spend[key]!.who!))
+  const later = (key?: string) => (key && firstUsed && key > firstUsed ? key : undefined)
   return {
     days: list,
     usd,
@@ -49,7 +61,9 @@ export function insightsOf(days: Record<string, Day>, spend: Record<string, DayS
     change: before >= 0.01 ? Math.round(((usd - before) / before) * 100) : undefined,
     models: shares(counted.map(key => spend[key]!.models)),
     projects: shares(counted.map(key => spend[key]!.projects)),
-    since: counted[0] && firstUsed && counted[0] > firstUsed ? counted[0] : undefined,
+    who: who.some(s => s.name === 'agents') ? who : [],
+    since: later(counted[0]),
+    whoSince: later(split[0]),
   }
 }
 

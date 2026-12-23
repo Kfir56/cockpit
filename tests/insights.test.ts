@@ -17,6 +17,19 @@ test('insights compare the week with the one before and share it out', () => {
   expect(x.since).toBe('2026-12-14')
 })
 
+test('helper agents get their own share, counted only from the days that split it', () => {
+  const old = { models: { 'Opus 5.6': 5 }, projects: { shop: 5 } }
+  const days = { '2026-12-13': { usd: 5, mins: 1 }, '2026-12-14': { usd: 4, mins: 1 } }
+  // The agent's figure came first, the session's own at the next count.
+  const day = addSpend(addSpend(undefined, 0, 'Opus 5.6', 'shop', 3), 4, 'Opus 5.6', 'shop')
+  const x = insightsOf(days, { '2026-12-13': old, '2026-12-14': day }, keys)
+  expect(x.who).toEqual([{ name: 'agents', usd: 3, percent: 75 }, { name: 'chat', usd: 1, percent: 25 }])
+  expect(x.whoSince).toBe('2026-12-14')
+  expect(x.since).toBe(undefined)
+  // No agents, no split to show.
+  expect(insightsOf(days, { '2026-12-14': addSpend(undefined, 4, 'Opus 5.6', 'shop') }, keys).who).toEqual([])
+})
+
 test('small projects become one line, and an empty week has none', () => {
   const projects = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`p${i}`, 8 - i]))
   const x = insightsOf({ '2026-12-14': { usd: 36, mins: 1 } }, { '2026-12-14': { models: {}, projects } }, keys)
