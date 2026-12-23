@@ -101,8 +101,8 @@ export type CardSection = 'context' | 'limits' | 'cache' | 'session' | 'today' |
 export type Records = { mins: number; usd: number; tools: number }
 export type Lifetime = { usd: number; mins: number; tools: number; turns: number; sessions: number }
 export type Day = { usd: number; mins: number }
-/** What a day cost, split by model name and by project folder name. */
-export type DaySpend = { models: Record<string, number>; projects: Record<string, number> }
+/** What a day cost, split by model name, by project folder name, and between the main chat and helper agents (`who`, since 0.34.0). */
+export type DaySpend = { models: Record<string, number>; projects: Record<string, number>; who?: Record<string, number> }
 /** Across-session figures mirrored from $.store for drawing. */
 export type Life = {
   todayUsd: number

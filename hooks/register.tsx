@@ -286,7 +286,7 @@ async function bankNow($: EngineInterface) {
   // A reload empties the state, so what this session already banked is kept in the store too.
   // Without that, a chat open for days was added to today again on every reload.
   const id = await sessionKey($, u.startedAt)
-  const byId = await load<Record<string, Banked & { at: number }>>($, 'bankedBy', {})
+  const byId = await load<Record<string, Banked & { at: number; agents?: Record<string, number> }>>($, 'bankedBy', {})
   const isLoaded = await read($, isCounted)
   // No record of a chat older than half a day: an older version banked it, so only what comes next is new.
   const b: Banked = isLoaded
@@ -310,10 +310,15 @@ async function bankNow($: EngineInterface) {
   const day = days[today] ?? { usd: 0, mins: 0 }
   days[today] = { usd: day.usd + d.usd, mins: Math.min(day.mins + d.mins, minsToday) }
   for (const key of Object.keys(days).sort().slice(0, -60)) delete days[key]
-  if (d.usd > 0) {
+  // What each helper agent cost since the last count. The session's own cost holds it too.
+  const agentsWas = byId[id]?.agents ?? {}
+  const agentsNow: Record<string, number> = {}
+  for (const a of await $.agent.list().catch(() => [])) if (a.cost?.usd) agentsNow[a.id] = a.cost.usd
+  const agentUsd = Object.entries(agentsNow).reduce((sum, [key, v]) => sum + since(v, agentsWas[key] ?? 0), 0)
+  if (d.usd > 0 || agentUsd > 0) {
     const spend = await load<Record<string, DaySpend>>($, 'spend', {})
     const folder = String((await $.session.cwd().catch(() => '')) ?? '').split(/[\\/]/).filter(Boolean).pop()
-    spend[today] = addSpend(spend[today], d.usd, await modelNow($), folder ?? 'unknown')
+    spend[today] = addSpend(spend[today], d.usd, await modelNow($), folder ?? 'unknown', agentUsd)
     for (const key of Object.keys(spend).sort().slice(0, -60)) delete spend[key]
     await $.store.set('spend', spend)
   }
@@ -359,7 +364,7 @@ async function bankNow($: EngineInterface) {
   await $.store.set('records', rec)
   if (fresh.length) await $.store.set('unlocked', allUnlocked)
 
-  byId[id] = { ...current, at: t }
+  byId[id] = { ...current, at: t, agents: { ...agentsWas, ...agentsNow } }
   for (const [key] of Object.entries(byId).sort((x, y) => y[1].at - x[1].at).slice(200)) delete byId[key]
   await $.store.set('bankedBy', byId)
   await update($, banked, () => current)
@@ -1882,6 +1887,7 @@ export const register: Register = on => {
       ])
     }
     await refreshAgents($, e.agentId).catch(() => undefined)
+    if (e.agentId) await bank($).catch(() => undefined) // the engine drops a finished agent soon after
     // Compacting is refused while a turn runs, so let this one end first. After Esc the person is about to type: leave it.
     if (!e.agentId && !e.isAborted && (await getPrefs($)).autoCompact) $.clock.after(1500, () => void autoCompact($).catch(() => undefined))
     return r
@@ -2129,6 +2135,7 @@ export const register: Register = on => {
       { title: 'By day', list: x.days.map(d => ({ name: dayName(d.key), share: (d.usd / top) * 100, value: usd(d.usd), more: d.mins && d.mins < FULL_DAY ? hours(d.mins) : '' })) },
       { title: 'By project', list: x.projects.map(p => ({ name: p.name, share: p.percent, value: `${p.percent}%`, more: usd(p.usd) })) },
       { title: 'By model', list: x.models.map(m => ({ name: m.name, share: m.percent, value: `${m.percent}%`, more: usd(m.usd) })) },
+      { title: 'Chat and helper agents', list: x.who.map(w => ({ name: w.name === 'agents' ? 'Helper agents' : 'Main chat', share: w.percent, value: `${w.percent}%`, more: usd(w.usd) })) },
     ].filter(g => g.list.length)
     // A day at the cap was counted too high by an old version, so hours would mislead.
     const total = x.days.some(d => d.mins >= FULL_DAY) ? usd(x.usd) : `${usd(x.usd)} · ${hours(x.mins)}`
@@ -2167,6 +2174,7 @@ export const register: Register = on => {
           </Box>
         ))}
         {x.since ? <Text key="in-since" size="caption" dimColor>{`Projects and models are counted from ${dayName(x.since)}.`}</Text> : null}
+        {x.who.length && x.whoSince ? <Text key="in-who-since" size="caption" dimColor>{`Helper agents are counted from ${dayName(x.whoSince)}.`}</Text> : null}
         <Text key="in-note" size="caption" dimColor>Dollars are API prices. On a Pro or Max plan they are an estimate, not a bill.</Text>
         <Box key="in-actions" flexDirection="row" paddingTop={top2}>
           {smallButton({ Text, Button }, 'in-copy', 'Copy as text', async press => {
@@ -2759,6 +2767,14 @@ export const register: Register = on => {
         </Box>,
         'risk',
       )
+      // Its own chip, so on a full band the offer gives way before the figures do.
+      if (riskLabels.includes(BYPASS_LABEL) && !pr.riskAsk) {
+        const askFirst = async () => {
+          await changePrefs($, q => ({ ...q, riskAsk: true }))
+          $.ui.toast('Claude now waits for your OK before risky commands. Change it in /band settings risk.', { place: 'bar', key: 'usage-ask' })
+        }
+        add(1, 7, 'Ask before risky commands', smallButton({ Text, Button }, 'risk-ask', 'Ask before risky commands', () => void askFirst(), { color: hue('link') }), 'risk-ask')
+      }
     }
     const up = await read($, updates)
     const pending = up ? up.items.filter(x => isDue(x, e.surface)) : []
@@ -3075,6 +3091,10 @@ export const register: Register = on => {
           {tight ? null : smallButton(ui2, 'welcome-details', 'Details', async () => { await (isTerminal ? openDetails($) : update($, isOpen, () => true)); await closeWelcome() }, { dimColor: true })}
           {tight ? null : smallButton(ui2, 'welcome-settings', 'Settings', async () => { await $.ui.open({ id: SETTINGS_PANE, title: 'Band settings' }); await closeWelcome() }, { dimColor: true })}
           {smallButton(ui2, 'welcome-ok', 'Done', () => void closeWelcome(), { weight: strong, color: hue('link') })}
+        </Box>
+        <Box key="welcome-ask-row" flexDirection="row" alignItems="center" gap="md">
+          {smallButton(ui2, 'welcome-ask', `${pr.riskAsk ? '●' : '○'} Ask me before risky commands`, () => void changePrefs($, q => ({ ...q, riskAsk: !q.riskAsk })), pr.riskAsk ? { weight: strong } : { dimColor: true })}
+          {narrow ? null : <Text size="caption" dimColor>Claude waits for your OK before deleting folders, force pushing and similar.</Text>}
         </Box>
         {tight ? null : (
           <Text key="welcome-tip" size="caption" dimColor>

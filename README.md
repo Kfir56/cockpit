@@ -63,8 +63,9 @@ is [Node.js](https://nodejs.org) (for the Modes chip and for finding skills your
 > `--scope local` turn it on in one folder only.
 
 The first time it runs, a welcome card lets you try three looks: **Minimal**, **Balanced** and
-**Everything**. Each click changes the band at once; press **Done** when you like it. You can change
-anything afterwards.
+**Everything**. Each click changes the band at once. **Ask me before risky commands** makes Claude
+wait for your OK before it deletes a folder, force-pushes and similar. Press **Done** when you like
+it. You can change anything afterwards.
 
 **To update:** click the **↑ update** chip, then **Update now**, and restart Claude Code. Or run
 `claude plugin update cockpit@cockpit` yourself. To get updates by
@@ -96,6 +97,7 @@ ahead of an even pace, and when one will run out. A **Compact** button shows fro
 A red chip when Claude force-pushes, throws away uncommitted changes, deletes folders or cloud
 resources, deploys, publishes to npm, drops data, runs a script straight from the web, uses
 `chmod 777` or edits `.env`. Turn on **Ask me before these run** and Claude waits for your OK first.
+While permissions are bypassed, the band offers this in one click.
 
 </td>
 </tr>
@@ -136,10 +138,11 @@ each one `/band` command away.
 ### Insights: where your usage goes
 
 `/band insights`, or **Insights** in the details card, shows your last 7 days by day, project and
-model, and the change from the week before. It also tells how much of the weekly limit you will have
+model, how much of it helper agents used, and the change from the week before. It also tells how much of the weekly limit you will have
 used by its reset at your current pace. **Copy as text** turns it into a short report. It is counted
-on your computer from the day you install cockpit (projects and models from version 0.30.0), it sees
-only sessions cockpit ran in, and what helper agents cost counts under the session's own model.
+on your computer from the day you install cockpit (projects and models from version 0.30.0,
+helper agents from 0.34.0), it sees only sessions cockpit ran in, and what helper agents cost also
+counts under the session's own model.
 
 ### The details card
 
