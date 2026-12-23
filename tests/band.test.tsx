@@ -1649,7 +1649,7 @@ test("a rule such as don't touch is told again after every compact", async ($, o
   const clock = mock.clock(on, { now: Date.now() })
   on('prompt.submit', (_, e) => ({ text: e.text }))
   on('turn.complete', () => ({ text: '' }))
-  on('session.append', (_, e) => (notes.push(e.message.content[0].text), { message: e.message, uuid: 'n' }))
+  on('session.append', (_, e, next) => (notes.push(e.message.content[0].text), next(e)))
   on('session.compact', () => ({ messages: [{ role: 'user', text: 'a summary', toolUses: [] }] }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const compact = async (more: object = {}) => {
