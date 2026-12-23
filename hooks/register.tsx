@@ -833,27 +833,34 @@ async function compactNow($: EngineInterface) {
   const done = await $.session.compact({ instructions: COMPACT_KEEP })
   await refreshUsage($)
   // Claude Code does not run a mod's own hook for a compact the mod asked for, so this one is told here.
-  if (!done.skip) await repeatRules($).catch(() => undefined)
-  return done
+  const told = done.skip ? '' : await repeatRules($).catch(() => '')
+  return { skip: done.skip, told }
 }
 
-/** Tells Claude the person's rules again, as a note it reads with its next request. */
+/** Tells Claude the person's rules again, as a note it reads with its next request. Returns what to tell the person, or ''. */
 async function repeatRules($: EngineInterface) {
   const { keepRules } = await getPrefs($)
   const { list } = await chatRules($)
-  if (!keepRules || !list.length) return
+  if (!keepRules || !list.length) return ''
   const note = { type: 'text', text: rulesNote(list) }
   const added = await $.session.append({ message: { type: 'user', content: [note] } })
-  if ('deny' in added && added.deny) return
-  $.ui.toast(`Claude is told your ${list.length === 1 ? 'rule' : `${list.length} rules`} again: /band rules`, { place: 'bar', key: 'usage-rules' })
+  if ('deny' in added && added.deny) return ''
+  return `Claude is told your ${list.length === 1 ? 'rule' : `${list.length} rules`} again (/band rules).`
+}
+
+/** The same after a compact cockpit did not start, with a popup of its own. */
+async function repeatRulesAloud($: EngineInterface) {
+  const told = await repeatRules($)
+  if (told) $.ui.toast(told, { place: 'bar', key: 'usage-compact' })
 }
 
 /** The Compact button. Compacting is refused while Claude works, and can have nothing to do. */
 async function pressCompact($: EngineInterface) {
   const say = (text: string) => $.ui.toast(text, { place: 'bar', key: 'usage-compact' })
   try {
-    const { skip } = await compactNow($)
+    const { skip, told } = await compactNow($)
     if (skip) say(`Not compacted: ${skip}`)
+    else if (told) say(told)
   } catch {
     say((await read($, turn)).startedAt != null ? 'Claude is working. Compact once it is done.' : 'Could not compact. Type /compact to try yourself')
   }
@@ -875,8 +882,9 @@ async function autoCompact($: EngineInterface) {
   hasAutoCompacted = true
   $.ui.toast(`Context is at ${clamp(percent)}%: compacting to make room…`, { place: 'bar', key: 'usage-compact' })
   try {
-    const { skip } = await compactNow($)
-    $.ui.toast(skip ? `Not compacted: ${skip}` : 'Compacted. Turn this off in /band settings alerts', { place: 'bar', key: 'usage-compact' })
+    const { skip, told } = await compactNow($)
+    // One popup: of several close together, only the newest is seen.
+    $.ui.toast(skip ? `Not compacted: ${skip}` : `Compacted. ${told ? `${told} ` : ''}Turn this off in /band settings alerts`, { place: 'bar', key: 'usage-compact' })
   } catch {
     // A new turn started first: try again after it. Any other failure waits, so it isn't repeated every reply.
     if ((await read($, turn)).startedAt != null) hasAutoCompacted = false
@@ -1898,7 +1906,7 @@ export const register: Register = on => {
     // Later, once the summary is in place. A helper agent's own compact, or one that did not happen, has nothing to repeat.
     const isMain = !e.agentId && Boolean(r.messages?.length)
     $.clock.after(1000, () => void refreshUsage($).catch(() => undefined))
-    if (isMain) $.clock.after(1000, () => void repeatRules($).catch(() => undefined))
+    if (isMain) $.clock.after(1000, () => void repeatRulesAloud($).catch(() => undefined))
     return r
   }).catch(($, e, next) => next(e))
 

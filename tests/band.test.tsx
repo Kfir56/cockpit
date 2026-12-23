@@ -1671,6 +1671,7 @@ test("a rule such as don't touch is told again after every compact", async ($, o
   await clock.advance(3000)
   await clock.settle()
   expect(notes).toHaveLength(2)
+  expect(toasts.at(-1)).toMatch(/^Compacted\. Claude is told your rule again .*Turn this off/)
   // Kept in memory only.
   expect(JSON.stringify(live)).not.toMatch(/config\.json/)
   expect((await $.command.run({ command: 'band', args: 'rules' })).text).toMatch(/Don't touch config\.json/)
