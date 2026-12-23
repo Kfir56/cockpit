@@ -1156,10 +1156,10 @@ test('the welcome card drops its extra buttons on a narrow band and uses the lon
   expect(await narrow.find({ type: 'Button', key: 'welcome-settings' })).toBe(undefined)
   expect((await narrow.find({ type: 'Text', text: 'Context' }))?.text).toBe('Context')
   const mid = await at(100)
-  expect(await mid.find({ type: 'Text', text: 'tips while you type', match: 'contains' })).toBe(undefined)
+  expect(await mid.find({ type: 'Text', text: 'the band changes at once', match: 'contains' })).toBe(undefined)
   expect(await mid.find({ type: 'Button', key: 'welcome-details' })).toBeDefined()
   const wide = await at(130)
-  expect(await wide.find({ type: 'Text', text: 'tips while you type', match: 'contains' })).toBeDefined()
+  expect(await wide.find({ type: 'Text', text: 'the band changes at once', match: 'contains' })).toBeDefined()
 })
 
 test('every chip has help', async ($, on) => {
@@ -1610,7 +1610,7 @@ test('the default theme draws green, orange and red values', async ($, on) => {
     for (const surface of ['desktop', 'terminal'] as const) {
       // The app fills boxes; a terminal draws thin lines.
       const isLine = surface === 'terminal'
-      const track = isLine ? 'userMessageBackground' : 'promptBorder'
+      const track = isLine ? 'subtle' : 'promptBorder'
       const ui = await $.ui.mount({ ...BAND, surface })
       expect((await ui.find({ type: 'Text', text: '30%' }))?.props.color).toBe(undefined)
       expect((await ui.find({ type: 'Text', text: '70%' }))?.props.color).toBe('warning')
