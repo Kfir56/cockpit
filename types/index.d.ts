@@ -60,6 +60,10 @@ export type Prefs = {
   breakMinutes: number
   /** Daily budget in USD; 0 is off. */
   budget: number
+  /** Popup when working helper agents together pass this many USD; 0 is off. */
+  agentAlert: number
+  /** Repeat the person's "don't touch X" rules to Claude after each compact. */
+  keepRules: boolean
   /** Compact by itself after a reply once context passes this percent; 0 is off. */
   autoCompact: number
   /** Short labels (Ctx, Wk) to save room. */
@@ -157,6 +161,8 @@ declare module 'claude-code' {
       agents: Shaped<AgentRow[]>
       /** Prompts sent this session, newest last, at most 40. */
       promptLog: string[]
+      /** What the person said not to do in this chat (`id`), repeated to Claude after a compact. */
+      rules: { id: string; list: string[] }
       /** The latest task list Claude kept (TodoWrite or the app's plan). */
       todos: Todo[]
       /** Effort level the last model request used. */

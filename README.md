@@ -104,7 +104,7 @@ ahead of an even pace, and when one will run out. A **Compact** button shows fro
 ### 🛡️ Risk warnings
 A red chip when Claude force-pushes, throws away uncommitted changes, deletes folders or cloud
 resources, deploys, publishes to npm, drops data, runs a script straight from the web, uses
-`chmod 777` or edits `.env`. Turn on **Ask me before these run** and Claude waits for your OK first.
+`chmod 777`, skips commit checks or edits `.env`. Turn on **Ask me before these run** and Claude waits for your OK first.
 While permissions are bypassed, the band offers this in one click.
 
 </td>
@@ -249,7 +249,7 @@ Below that, six folded groups for the finer settings. One is open at a time, and
 <details>
 <summary><b>What each group holds</b></summary>
 
-- **Alerts**: popups when context or limits pass a percent you pick, after a long stretch without a break, or for a new record, and a daily budget. **Compact by itself at** (off by default) shrinks the conversation to a summary after a reply once context passes the percent you pick, like `/compact`. It waits while Claude or a helper agent is working.
+- **Alerts**: popups when context or limits pass a percent you pick, after a long stretch without a break, or for a new record, and a daily budget. **Compact by itself at** (off by default) shrinks the conversation to a summary after a reply once context passes the percent you pick, like `/compact`. It waits while Claude or a helper agent is working. **Helper agents alert at** ($2 by default) pops up while helper agents still work, once together they pass that amount at API prices, and again each time it doubles. **Repeat my rules after compacting** (on by default) tells Claude again what you said not to do, such as "don't touch config.json". It finds rules in English and Hebrew by their wording, so it can miss one; `/band rules` shows what it found. The rules are kept only while the chat is open, never saved: a chat you reopen later starts without them.
 - **Risky commands**: which risky actions to warn about. **Ask me before these run** (off by default) makes Claude wait for your OK before a risky command runs, even in modes that skip permissions. In a terminal, a line above the question names the risk, though Claude Code sometimes hides that line. In runs with nobody to ask, such as `claude -p`, the command is refused. It is a safety net, not a wall: a command written to hide what it does can get past it.
 - **While you type**: suggestions, prompt tips, model and thinking suggestions, and how many to show.
 - **Look**: the colour theme, a second row or `+N more`, short labels, meter bars, when meters turn orange and red, which sections the details card shows, and which modes to show.
@@ -276,6 +276,7 @@ Back to defaults and `/band reset` return to Balanced and to the Claude theme. P
 /band changes  what the last turn changed
 /band details  context, limits, cost and your setup, in a pane
 /band agents   which agents are working, and on what
+/band rules    your "don't touch" rules, repeated to Claude after a compact (/band rules clear)
 /band updates  Claude Code and cockpit versions, and how to update
 /band recap    what this session did, and what is left
 /band settings every option, in a pane
@@ -344,6 +345,10 @@ What goes to Claude, always through your own Claude Code session:
 
 - your draft, when you click **Improve prompt**
 - the names of skills you pin or switch on or off, so Claude loads them or leaves them
+- after a compact, the sentences in which you told Claude what not to do, word for word
+
+To find those sentences, cockpit reads each prompt as you send it. It keeps them in memory for the open
+chat only and never saves them. Turn it off with **Repeat my rules after compacting** in Settings, Alerts.
 
 To find skills your setup already loads, cockpit reads your `CLAUDE.md` files and the first lines of
 the session's transcript. It keeps only the skill names.

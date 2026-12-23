@@ -1612,6 +1612,64 @@ test('the context meter drops after a typed /compact', async ($, on) => {
   await ui.unmount()
 })
 
+test("a rule such as don't touch is told again after every compact, once", async ($, on) => {
+  const live: Record<string, unknown> = { welcomed: true, days: {} }
+  const toasts: string[] = []
+  stubEngine(on, { live, toasts })
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  let after = [{ role: 'user', text: 'a summary', toolUses: [] }, { role: 'assistant', text: 'kept', toolUses: [] }]
+  on('session.compact', () => ({ messages: after }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const compact = async (trigger = 'auto') => (await $.session.compact({ trigger, messages: [{ role: 'user', text: 'hi', toolUses: [] }] })).messages.map(m => m.text)
+  expect(await compact()).toEqual(['a summary', 'kept'])
+  await $.prompt.submit({ text: "Fix the login form. Don't touch config.json." })
+  const texts = await compact()
+  expect(texts).toHaveLength(3)
+  expect(texts[0]).toBe('a summary')
+  expect(texts[1]).toMatch(/- Don't touch config\.json\./)
+  expect(texts[2]).toBe('kept')
+  expect(toasts.at(-1)).toMatch(/told your rule again/)
+  // The reminder of the last compact is replaced, not doubled.
+  after = [after[0]!, { role: 'user', text: texts[1]!, toolUses: [] }]
+  expect(await compact('manual')).toHaveLength(2)
+  // Kept in memory only.
+  expect(JSON.stringify(live)).not.toMatch(/config\.json/)
+  expect((await $.command.run({ command: 'band', args: 'rules' })).text).toMatch(/Don't touch config\.json/)
+  const p = await pane($, 'usage-settings')
+  await p.press({ key: 'grp-alerts' })
+  await p.press({ key: 'set-rules' })
+  await p.unmount()
+  expect((await compact())[0]).toBe('a summary')
+  expect((await $.command.run({ command: 'band', args: 'rules' })).text).toMatch(/is off/)
+  await $.command.run({ command: 'band', args: 'rules clear' })
+  expect((await $.command.run({ command: 'band', args: 'rules' })).text).toMatch(/^No rules/)
+})
+
+test('agents that cost a lot speak up while they work, and again at double', async ($, on) => {
+  const agent = (id: string, description: string, cost: number) => ({ id, description, type: 'Explore', status: 'running', startTime: Date.now(), cost: { usd: cost } })
+  const list = [agent('a1', 'Find the config', 1.5), agent('a2', 'Read the logs', 0.2)]
+  const toasts: string[] = []
+  stubEngine(on, { agents: list, toasts, ownClock: true })
+  on('turn.complete', () => ({ text: '' }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const said = () => toasts.filter(t => t.includes('helper agent')).length
+  const tick = () => $.turn.complete({ turnId: 't1', agentId: 'other', durationMs: 10, reason: 'answer', answer: '', isAborted: false })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(said()).toBe(0)
+  expect(await label(ui, 'agents')).toBe('2 agents')
+  list[0]!.cost.usd = 2
+  await tick()
+  expect(toasts.at(-1)).toMatch(/^2 helper agents have used ~\$2\.20.*Most: Find the config \(~\$2\.00\)/)
+  expect(await label(ui, 'agents')).toBe('2 agents ~$2.20')
+  list[0]!.cost.usd = 3
+  await tick()
+  expect(said()).toBe(1)
+  list[0]!.cost.usd = 5
+  await tick()
+  expect(said()).toBe(2)
+  await ui.unmount()
+})
+
 test('auto-compact is off by default', async ($, on) => {
   expect(await compactsAt85($, on, {})).toBe(0)
 })

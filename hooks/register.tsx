@@ -10,6 +10,7 @@ import { IMPROVE_MAX_CHARS, improveRequest } from './improve'
 import { aheadOfClock, weekForecast } from './pace'
 import { addSpend, insightsOf, weekEndsAt } from './insights'
 import { risksOf } from './risk'
+import { RULES_HEAD, addRules, rulesNote, rulesOf } from './rules'
 import { TESTED_HELP, TESTED_SHORT, endOf, isCode, isTestRun } from './checks'
 import { adviceFor } from './advice'
 import { isBigJob, pickModel } from './fit'
@@ -17,7 +18,7 @@ import { CONNECTOR_INFO, askedSkills, suggest } from './suggest'
 import { installArgv, popularFor } from './popular'
 import { CHECK_EVERY_MS, CLAUDE, COCKPIT_LATEST_URL, COCKPIT_VERSION, MIN_CLAUDE, buildItems, claudeUrl, cmpVersion, isDue, isFromMarketplace, isNewer, updateSteps, versionOf } from './updates'
 import type { UpdatesSeen } from './updates'
-import type { AutoSkill, Banked, CardSection, FileChange, Todo } from '../types'
+import type { AgentRow, AutoSkill, Banked, CardSection, FileChange, Todo } from '../types'
 import type { Chip, Day, DaySpend, Life, Lifetime, Limit, Pace, Prefs, Records, Stats, Usage } from '../types'
 
 // One meter bar, shared by the band and the theme preview in Settings.
@@ -72,6 +73,7 @@ const risks = atom({ plugin: 'cockpit', key: 'risks' } as const, [])
 const BYPASS_LABEL = 'bypass permissions on'
 // What the risk ✕ hid: warning labels (cleared by the next prompt) and the permission mode it hid "bypass permissions on" for.
 const riskDismissed = atom({ plugin: 'cockpit', key: 'riskDismissed' } as const, { labels: [], mode: undefined })
+const rules = atom({ plugin: 'cockpit', key: 'rules' } as const, { id: '', list: [] })
 const promptLog = atom({ plugin: 'cockpit', key: 'promptLog' } as const, [])
 const todos = atom({ plugin: 'cockpit', key: 'todos' } as const, [])
 const effortNow = atom({ plugin: 'cockpit', key: 'effortNow' } as const, null)
@@ -770,6 +772,30 @@ async function refreshAgents($: EngineInterface, doneId?: string) {
     .filter(a => (a.status === 'running' || a.status === 'pending') && a.id !== doneId)
     .map(a => ({ id: a.id, task: a.description || a.type, type: a.type, startedAt: a.startTime, model: a.model, effort: a.effort == null ? undefined : String(a.effort), tokens: a.tokenCount, window: a.contextWindowSize, usd: a.cost?.usd }))
   await update($, agents, () => rows)
+  await warnAgents($, rows)
+}
+
+/** What the working agents cost so far, together. */
+const agentsUsd = (rows: AgentRow[]) => rows.reduce((sum, a) => sum + (a.usd ?? 0), 0)
+
+/** The cost the last agents popup named; 0 once no agent works. */
+let agentsWarnedAt = 0
+
+/** Speaks up while agents still work: at the person's amount, then each time it doubles. */
+async function warnAgents($: EngineInterface, rows: AgentRow[]) {
+  const { agentAlert } = await getPrefs($)
+  const total = agentsUsd(rows)
+  if (!rows.length) agentsWarnedAt = 0
+  if (!agentAlert || total < agentAlert || total < agentsWarnedAt * 2) return
+  agentsWarnedAt = total
+  const top = rows.reduce((a, b) => ((b.usd ?? 0) > (a.usd ?? 0) ? b : a))
+  const task = top.task.length > 40 ? `${top.task.slice(0, 39)}…` : top.task
+  $.ui.toast(
+    rows.length === 1
+      ? `A helper agent has used ~${usd(total)} and is still working: ${task}. /band agents shows it.`
+      : `${rows.length} helper agents have used ~${usd(total)} and are still working. Most: ${task} (~${usd(top.usd ?? 0)}). /band agents shows them.`,
+    { place: 'bar', key: 'usage-agents-cost' },
+  )
 }
 
 /** The session's cost so far; undefined when the host keeps none. */
@@ -787,6 +813,13 @@ async function refreshUsage($: EngineInterface) {
 
 /** What people say a summary loses. */
 const COMPACT_KEEP = "Keep word for word: the person's instructions, corrections and constraints that still apply. Also keep decisions with their reasons, the files changed, which tests ran after the last change and how they ended, and what is still open."
+
+/** This chat's "don't touch X" rules. Never stored: a new, cleared or reopened chat starts without any. */
+async function chatRules($: EngineInterface) {
+  const id = await sessionKey($, 0)
+  const kept = await read($, rules)
+  return { id, list: kept.id === id ? kept.list : [] }
+}
 
 async function compactNow($: EngineInterface) {
   const done = await $.session.compact({ instructions: COMPACT_KEEP })
@@ -1377,6 +1410,15 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
     case 'agents':
       await showPane($, AGENTS_PANE, 'Agents')
       return 'Agents pane opened.'
+    case 'rules': {
+      const { id, list } = await chatRules($)
+      if (chip === 'clear') {
+        await update($, rules, () => ({ id, list: [] }))
+        return 'Rules cleared for this chat.'
+      }
+      if (!list.length) return 'No rules in this chat yet. Write one in a prompt, such as "don\'t touch config.json", and Claude is told again after each compact.'
+      return [p.keepRules ? 'Claude is told these again after each compact:' : 'Repeating rules is off (/band settings alerts). Your rules in this chat:', ...list.map(x => `- ${x}`), 'Forget them: /band rules clear'].join('\n')
+    }
     case 'updates':
       await showPane($, UPDATES_PANE, 'Updates')
       return 'Updates pane opened.'
@@ -1435,6 +1477,7 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
         '/band changes  what the last turn changed',
         '/band details  context, limits, cost and your setup, in a pane',
         '/band agents   which agents are working, and on what',
+        '/band rules    your "don\'t touch" rules, repeated to Claude after a compact (/band rules clear)',
         '/band updates  Claude Code and cockpit versions, and how to update',
         '/band recap    what this session did, and what is left',
         '/band settings every option, in a pane',
@@ -1724,7 +1767,7 @@ async function bootNow($: EngineInterface) {
     await $.command.register({
       name: 'band',
       description: 'Band: show/hide, stats, or turn chips on and off',
-      argumentHint: '[settings | welcome | skills | prompts | recap | changes | agents | updates | stats | chips | on <chip> | off <chip> | pin <skill> | unpin <skill> | hide | show | reset [all]]',
+      argumentHint: '[settings | welcome | skills | prompts | recap | changes | agents | rules [clear] | updates | stats | chips | on <chip> | off <chip> | pin <skill> | unpin <skill> | hide | show | reset [all]]',
     })
   } catch {
     // A refused name must not stop the band from starting.
@@ -1775,8 +1818,23 @@ export const register: Register = on => {
   // A typed /compact, or Claude Code's own: no reading comes until the next reply ends.
   on('session.compact', async ($, e, next) => {
     const r = await next(e)
-    if (e.trigger !== 'precompute') $.clock.after(1000, () => void refreshUsage($).catch(() => undefined))
-    return r
+    if (e.trigger === 'precompute') return r
+    $.clock.after(1000, () => void refreshUsage($).catch(() => undefined))
+    // A helper agent's own compact, or one that did not happen, has nothing to repeat.
+    if (e.agentId || !r.messages?.length) return r
+    let list: string[] = []
+    try {
+      const { keepRules } = await getPrefs($)
+      const chat = await chatRules($)
+      if (keepRules) list = chat.list
+    } catch {
+      // The compact stands, without the reminder.
+    }
+    if (!list.length) return r
+    $.ui.toast(`Compacted. Claude was told your ${list.length === 1 ? 'rule' : `${list.length} rules`} again: /band rules`, { place: 'bar', key: 'usage-rules' })
+    // Right after the summary: before the messages it kept, which must stay in one piece.
+    const [summary, ...kept] = r.messages.filter(m => !m.text.startsWith(RULES_HEAD))
+    return { ...r, messages: [...(summary ? [summary] : []), { role: 'user' as const, text: rulesNote(list), toolUses: [] }, ...kept] }
   }).catch(($, e, next) => next(e))
 
   on('command.run', { command: 'band' }, async ($, e) => ({ text: await usageCommand($, e.args) })).catch(() => ({
@@ -1815,6 +1873,11 @@ export const register: Register = on => {
     await update($, risks, () => [])
     await update($, riskDismissed, d => ({ ...d, labels: [] }))
     if (typeof sent === 'string' && sent.trim()) await update($, promptLog, xs => [...xs, sent.trim()].slice(-40))
+    const said = typeof sent === 'string' ? rulesOf(sent) : []
+    if (said.length) {
+      const { id, list } = await chatRules($)
+      await update($, rules, () => ({ id, list: addRules(list, said) }))
+    }
     await update($, stats, s => ({ ...s, turns: s.turns + 1 }))
     await refreshModel($).catch(() => undefined)
     await update($, activity, a =>
@@ -2579,6 +2642,10 @@ export const register: Register = on => {
           p.autoCompact ? note('autocompact-help', 'Shrinks the conversation to a summary, like /compact. Small details can get lost.') : null,
           choose('budget', 'Daily budget', p.budget, [0, 5, 10, 20, 50, 100], v => (v ? `$${v}` : 'Off'), v => ({ budget: v }), { min: 0, max: 10000 }),
           p.budget ? note('budget-help', 'Pops up at 80% and at 100% of the budget. It never stops Claude.') : null,
+          choose('agentalert', 'Helper agents alert at', p.agentAlert, [0, 1, 2, 5, 10, 20], v => (v ? `$${v}` : 'Off'), v => ({ agentAlert: v }), { min: 0, max: 10000 }),
+          p.agentAlert ? note('agentalert-help', 'Pops up while helper agents still work, when together they used this much at API prices, and again each time it doubles.') : null,
+          pills('rules-pills', [pill('rules', 'Repeat my rules after compacting', p.keepRules, set(q => ({ keepRules: !q.keepRules })))]),
+          note('rules-help', 'Claude hears what you said not to do, such as “don’t touch config.json”, again after each compact. /band rules lists them.'),
         ])}
 
         {group('risk', 'Risky commands', riskSummary, [
@@ -2839,8 +2906,10 @@ export const register: Register = on => {
     }
     const working = await read($, agents)
     if (shows('agents') && working.length) {
-      const label = `${working.length} agent${working.length === 1 ? '' : 's'}`
-      add(1, 4, label, smallButton({ Text, Button }, 'agents', label, () => void $.ui.open({ id: AGENTS_PANE, title: 'Agents' }), { weight: strong }), 'agents')
+      const spent = agentsUsd(working)
+      const isCostly = pr.agentAlert > 0 && spent >= pr.agentAlert
+      const label = `${working.length} agent${working.length === 1 ? '' : 's'}${isCostly ? ` ~${usd(spent)}` : ''}`
+      add(1, 4, label, smallButton({ Text, Button }, 'agents', label, () => void $.ui.open({ id: AGENTS_PANE, title: 'Agents' }), { weight: strong, color: isCostly ? hue('warn') : undefined }), 'agents')
     }
     const changed = await read($, lastTurn)
     if (shows('changes') && !isRunning && changed.length) {

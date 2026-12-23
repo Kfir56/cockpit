@@ -2,6 +2,13 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.35.0
+
+### Added
+- **A warning while helper agents cost a lot.** When the agents at work together pass $2 (your amount in Settings, Alerts), a popup names the biggest one and the Agents chip turns to the warning colour. It speaks up again each time the cost doubles.
+- **Your rules survive compacting.** Write "don't touch config.json" and cockpit tells Claude again after every compact, word for word. `/band rules` lists the rules of the chat, `/band rules clear` forgets them.
+- **Two more risky commands**: skipping commit checks (`git commit --no-verify`), and force-removing a worktree, which counts as discarding changes.
+
 ## 0.34.0
 
 ### Added
