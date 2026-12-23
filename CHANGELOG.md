@@ -2,6 +2,18 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.28.1
+
+### Added
+- Tips for more kinds of work: something slow (measure before and after), moving or upgrading a project (small steps, tests after each), research (a source for each fact), and failing tests (keep going until they pass).
+
+### Changed
+- More bug reports are recognised, such as "nothing happens when I press save", "returns a 413" and "off by one", so the tip, the model and the skill fit. In Hebrew too.
+- "Make it better" and "improve the code" get a tip to say what is wrong. "Look over my PR" gets the review sentence.
+
+### Fixed
+- "Handle errors in the upload" and "fix the lint errors" are no longer taken for bug reports.
+
 ## 0.28.0
 
 ### Changed

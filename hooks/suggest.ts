@@ -40,7 +40,7 @@ const GENERIC = new Set('review write writing plan planning create creating buil
  */
 const DEBUG = /debug|troubleshoot|diagnos(?!ing-superpowers)/
 const INTENTS: [ask: RegExp, skill: RegExp][] = [
-  [/\b(?:debug|\w+error|stack ?trace|throws?|undefined is not|stuck|nothing happens|off by (?:one|a|\d)|goes? blank|(?:returns?|gives?|get(?:ting)?) (?:an? )?[45]\d\d|keeps (?!the|a)\w+ing|(?:works?|pass(?:es)?) (?:locally|on my)|wrong (?:results?|values?|data|order|total)|(?:doesn.?t|does not|won.?t|not) (?:\w+ )?(?:save|work|load|open|close|respond|update|show up)(?! .*google))\b|לא (?:עובד|מגיב|נשמר|נטען|נפתח)/i, DEBUG],
+  [/\b(?:debug|\w+error|stack ?trace|throws?|undefined is not|stuck)\b/i, DEBUG],
   [/\b(?:write|add|create|need|missing|improve|increase|has|have|cover)\b[^.\n]{0,35}\b(?:(?<!ab )(?<!usability )tests(?! (?:folder|button|page))|test cases?|coverage|a test(?= (?:for|that)))\b|\btdd\b|(?:תכתו?ב|תוסי[ףפ]|לכתוב|להוסיף)[^.\n]{0,15}(?:בדיקות|טסטים)/i, /test-driven|tdd|testing-strategy|write-tests?|unit-tests?/],
   [/\bcode review\b|\b(?:review|look (?:over|at)|check|go over)\b[^.\n]{0,25}\b(?:(?:my|the|this|our) code|changes|prs?|pull requests?|diff|commits?)\b|\breview (?:the |my |this )?branch\b|\b(?:safe|ready) to merge\b|(?:תבדו?ק|תעבור|תסקור|תסתכל)[^.\n]{0,15}(?:קוד|שינויים)|קוד ריוויו|סקירת קוד/i, /^(?!receiving).*code-review|review-pr|pr-review/],
   [/\breadme\b|\brunbook\b|\b(?:write|update|improve|explain|describe)\b[^.\n]{0,20}\b(?:docs|documentation)\b|\bdocument (?:the|this|our|my|how)\b|תיעוד|תתעד/i, /documentation|readme|write-docs/],
