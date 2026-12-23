@@ -26,6 +26,7 @@ A Claude Code mod: a band above the prompt. Public repo: https://github.com/Kfir
    claude plugin validate .
    npx -y -p typescript tsc -p .claude-plugin/types/tsconfig.json --noEmit
    ```
+   GitHub also runs `.github/check-mod-code.cjs`: the plugin directory accepts only plain `$` calls (`const x = await $.a.b(...)`, no `.catch` chained on it).
 4. Add or update a test for each behaviour you change.
 5. For each release (0.x.y), bump `version` in `.claude-plugin/plugin.json` and `COCKPIT_VERSION` in `hooks/updates.ts`, add the version to `CHANGELOG.md`, and update `README.md` when what the user sees changes.
 6. Commit with a short message, then push. Never force-push `main`.

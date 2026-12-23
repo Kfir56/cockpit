@@ -179,6 +179,6 @@ export function suggest(
   }
 
   // A weak match beside a strong one is noise.
-  const good = skillHits.filter(h => h.score * 2 > skillHits[0]!.score)
+  const good = skillHits.filter(x => x.score * 2 > skillHits[0]!.score)
   return [...good.slice(0, max.skills), ...connHits.slice(0, max.connectors)]
 }
