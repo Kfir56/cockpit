@@ -30,7 +30,7 @@ const USAGE = {
 }
 
 // Every engine call the mod makes, answered as the engine would.
-function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown; claude?: string; latest?: { claude?: string; cockpit?: string }; fetched?: string[]; toasts?: string[]; gets?: string[]; sets?: unknown[]; ownClock?: boolean; refuse?: boolean; surfaces?: string[]; permMode?: () => string; agents?: unknown[]; toolCall?: () => unknown; live?: Record<string, unknown>; context?: unknown; tools?: unknown[] } = {}) {
+function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown; claude?: string; latest?: { claude?: string; cockpit?: string }; fetched?: string[]; toasts?: string[]; gets?: string[]; sets?: unknown[]; ownClock?: boolean; refuse?: boolean; surfaces?: string[]; permMode?: () => string; agents?: unknown[]; toolCall?: () => unknown; live?: Record<string, unknown>; context?: unknown; tools?: unknown[]; onSet?: (key: string, store: Record<string, unknown>) => void } = {}) {
   // The welcome card is off by default so unrelated tests stay unchanged; a test turns it on with `welcomed: undefined`.
   const store: Record<string, unknown> = seed.live ?? { welcomed: true, ...seed.store }
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -74,8 +74,25 @@ function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store
     ],
   }))
   on('settings.read', () => ({ value: seed.permMode ? { permissions: { defaultMode: seed.permMode() }, 'ponytail@ponytail': true } : { 'ponytail@ponytail': true, 'hyperframes@hyperframes': false } }))
-  on('store.get', (_, e) => (seed.gets?.push(e.key), { value: store[e.key] }))
-  on('store.set', (_, e) => (e.key === 'prefs' && seed.sets?.push(e.value), (store[e.key] = e.value), { value: undefined }))
+  // A version per value, as the engine keeps: it moves with every write, also one made behind the mod's back by `onSet`.
+  const versions: Record<string, { json: string | undefined; version: number }> = {}
+  const versionOf = (key: string) => {
+    const json = JSON.stringify(store[key])
+    const was = versions[key] ?? { json: undefined, version: 0 }
+    if (was.json !== json) versions[key] = { json, version: was.version + 1 }
+    return versions[key]?.version ?? 0
+  }
+  on('store.get', (_, e) => {
+    seed.gets?.push(e.key)
+    return e.isVersioned ? { value: store[e.key], version: versionOf(e.key) } : { value: store[e.key] }
+  })
+  on('store.set', (_, e) => {
+    if (e.key === 'prefs') seed.sets?.push(e.value)
+    seed.onSet?.(e.key, store)
+    const isSet = e.ifVersion == null || e.ifVersion === versionOf(e.key)
+    if (isSet) store[e.key] = e.value
+    return { value: e.ifVersion == null ? undefined : { isSet, version: versionOf(e.key) } }
+  })
   on('command.register', () => ({ value: { command: 'band' } }))
   on('ui.toast', (_, e) => (seed.toasts?.push(e.text), { value: undefined }))
   if (!seed.ownClock) {
@@ -1572,6 +1589,122 @@ test('what a chat already banked is remembered across a reload', async ($, on) =
   stubEngine(on, { store: { days: {}, bankedBy: { t: { usd: 1.25, mins: 42, tools: 0, turns: 0, at: Date.now() } } } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   expect((await $.command.run({ command: 'band', args: 'stats' })).text).toContain('Today: $0.25')
+})
+
+const dayNow = () => {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+test('what another open session saves at the same moment is not lost', async ($, on) => {
+  const live: Record<string, any> = { welcomed: true, days: {}, saved: ['mine'] }
+  const hit = new Set<string>()
+  stubEngine(on, {
+    live,
+    onSet: (key, store) => {
+      if (hit.has(key)) return
+      hit.add(key)
+      if (key === 'days') store.days = { [dayNow()]: { usd: 10, mins: 0 } }
+      if (key === 'lifetime') store.lifetime = { usd: 100, mins: 5, tools: 7, turns: 3, sessions: 4 }
+      if (key === 'bankedBy') store.bankedBy = { other: { usd: 10, mins: 1, tools: 0, turns: 0, at: Date.now() } }
+      if (key === 'saved') store.saved = ['mine', 'theirs']
+    },
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(live.days[dayNow()].usd).toBe(11.5)
+  expect(live.lifetime.usd).toBe(101.5)
+  expect(live.lifetime.sessions).toBe(5)
+  expect(Object.keys(live.bankedBy).sort()).toEqual(['other', 't'])
+  const p = await pane($, 'usage-prompts')
+  await p.press({ key: 'sp-del-0' })
+  expect(live.saved).toEqual(['theirs'])
+  await p.unmount()
+})
+
+test('a store that fails halfway never counts the same cost twice', async ($, on) => {
+  const live: Record<string, any> = { welcomed: true, days: {} }
+  let isBroken = true
+  stubEngine(on, {
+    live,
+    onSet: key => {
+      if (isBroken && key === 'lifetime') throw new Error('busy')
+    },
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  isBroken = false
+  await $.session.measure({ ...USAGE, changed: ['cost'] })
+  expect(live.days[dayNow()].usd).toBe(1.5)
+})
+
+test('a store that is busy as the session starts is tried again', async ($, on) => {
+  const live: Record<string, any> = { welcomed: true, days: {} }
+  const failed: Record<string, number> = {}
+  stubEngine(on, {
+    live,
+    onSet: key => {
+      failed[key] = (failed[key] ?? 0) + 1
+      if (failed[key]! <= 2) throw new Error('Lock file is already being held')
+    },
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(live.lastLimits).toHaveLength(2)
+  expect(live.prefs).toBeDefined()
+  expect(live.days[dayNow()].usd).toBe(1.5)
+  expect(live.lifetime.usd).toBe(1.5)
+})
+
+test('a prompt pasted before cockpit was ready still gets its help', async ($, on) => {
+  stubEngine(on)
+  on('prompt.read', () => ({ value: { text: 'fix the bug in the frontend design of the checkout', cursor: 0 } }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Button', key: 'improve' })).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: 'hint-frontend-design' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('months of heavy use keep the saved data small and every pane drawing', async ($, on) => {
+  const key = (i: number) => new Date(Date.now() - i * 86400000).toISOString().slice(0, 10)
+  const many = (n: number, f: (i: number) => [string, unknown]) => Object.fromEntries(Array.from({ length: n }, (_, i) => f(i)))
+  const live: Record<string, any> = {
+    welcomed: true,
+    days: many(400, i => [key(i), { usd: 90, mins: 900 }]),
+    spend: many(400, i => [key(i), { models: { 'Opus 5.5': 90 }, projects: many(40, j => [`project-${j}`, 2]), who: { chat: 60, agents: 30 } }]),
+    lifetime: { usd: 36000, mins: 360000, tools: 900000, turns: 80000, sessions: 4000 },
+    records: { mins: 5000, usd: 900, tools: 9000 },
+    bankedBy: many(400, i => [`s${i}.jsonl`, { usd: 9, mins: 60, tools: 90, turns: 9, at: Date.now() - i * 1000 }]),
+  }
+  live.bankedBy.t = { usd: 1, mins: 40, tools: 0, turns: 0, at: Date.now(), agents: many(3000, i => [`agent-${i}-abcdef`, 1.25]) }
+  stubEngine(on, { live })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  for (let i = 0; i < 300; i++) await $.tool.call({ tool: 'Edit', file_path: `/a/file-${i}.ts`, old_string: 'x', new_string: 'y' })
+  await $.session.measure({ ...USAGE, changed: ['cost'] })
+  expect(Object.keys(live.days).length).toBe(60)
+  expect(Object.keys(live.spend).length).toBe(60)
+  expect(Object.keys(live.bankedBy).length).toBe(200)
+  expect(Object.keys(live.bankedBy.t.agents).length).toBe(30)
+  expect(live.lifetime.usd).toBe(36000.5)
+  expect(JSON.stringify(live).length).toBeLessThan(300_000)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Button', key: 'toggle' })).toBeDefined()
+  await ui.unmount()
+  for (const id of ['usage-insights', 'usage-recap', 'usage-changes', 'usage-details', 'usage-agents']) {
+    const p = await pane($, id)
+    expect((await p.findAll({ type: 'Text' })).length).toBeGreaterThan(0)
+    await p.unmount()
+  }
+})
+
+test('Improve stands first on its line, so a late suggestion does not move it', async ($, on) => {
+  stubEngine(on)
+  on('prompt.edit', () => ({ text: 'fix the bug in the frontend design of the checkout', cursor: 0 }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.edit({ origin: { kind: 'person' }, text: '', cursor: 0, start: 0, end: 0, inputText: 'x' })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const keys = (await ui.findAll({ type: 'Button' })).map(b => b.key)
+  expect(keys).toContain('hint-frontend-design')
+  expect(keys.indexOf('improve')).toBeLessThan(keys.indexOf('hint-frontend-design'))
+  await ui.unmount()
 })
 
 test('a terminal row never holds more letters than it has columns', async ($, on) => {
