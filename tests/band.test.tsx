@@ -1653,7 +1653,7 @@ test('picking a theme in Settings saves it', async ($, on) => {
   const colours = async (v: RegExp) => (await p.findAll({ type: 'Text', text: v })).map(x => x.props.color)
   expect(await colours(/^30%$/)).toEqual(THEME_NAMES.map(() => undefined))
   expect(await colours(/^60%$/)).toEqual(THEME_NAMES.map(n => THEMES[n].warn))
-  expect(await colours(/^90%$/)).toEqual(THEME_NAMES.map(() => 'error'))
+  expect(await colours(/^85%$/)).toEqual(THEME_NAMES.map(() => 'error'))
   await p.unmount()
 })
 
