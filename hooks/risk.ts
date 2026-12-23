@@ -22,7 +22,7 @@ function dropHeredocs(cmd: string): string {
 }
 
 /** Splits a command into parts of words. Quoted text stays one word; $(...) in it is judged as its own command. */
-function parse(cmd: string): { parts: Part[]; nested: string[]; piped: Set<number> } {
+export function parse(cmd: string): { parts: Part[]; nested: string[]; piped: Set<number> } {
   const parts: Part[] = []
   const nested: string[] = []
   // Indexes of the parts that read the part before them through a pipe.
@@ -78,14 +78,14 @@ function parse(cmd: string): { parts: Part[]; nested: string[]; piped: Set<numbe
   return { parts, nested, piped }
 }
 
-const nameOf = (word: string) => (word.split(/[\\/]/).pop() ?? word).replace(/\.(exe|cmd)$/i, '').toLowerCase()
+export const nameOf = (word: string) => (word.split(/[\\/]/).pop() ?? word).replace(/\.(exe|cmd)$/i, '').toLowerCase()
 
 /** Words that run the command after them. */
 const WRAPPERS = new Set(['sudo', 'env', 'time', 'nohup', 'nice', 'command', 'exec', 'xargs', 'npx', 'pnpx', 'bunx', 'then', 'do', 'else', 'if', 'while', '!', '{'])
 /** Wrapper options that take a value, so the value is not read as the program. */
 const VALUE_FLAGS = new Set(['-u', '-g', '-n', '-I', '-P', '-L', '-p'])
 
-function unwrap(words: Part): Part {
+export function unwrap(words: Part): Part {
   let i = 0
   let isWrapped = false
   while (i < words.length) {

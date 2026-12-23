@@ -527,12 +527,33 @@ test('after a turn edits files, a chip opens what changed', async ($, on) => {
   await $.tool.call({ tool: 'Edit', file_path: '/repo/src/app.ts', old_string: 'a', new_string: 'b' })
   await $.turn.complete({ turnId: 't1', durationMs: 5000, reason: 'answer', answer: 'done', isAborted: false })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect((await ui.find({ type: 'Button', key: 'changes' }))?.props.label).toBe('Changed 1 file +7 −2')
+  expect((await ui.find({ type: 'Button', key: 'changes' }))?.props.label).toBe('Changed 1 file +7 −2 · not tested')
   await ui.unmount()
   const p = await pane($, 'usage-changes')
   await p.press({ key: 'chg-review' })
   expect(filled[0]).toMatch(/^Review the changes you just made to app\.ts/)
   await p.unmount()
+})
+
+test('the Changes chip says what the last test run showed, and a new edit makes it old', async ($, on) => {
+  let answer: unknown = { result: {} }
+  stubEngine(on, { toolCall: () => answer })
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', () => ({ text: '' }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const edit = () => $.tool.call({ tool: 'Edit', file_path: '/repo/src/app.ts', old_string: 'a', new_string: 'b' })
+  const run = (r: unknown) => ((answer = r), $.tool.call({ tool: 'Bash', command: 'npm test 2>&1 | tail -5' }).finally(() => (answer = { result: {} })))
+  const chip = async (turnId: string, work: () => Promise<unknown>) => {
+    await $.turn.start({ text: 'go', turnId })
+    await work()
+    await $.turn.complete({ turnId, durationMs: 5000, reason: 'answer', answer: 'All tests pass', isAborted: false })
+    return (await ui.find({ type: 'Button', key: 'changes' }))?.props.label
+  }
+  expect(await chip('t1', async () => { await edit(); await run({ result: { stdout: '1 failed, 5 passed' } }) })).toMatch(/tests failed$/)
+  expect(await chip('t2', async () => { await edit(); await run({ result: { stdout: '6 passed' } }) })).toMatch(/tests passed$/)
+  expect(await chip('t3', async () => { await run({ result: { stdout: '6 passed' } }); await edit() })).toMatch(/not tested$/)
+  await ui.unmount()
 })
 
 test('saved prompts: starters fill the box, and the current draft can be saved', async ($, on) => {
@@ -2042,7 +2063,7 @@ test('Ask first holds a risky command, and only when it is on and the warning is
 
 test('the agents chip counts working agents, lists their tasks and hides at zero', async ($, on) => {
   const list = [
-    { id: 'a1', description: 'Find the config', type: 'Explore', status: 'running', startTime: Date.now() - 120000 },
+    { id: 'a1', description: 'Find the config', type: 'Explore', status: 'running', startTime: Date.now() - 120000, model: 'claude-haiku-5-5', effort: 'low', tokenCount: 50000, contextWindowSize: 200000, cost: { usd: 0.21 } },
     { id: 'a2', description: 'Old work', type: 'Explore', status: 'completed', startTime: 0 },
   ]
   // Its own clock: the stubbed 30s tick fires at once and would read the finished agent back in.
@@ -2053,6 +2074,7 @@ test('the agents chip counts working agents, lists their tasks and hides at zero
   expect((await ui.find({ type: 'Button', key: 'agents' }))?.props.label).toBe('1 agent')
   const p = await pane($, 'usage-agents')
   expect((await p.find({ type: 'Text', text: 'Find the config' }))?.text).toBe('Find the config')
+  expect((await p.find({ type: 'Text', text: /Haiku/ }))?.text).toMatch(/Haiku 5\.5 low · 50k tokens \(25% of its context\) · ~\$0\.21$/)
   // The engine still lists it as running while its last turn completes.
   await $.turn.complete({ turnId: 't9', agentId: 'a1', durationMs: 10, reason: 'answer', answer: 'done', isAborted: false })
   expect(await ui.find({ type: 'Button', key: 'agents' })).toBe(undefined)
