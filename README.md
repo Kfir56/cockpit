@@ -15,9 +15,13 @@ a better prompt before you send it.
 
 [Install](#-install) · [Features](#-features) · [Chips](#-every-chip-in-one-sentence) · [Commands](#-commands) · [Settings](#-settings) · [FAQ](#-band-not-showing)
 
-![The band in the Claude desktop app: context at 30%, the 5-hour limit at 33% and when it will be full, the last reply, updates, the model, the weekly limit, git and the cache](docs/screenshots/app-band.png)
+![The band in a terminal: context at 38%, the 5-hour limit at 64% in orange with its reset time, the weekly limit, the cache, git and the model](docs/screenshots/band.png)
 
-*In the Claude desktop app*
+*In a terminal*
+
+![An earlier version of the band in the Claude desktop app: context, the 5-hour limit and when it will be full, the last reply, updates, the model, the weekly limit, git and the cache](docs/screenshots/app-band.png)
+
+*In the Claude desktop app (an earlier version)*
 
 </div>
 
@@ -75,7 +79,11 @@ themselves, type `/plugin`, open **Marketplaces**, pick cockpit and turn on auto
 **It helps before you send.** Type a prompt, and cockpit shows a skill that fits, a tip, a
 sentence you can add with one click, and the model and thinking level that suit the job:
 
-![In a terminal, the draft "debug why the cart total is wrong" gets a tip, a sentence to add, the debug skill and a fitting thinking level](docs/screenshots/terminal-typing.png)
+![In a terminal, the draft "debug why the cart total is wrong" gets two fitting skills and Improve prompt, on one line above the band](docs/screenshots/typing-help.png)
+
+**+3 more** opens the rest:
+
+![The same draft with the help open: skills, a thinking level, a tip and a sentence to add](docs/screenshots/typing-help-open.png)
 
 **It warns when Claude does something risky.** Here Claude just threw away uncommitted changes:
 
@@ -141,6 +149,8 @@ used by its reset at your current pace. **Copy as text** turns it into a short r
 on your computer from the day you install cockpit (projects and models from version 0.30.0), it sees
 only sessions cockpit ran in, and what helper agents cost counts under the session's own model.
 
+<img src="docs/screenshots/insights.png" width="560" alt="Insights: spending and hours of the last 7 days by day, project and model, with made-up numbers">
+
 ### The details card
 
 Click **▸** on the band for context history, limits, cache, session time and cost rate, today
@@ -149,7 +159,7 @@ use and the pinned ones, each with a line on what it does. Connectors start with
 in this session, and **Show all** opens the full list. In a
 terminal it opens as a pane beside the chat, where all of it fits.
 
-![The details card in the desktop app: room left in the context and limits, then the skills in use with what each one does](docs/screenshots/app-details.png)
+<img src="docs/screenshots/details.png" width="560" alt="The details pane in a terminal: room left in the context and limits, this session, today and the streak">
 
 ## 🔎 Every chip, in one sentence
 
@@ -223,7 +233,7 @@ In Mono a 70% value looks the same as 30% (no orange warning); the red at danger
 
 `/band settings`, or Settings in the details card. Changes save as you click and stay between sessions. A switch has a coloured dot when on and is plain when off.
 
-![Settings in the desktop app: presets, every chip as a switch, and folded groups](docs/screenshots/app-settings.png)
+<img src="docs/screenshots/settings.png" width="560" alt="Settings in a terminal: presets, every chip as a switch, and folded groups with Look open">
 
 At the top: the Show the band switch, the preset row, and **On the band**, every chip in one place with the ones people check most first (Context, Limits, Model, Risk, Changes…). A line under them names the chips that are on but have nothing to show right now, such as Agents when none are working. "What each chip shows" folds open a sentence for each.
 
