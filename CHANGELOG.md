@@ -8,7 +8,8 @@ All notable changes to cockpit. Format follows [Keep a Changelog](https://keepac
 - **A calmer look.** Numbers stay plain until they need attention, so a coloured number always means something. The theme colour stays on the meters, the model and the titles.
 - Meters that do not fit the first row now sit under the others, on the left. Git and Changes use a word instead of a symbol.
 - While you type, each line starts with one word (Skills, Model, Tip), in one text size, with shorter labels.
-- Settings: switches line up in columns.
+- Settings: switches line up in columns, and only the dot is coloured.
+- Buttons that act at once share one colour. Ocean uses one blue instead of two. Added lines and the empty part of meters are easier to see on a dark terminal.
 
 ### Added
 - **Teal**, a fifth theme.

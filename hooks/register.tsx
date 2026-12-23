@@ -2100,6 +2100,7 @@ export const register: Register = on => {
       ...(weekLine ? [weekLine] : []),
       ...rows.flatMap(g => ['', g.title, ...g.list.map(r => `- ${r.name}: ${[r.value, r.more].filter(Boolean).join(' · ')}`)]),
     ].join('\n')
+    const top2 = isTerminal ? 'md' : 'sm' // `sm` is no row in a terminal
     const barOf = (share: number) => {
       const n = share > 0 ? Math.max(1, Math.round(share / 10)) : 0
       const tint = color(th, 'accent', e.surface)
@@ -2115,13 +2116,13 @@ export const register: Register = on => {
         {change ? <Text key="in-change" size="caption" dimColor>{change}</Text> : null}
         {weekLine ? <Text key="in-week" size="caption" color={endsAt! > 100 ? color(th, 'warn', e.surface) : undefined}>{weekLine}</Text> : null}
         {rows.map(g => (
-          <Box key={`in-${g.title}`} flexDirection="column" gap="xs" paddingTop="sm">
+          <Box key={`in-${g.title}`} flexDirection="column" gap="xs" paddingTop={top2}>
             <Text weight="semibold" color={color(th, 'accent', e.surface)}>{g.title}</Text>
             {g.list.map(r => (
               <Box key={`in-${g.title}-${r.name}`} flexDirection="row" gap="sm" alignItems="center">
-                <Box width={16} flexShrink={0}><Text size="caption" wrap="truncate">{r.name}</Text></Box>
+                <Box width={Math.min(20, Math.max(...g.list.map(y => y.name.length)) + 1)} flexShrink={0}><Text size="caption" wrap="truncate" dimColor={!r.share}>{r.name}</Text></Box>
                 {barOf(r.share)}
-                <Text size="caption" tabular>{r.value}</Text>
+                <Box width={Math.max(...g.list.map(y => y.value.length))} flexShrink={0} justifyContent="flex-end"><Text size="caption" tabular dimColor={!r.share}>{r.value}</Text></Box>
                 {r.more ? <Text size="caption" dimColor tabular>{r.more}</Text> : null}
               </Box>
             ))}
@@ -2129,11 +2130,11 @@ export const register: Register = on => {
         ))}
         {x.since ? <Text key="in-since" size="caption" dimColor>{`Projects and models are counted from ${dayName(x.since)}.`}</Text> : null}
         <Text key="in-note" size="caption" dimColor>Dollars are API prices. On a Pro or Max plan they are an estimate, not a bill.</Text>
-        <Box key="in-actions" flexDirection="row" paddingTop="sm">
-          <Button key="in-copy" plain label="Copy as text" onPress={async press => {
+        <Box key="in-actions" flexDirection="row" paddingTop={top2}>
+          {smallButton({ Text, Button }, 'in-copy', 'Copy as text', async press => {
             await $.ui.copy({ text: asText, surface: press.surface })
             $.ui.toast('Copied.', { place: 'bar', key: 'usage-copy' })
-          }} />
+          }, { weight: 'medium', color: color(th, 'link', e.surface) })}
         </Box>
       </Box>
     )
@@ -2239,8 +2240,8 @@ export const register: Register = on => {
               label={names[i]!}
               onPress={() => void $.prompt.fill({ text: `Explain what you changed in ${c.path} and why` })}
             />
-            {c.added ? <Text size="caption" tabular color="diffAdded">{`+${c.added}`}</Text> : null}
-            {c.removed ? <Text size="caption" tabular color="diffRemoved">{`−${c.removed}`}</Text> : null}
+            {c.added ? <Text size="caption" tabular color="success">{`+${c.added}`}</Text> : null}
+            {c.removed ? <Text size="caption" tabular color="error">{`−${c.removed}`}</Text> : null}
             <Text size="caption" dimColor wrap="truncate-start">{c.path}</Text>
           </Box>
         ))}
@@ -2314,10 +2315,8 @@ export const register: Register = on => {
     // On has a coloured dot; off is plain and dim with an empty dot.
     const pill = (key: string, label: string, isOn: boolean, flip: () => void) => (
       <Button key={key.startsWith('preset-') ? key : `set-${key}`} plain label={`${isOn ? '●' : '○'} ${label}`} onPress={flip}>
-        <Text size="caption" weight={isOn ? 'medium' : 'regular'} dimColor={!isOn}>
-          <Text color={isOn ? sTint('good') : undefined}>{isOn ? '●' : '○'}</Text>
-          {` ${label}`}
-        </Text>
+        <Text size="caption" color={isOn ? sTint('good') : undefined} dimColor={!isOn}>{isOn ? '●' : '○'}</Text>
+        <Text size="caption" weight={isOn ? 'medium' : 'regular'} dimColor={!isOn}>{` ${label}`}</Text>
       </Button>
     )
     // One width for all of a group's switches, so they line up in columns.
@@ -2588,7 +2587,7 @@ export const register: Register = on => {
             if (!armed) return void update($, resetArmed, () => true)
             void update($, resetArmed, () => false)
             void changePrefs($, q => resetPrefs(q, false))
-          }, { dimColor: !armed })}
+          }, armed ? { weight: 'medium', color: sTint('bad') } : { weight: 'medium', color: sTint('link') })}
           <Text size="caption" dimColor>Saved on this computer, kept between sessions.</Text>
         </Box>
       </Box>
@@ -2746,8 +2745,8 @@ export const register: Register = on => {
         <Button key="changes" plain label={label} onPress={() => void $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' })}>
           <Text size="caption" dimColor>{'Changed '}</Text>
           <Text size="caption" weight={strong}>{files}</Text>
-          {plus || minus ? <Text size="caption" tabular color="diffAdded">{` +${plus}`}</Text> : null}
-          {plus || minus ? <Text size="caption" tabular color="diffRemoved">{` −${minus}`}</Text> : null}
+          {plus || minus ? <Text size="caption" tabular color="success">{` +${plus}`}</Text> : null}
+          {plus || minus ? <Text size="caption" tabular color="error">{` −${minus}`}</Text> : null}
         </Button>,
         'changes',
       )
@@ -2793,8 +2792,8 @@ export const register: Register = on => {
         <Box key="git" flexDirection="row" gap="xs" alignItems="center" flexShrink={0}>
           <Text size="caption" dimColor>Git</Text>
           <Text size="caption" weight="medium" wrap="truncate">{g.branch}</Text>
-          {g.added ? <Text size="caption" tabular color="diffAdded">{`+${g.added}`}</Text> : null}
-          {g.removed ? <Text size="caption" tabular color="diffRemoved">{`−${g.removed}`}</Text> : null}
+          {g.added ? <Text size="caption" tabular color="success">{`+${g.added}`}</Text> : null}
+          {g.removed ? <Text size="caption" tabular color="error">{`−${g.removed}`}</Text> : null}
         </Box>,
         'git',
       )
@@ -2906,6 +2905,8 @@ export const register: Register = on => {
     const isFit = isSameModel && nowEffort === fit.effort
     const pickerOpen = await read($, picker)
     const ui2 = { Text, Button }
+    // Everything that acts at once looks the same: the theme's link colour.
+    const action = { weight: strong, color: hue('link') }
     // Unfolded, the first word of every line sits in one column.
     const cols = e.props.bodyColumns ?? 120
     const isLineOnly = pr.oneHint && !(await read($, hintsOpen))
@@ -2916,7 +2917,7 @@ export const register: Register = on => {
       </Box>
     )
     const modelRow = fit && !isFit ? helpLine('hint-model', 'Model', [
-      smallButton(ui2, 'model-use', isSameModel ? `Set thinking to ${fit.effort}` : `Switch to ${fitLabel}`, () => void switchSession($, { model: isSameModel ? undefined : fit.model, effort: fit.effort }, e.surface), { weight: strong }),
+      smallButton(ui2, 'model-use', isSameModel ? `Set thinking to ${fit.effort}` : `Switch to ${fitLabel}`, () => void switchSession($, { model: isSameModel ? undefined : fit.model, effort: fit.effort }, e.surface), action),
       <Text key="model-why" size="caption" dimColor>{fit.why}</Text>,
     ]) : null
     const imp = await read($, improved)
@@ -2925,8 +2926,8 @@ export const register: Register = on => {
       <Box key="hint-improve" flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm">
         {isImproved ? <Text size="caption" dimColor>Prompt improved.</Text> : null}
         {isImproved
-          ? smallButton(ui2, 'improve-undo', 'Undo', () => undoImprove($), { weight: strong })
-          : smallButton(ui2, 'improve', imp?.isWorking ? 'Improving…' : 'Improve prompt', () => void improveDraft($), { weight: strong, color: hue('accent') })}
+          ? smallButton(ui2, 'improve-undo', 'Undo', () => undoImprove($), action)
+          : smallButton(ui2, 'improve', imp?.isWorking ? 'Improving…' : 'Improve prompt', () => void improveDraft($), action)}
       </Box>
     ) : null
     const pickerRow = pickerOpen ? (
@@ -2970,11 +2971,11 @@ export const register: Register = on => {
     const popularRow = hint.popular ? helpLine('hint-popular', 'Popular', [
       <Text key="popular-name" size="caption">{hint.popular.name}</Text>,
       <Text key="popular-why" size="caption" dimColor>{`${k(hint.popular.installs)} installs, you don't have it`}</Text>,
-      smallButton(ui2, 'popular-install', busyWith === hint.popular.name ? 'Installing…' : armedPlugin === hint.popular.name ? 'Sure? It loads in every session' : 'Install', () => void installPopular($, hint.popular!.name), { weight: strong }),
+      smallButton(ui2, 'popular-install', busyWith === hint.popular.name ? 'Installing…' : armedPlugin === hint.popular.name ? 'Sure? It loads in every session' : 'Install', () => void installPopular($, hint.popular!.name), action),
       smallButton(ui2, 'popular-no', '✕', () => void refusePopular($, hint.popular!.name), { dimColor: true }),
     ]) : null
     const tipRow = advice?.tip ? helpLine('hint-tip', 'Tip', [<Text key="tip-text" size="caption">{advice.tip}</Text>]) : null
-    const addRow = advice?.add ? helpLine('hint-add', 'Add', [smallButton(ui2, 'advice-add', `+ ${advice.add}`, () => addToDraft($, advice.add!), { weight: strong })]) : null
+    const addRow = advice?.add ? helpLine('hint-add', 'Add', [smallButton(ui2, 'advice-add', `+ ${advice.add}`, () => addToDraft($, advice.add!), action)]) : null
     // The most useful first: one click on a skill does more than a tip to read.
     const helpRows = [skillsRow, popularRow, modelRow, tipRow, addRow].filter(Boolean)
     const hidden = Math.max(0, helpRows.length - 1) + (skillsRow ? hint.items.length - shownItems.length : 0)
@@ -3008,7 +3009,7 @@ export const register: Register = on => {
     const welcomeRow = showWelcome ? (
       <Box key="welcome" flexDirection="column" gap="xs">
         <Text size="caption" dimColor>
-          {narrow ? 'Cockpit is on. Try a look:' : 'Cockpit is on. It shows how much room you have left, what Claude changed, and tips while you type. Try a look, it changes at once:'}
+          {narrow ? 'Cockpit is on. Pick a look:' : 'Cockpit is on. Pick a look, the band changes at once:'}
         </Text>
         <Box key="welcome-buttons" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap="md" rowGap="xs">
           {(['minimal', 'balanced', 'everything'] as PresetName[]).map(n =>
@@ -3018,7 +3019,7 @@ export const register: Register = on => {
           {canUndoLook ? smallButton(ui2, 'welcome-undo', '↶ Undo', () => void undoPrefs($), { dimColor: true }) : null}
           {tight ? null : smallButton(ui2, 'welcome-details', 'Details', async () => { await (isTerminal ? openDetails($) : update($, isOpen, () => true)); await closeWelcome() }, { dimColor: true })}
           {tight ? null : smallButton(ui2, 'welcome-settings', 'Settings', async () => { await $.ui.open({ id: SETTINGS_PANE, title: 'Band settings' }); await closeWelcome() }, { dimColor: true })}
-          {smallButton(ui2, 'welcome-ok', 'Done', () => void closeWelcome(), { weight: strong, color: hue('accent') })}
+          {smallButton(ui2, 'welcome-ok', 'Done', () => void closeWelcome(), { weight: strong, color: hue('link') })}
         </Box>
         {tight ? null : (
           <Text key="welcome-tip" size="caption" dimColor>

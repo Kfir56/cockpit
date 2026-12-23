@@ -18,7 +18,7 @@ export const THEMES: Record<ThemeName, Record<Role, ThemeKey | undefined>> = {
   // Exactly the colours 0.8.0 drew.
   default: { good: 'success', warn: 'warning', bad: 'error', accent: 'claude', link: 'suggestion', track: 'promptBorder' },
   // Blue: the id stays 'calm' so saved settings carry over; it shows as Ocean.
-  calm: { good: 'suggestion', warn: 'warning', bad: 'error', accent: 'ide', link: 'suggestion', track: 'promptBorder' },
+  calm: { good: 'suggestion', warn: 'warning', bad: 'error', accent: 'suggestion', link: 'suggestion', track: 'promptBorder' },
   // Quiet blue-green.
   teal: { good: 'planMode', warn: 'warning', bad: 'error', accent: 'planMode', link: 'planMode', track: 'promptBorder' },
   // Purple.
@@ -30,7 +30,7 @@ export const THEMES: Record<ThemeName, Record<Role, ThemeKey | undefined>> = {
 export const THEME_LABELS: Record<ThemeName, string> = { default: 'Claude', calm: 'Ocean', teal: 'Teal', grape: 'Grape', mono: 'Mono' }
 
 /** The empty part of a meter sits on a different layer in the terminal. */
-const TERMINAL_TRACK = 'userMessageBackground'
+const TERMINAL_TRACK = 'subtle'
 
 export function color(theme: ThemeName, role: Role, surface: string): string | undefined {
   if (role === 'track' && surface === 'terminal') return TERMINAL_TRACK

@@ -1718,7 +1718,7 @@ test('settings switches are green when on and plain when off', async ($, on) => 
   const p = await pane($, 'usage-settings')
   expect((await p.find({ type: 'Text', text: '●' }))?.props.color).toBe('success')
   expect((await p.find({ type: 'Text', text: '○' }))?.props.color).toBe(undefined)
-  expect((await p.find({ type: 'Text', text: /^○ / }))?.props.dimColor).toBe(true)
+  expect((await p.find({ type: 'Text', text: '○' }))?.props.dimColor).toBe(true)
   await p.unmount()
 })
 
