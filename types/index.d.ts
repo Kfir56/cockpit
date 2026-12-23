@@ -191,6 +191,8 @@ declare module 'claude-code' {
       welcome: boolean
       /** Skills something else loads every session (CLAUDE.md, a plugin hook). */
       autoSkills: AutoSkill[]
+      /** What plugin hooks told Claude as this session started. In memory only. */
+      startContext: string[]
       /** Skills turned on or off for this session only, from Settings. */
       sessionSkills: { on: string[]; off: string[]; told: boolean; wasTold: boolean }
       hints: { draft: string; items: { kind: 'skill' | 'connector'; name: string; score: number }[]; popular?: PopularPlugin }

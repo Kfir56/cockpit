@@ -87,6 +87,8 @@ const improved = atom({ plugin: 'cockpit', key: 'improved' } as const, null)
 const picker = atom({ plugin: 'cockpit', key: 'picker' } as const, false)
 // The welcome card. `welcomed` in $.store is what keeps it gone; this atom is only whether it shows now.
 const welcome = atom({ plugin: 'cockpit', key: 'welcome' } as const, false)
+/** What plugin hooks told Claude as this session started; kept in memory only. */
+const startContext = atom({ plugin: 'cockpit', key: 'startContext' } as const, [])
 const autoSkills = atom({ plugin: 'cockpit', key: 'autoSkills' } as const, [])
 // Skills turned on or off for this session only, from Settings. Not saved: a new session starts clean.
 // `told` is whether Claude has read the latest choice; it rides along with the next message.
@@ -113,27 +115,16 @@ const MODELS = ['haiku', 'sonnet', 'opus', 'fable']
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 /**
  * Reads the text that tells Claude which skills to load each session: the
- * global and project CLAUDE.md, and what plugin hooks added as the session
- * started (the first lines of the transcript).
+ * global and project CLAUDE.md. What plugin hooks add comes from classic.SessionStart.
  */
 const READ_STARTUP = `
 const fs = require('fs'), path = require('path'), os = require('os');
-const [transcript, cwd] = process.argv.slice(1);
+const [cwd] = process.argv.slice(1);
 const dir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
 const out = [];
 for (const [src, f] of [['CLAUDE.md', path.join(dir, 'CLAUDE.md')], ['project CLAUDE.md', path.join(cwd || '.', 'CLAUDE.md')], ['project CLAUDE.md', path.join(cwd || '.', '.claude', 'CLAUDE.md')]]) {
   try { out.push({ src, text: fs.readFileSync(f, 'utf8').slice(0, 20000) }); } catch {}
 }
-try {
-  const fd = fs.openSync(transcript, 'r'); const buf = Buffer.alloc(400000);
-  const n = fs.readSync(fd, buf, 0, buf.length, 0); fs.closeSync(fd);
-  for (const line of buf.toString('utf8', 0, n).split('\\n').slice(0, 40)) {
-    try {
-      const o = JSON.parse(line); const a = o.attachment;
-      if (a && a.type === 'hook_additional_context') out.push({ src: 'plugin hook', text: [].concat(a.content).join('\\n').slice(0, 20000) });
-    } catch {}
-  }
-} catch {}
 console.log(JSON.stringify(out));`
 /** Short labels for the compact setting. */
 const SHORT: Record<string, string> = { Context: 'Ctx', Week: 'Wk' }
@@ -270,13 +261,15 @@ const since = (cur: number, was: number) => (cur >= was ? cur - was : cur)
 
 /** The session's own id, from its transcript's file name: the same after a reload, a restart or a resume. */
 async function sessionKey($: EngineInterface, startedAt: number) {
-  const path = (await $.session.info().catch(() => undefined))?.transcriptPath
+  const asked = $.session.info()
+  const path = (await asked.catch(() => undefined))?.transcriptPath
   return path?.split(/[\\/]/).pop() || String(startedAt)
 }
 
 /** The model in use, asked for when the band has not read it yet (a chat that was just reopened). */
 async function modelNow($: EngineInterface) {
-  const id = await $.session.model().catch(() => undefined)
+  const asked = $.session.model()
+  const id = await asked.catch(() => undefined)
   return (await read($, model)) ?? (id ? modelName(id) : 'unknown')
 }
 
@@ -316,11 +309,13 @@ async function bankNow($: EngineInterface) {
   // What each helper agent cost since the last count. The session's own cost holds it too.
   const agentsWas = byId[id]?.agents ?? {}
   const agentsNow: Record<string, number> = {}
-  for (const a of await $.agent.list().catch(() => [])) if (a.cost?.usd) agentsNow[a.id] = a.cost.usd
+  const agentsAsked = $.agent.list()
+  for (const a of await agentsAsked.catch(() => [])) if (a.cost?.usd) agentsNow[a.id] = a.cost.usd
   const agentUsd = Object.entries(agentsNow).reduce((sum, [key, v]) => sum + since(v, agentsWas[key] ?? 0), 0)
   if (d.usd > 0 || agentUsd > 0) {
     const spend = await load<Record<string, DaySpend>>($, 'spend', {})
-    const folder = String((await $.session.cwd().catch(() => '')) ?? '').split(/[\\/]/).filter(Boolean).pop()
+    const cwdAsked = $.session.cwd()
+    const folder = String((await cwdAsked.catch(() => '')) ?? '').split(/[\\/]/).filter(Boolean).pop()
     spend[today] = addSpend(spend[today], d.usd, await modelNow($), folder ?? 'unknown', agentUsd)
     for (const key of Object.keys(spend).sort().slice(0, -60)) delete spend[key]
     await $.store.set('spend', spend)
@@ -356,7 +351,8 @@ async function bankNow($: EngineInterface) {
   if (beaten.length) await update($, celebrated, c => [...c, ...beaten])
 
   const streak = streakOf(days, t)
-  const unlocked = (await $.store.get('unlocked')) as string[] | undefined ?? []
+  const storedUnlocked = await $.store.get('unlocked')
+  const unlocked = (storedUnlocked ?? []) as string[]
   const facts: Facts = { life: lifetime, streak, todayUsd: days[today]!.usd, sessionMins: mins, files: s.files.length, hour: new Date(t).getHours() }
   const fresh = ACHIEVEMENTS.filter(a => !unlocked.includes(a.id) && a.test(facts))
   if (celebrate) for (const a of fresh) $.ui.toast(`🏅 Achievement unlocked: ${a.name}`, { place: 'bar', key: `usage-ach-${a.id}` })
@@ -407,10 +403,12 @@ async function bankNow($: EngineInterface) {
  * under the model's full window (400k of 1M), so the plain percent would promise room that is not there.
  */
 async function toCompactWindow($: EngineInterface, u: Usage): Promise<Usage> {
-  const b = (await $.session.usage({ breakdown: 'summary' }).catch(() => undefined))?.context.breakdown
+  const asked = $.session.usage({ breakdown: 'summary' })
+  const b = (await asked.catch(() => undefined))?.context.breakdown
   if (!b?.rawMaxTokens) return u
   // A new session can name the model's full window until Claude replies, so the size last seen for this model, or else the largest seen for any, stands in.
-  const kept = ((await $.store.get('lastWindows')) ?? {}) as Record<string, number>
+  const windows = await $.store.get('lastWindows')
+  const kept = (windows ?? {}) as Record<string, number>
   // A reopened chat has its count at once, but the full window until its first reply, as a new session does.
   // Limits do not tell the two apart: a reopened chat has fresh ones too. A size under the full window is always real.
   const hasReplied = (await read($, turn)).lastMs != null
@@ -428,7 +426,8 @@ async function toCompactWindow($: EngineInterface, u: Usage): Promise<Usage> {
  * so the last ones seen stand in until then; a window that has reset since starts at 0.
  */
 async function withLastLimits($: EngineInterface, u: Usage): Promise<Usage> {
-  const kept = ((await $.store.get('lastLimits')) ?? []) as Limit[]
+  const lastLimits = await $.store.get('lastLimits')
+  const kept = (lastLimits ?? []) as Limit[]
   if (u.limits.length) {
     if (JSON.stringify(kept) !== JSON.stringify(u.limits)) await $.store.set('lastLimits', u.limits)
     return u
@@ -503,16 +502,17 @@ async function refreshModes($: EngineInterface) {
     .filter((m): m is RegExpExecArray => m !== null)
   // Every mode seen once is remembered with the flag it wrote, so a mode that
   // is off still shows as a chip that turns it back on.
-  const known = { ...(((await $.store.get('knownModes')) ?? {}) as Record<string, string>) }
+  const storedModes = await $.store.get('knownModes')
+  const known = { ...((storedModes ?? {}) as Record<string, string>) }
   const isNew = raw.some(m => known[m[1]!] !== (m[2] ?? ''))
   for (const m of raw) known[m[1]!] = m[2] ?? ''
   if (isNew) await $.store.set('knownModes', known)
-  const on = new Map(raw.map(m => [m[1]!, m[2] ?? '']))
+  const live = new Map(raw.map(m => [m[1]!, m[2] ?? '']))
   // A flag holding its own name (caveman writes "caveman") is the default level.
   const level = (name: string, v: string) => (!v || v === name ? 'full' : v)
   const list = Object.keys(known)
     .sort()
-    .map(name => ({ name, level: on.has(name) ? level(name, on.get(name)!) : 'off' }))
+    .map(name => ({ name, level: live.has(name) ? level(name, live.get(name)!) : 'off' }))
   await update($, modes, () => list)
 }
 
@@ -527,7 +527,8 @@ if (value) fs.writeFileSync(file, value); else fs.rmSync(file, { force: true });
 async function toggleMode($: EngineInterface, name: string) {
   if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) return
   const m = (await read($, modes)).find(x => x.name === name)
-  const known = ((await $.store.get('knownModes')) ?? {}) as Record<string, string>
+  const storedModes = await $.store.get('knownModes')
+  const known = (storedModes ?? {}) as Record<string, string>
   const turnOn = !m || m.level === 'off'
   const run = await $.process.run(['node', '-e', WRITE_FLAG, name, turnOn ? known[name] || name : ''], { timeoutMs: 3000 })
   await refreshModes($)
@@ -615,12 +616,12 @@ async function setMode($: EngineInterface, mode: string | undefined) {
 }
 
 async function refreshEnv($: EngineInterface) {
-  const [tools, commands, enabled] = await Promise.all([
-    $.tool.list().catch(() => []),
-    $.command.list().catch(() => []),
-    $.settings.read({ key: 'enabledPlugins' }).catch(() => undefined),
-  ])
-  const permissions = (await $.settings.read({ key: 'permissions' }).catch(() => undefined)) as { defaultMode?: unknown } | undefined
+  const toolsAsked = $.tool.list()
+  const commandsAsked = $.command.list()
+  const enabledAsked = $.settings.read({ key: 'enabledPlugins' })
+  const [tools, commands, enabled] = await Promise.all([toolsAsked.catch(() => []), commandsAsked.catch(() => []), enabledAsked.catch(() => undefined)])
+  const permissionsAsked = $.settings.read({ key: 'permissions' })
+  const permissions = (await permissionsAsked.catch(() => undefined)) as { defaultMode?: unknown } | undefined
 
   const byServer = new Map<string, string[]>()
   for (const t of tools) {
@@ -642,7 +643,7 @@ async function refreshEnv($: EngineInterface) {
   const connectors = [...byName].map(([name, c]) => ({ name, ...c })).sort((a, b) => b.tools - a.tools)
 
   const plugins = Object.entries((enabled ?? {}) as Record<string, unknown>)
-    .filter(([, on]) => on === true)
+    .filter(([, isOn]) => isOn === true)
     .map(([id]) => id.split('@')[0]!)
     .sort()
 
@@ -650,7 +651,7 @@ async function refreshEnv($: EngineInterface) {
   await update($, env, () => ({
     connectors,
     plugins,
-    pluginsOff: Object.entries((enabled ?? {}) as Record<string, unknown>).filter(([, on]) => on !== true).map(([id]) => id.split('@')[0]!),
+    pluginsOff: Object.entries((enabled ?? {}) as Record<string, unknown>).filter(([, isOn]) => isOn !== true).map(([id]) => id.split('@')[0]!),
     skills: commands
       .filter(c => c.source === 'plugin' || c.source === 'user')
       .map(c => ({ name: c.name, description: c.description, plugin: c.plugin }))
@@ -694,14 +695,17 @@ async function checkBreak($: EngineInterface, t: number) {
 /** Prefs as the current version expects them, whatever an older version left in state. */
 async function getPrefs($: EngineInterface): Promise<Prefs> {
   // Read only: this also runs while drawing, which may not write state. boot() and savePrefs() store them.
-  if (!(await read($, prefsLoaded))) return normalizePrefs(startingPrefs(await $.store.get('prefs'), true).prefs)
+  if (!(await read($, prefsLoaded))) {
+    const raw = await $.store.get('prefs')
+    return normalizePrefs(startingPrefs(raw, true).prefs)
+  }
   return normalizePrefs(await read($, prefs))
 }
 
-async function savePrefs($: EngineInterface, next: Prefs) {
-  await update($, prefs, () => next)
+async function savePrefs($: EngineInterface, changed: Prefs) {
+  await update($, prefs, () => changed)
   await update($, prefsLoaded, () => true)
-  await $.store.set('prefs', next)
+  await $.store.set('prefs', changed)
 }
 
 /** The settings as saved, with what another open session changed. */
@@ -712,7 +716,7 @@ async function storedPrefs($: EngineInterface): Promise<Prefs> {
 
 // One change at a time: each starts from what the one before it saved, so two quick clicks both count.
 let editing: Promise<unknown> = Promise.resolve()
-function editPrefs($: EngineInterface, f: (p: Prefs) => Prefs): Promise<{ p: Prefs; next: Prefs }> {
+function editPrefs($: EngineInterface, f: (p: Prefs) => Prefs): Promise<{ p: Prefs; changed: Prefs }> {
   const run = editing.then(() => editNow($, f))
   editing = run.catch(() => undefined)
   return run
@@ -720,17 +724,17 @@ function editPrefs($: EngineInterface, f: (p: Prefs) => Prefs): Promise<{ p: Pre
 
 async function editNow($: EngineInterface, f: (p: Prefs) => Prefs) {
   const p = await storedPrefs($)
-  const next = f(p)
-  if (JSON.stringify(next) !== JSON.stringify(p)) await savePrefs($, next)
+  const changed = f(p)
+  if (JSON.stringify(changed) !== JSON.stringify(p)) await savePrefs($, changed)
   // Another open session may have saved this already: this one still has to show it.
-  else if (JSON.stringify(next) !== JSON.stringify(await getPrefs($))) await update($, prefs, () => next)
-  return { p, next }
+  else if (JSON.stringify(changed) !== JSON.stringify(await getPrefs($))) await update($, prefs, () => changed)
+  return { p, changed }
 }
 
 /** One change made in Settings. Undo gets the values it replaced. */
 async function changePrefs($: EngineInterface, f: (p: Prefs) => Prefs) {
-  const { p, next } = await editPrefs($, f)
-  const before = Object.fromEntries(Object.entries(p).filter(([key, v]) => JSON.stringify(v) !== JSON.stringify(next[key as keyof Prefs]))) as Partial<Prefs>
+  const { p, changed } = await editPrefs($, f)
+  const before = Object.fromEntries(Object.entries(p).filter(([key, v]) => JSON.stringify(v) !== JSON.stringify(changed[key as keyof Prefs]))) as Partial<Prefs>
   if (!Object.keys(before).length) return
   await update($, undo, xs => [...xs, before].slice(-20))
 }
@@ -745,12 +749,14 @@ async function undoPrefs($: EngineInterface) {
 /** The session's effort level: the /config row, else the setting, else unknown. */
 async function readEffort($: EngineInterface): Promise<string | null> {
   try {
-    const row = (await $.config.list()).find(r => /effort/i.test(r.key) && typeof r.value === 'string')
+    const rows = await $.config.list()
+    const row = rows.find(r => /effort/i.test(r.key) && typeof r.value === 'string')
     if (row && row.value) return String(row.value)
   } catch {
     // fall through to the setting
   }
-  const v = await $.settings.read({ key: 'effortLevel' }).catch(() => undefined)
+  const asked = $.settings.read({ key: 'effortLevel' })
+  const v = await asked.catch(() => undefined)
   return typeof v === 'string' && v ? v : null
 }
 
@@ -800,13 +806,15 @@ async function warnAgents($: EngineInterface, rows: AgentRow[]) {
 
 /** The session's cost so far; undefined when the host keeps none. */
 async function costNow($: EngineInterface) {
-  const u = await $.session.usage().catch(() => undefined)
+  const usageAsked = $.session.usage()
+  const u = await usageAsked.catch(() => undefined)
   return u?.cost?.usd
 }
 
 /** Reads the context fill again, so the meter drops right after a compact. */
 async function refreshUsage($: EngineInterface) {
-  const u = await $.session.usage().catch(() => undefined)
+  const usageAsked = $.session.usage()
+  const u = await usageAsked.catch(() => undefined)
   const prev = await read($, usage)
   if (u) await remember($, toUsage(u, prev?.startedAt ?? u.startedAt))
 }
@@ -874,16 +882,18 @@ async function pickNow($: EngineInterface, pick: { model?: string; effort?: stri
 
 /** Adds a sentence to the end of what is typed. */
 async function addToDraft($: EngineInterface, sentence: string) {
-  const text = (await $.prompt.read()).text.trimEnd()
+  const box = await $.prompt.read()
+  const text = box.text.trimEnd()
   if (text.includes(sentence)) return
-  const next = `${text}${/[.!?:;…。？！]$/.test(text) ? '' : '.'} ${sentence}`
-  await $.prompt.fill({ text: next })
-  await rehint($, next)
+  const longer = `${text}${/[.!?:;…。？！]$/.test(text) ? '' : '.'} ${sentence}`
+  await $.prompt.fill({ text: longer })
+  await rehint($, longer)
 }
 
 /** Puts a skill or a connector in front of what is typed now. A skill already there is replaced. */
 async function startWith($: EngineInterface, prefix: string, typed = '') {
-  const draft = (await $.prompt.read().catch(() => undefined))?.text || typed
+  const asked = $.prompt.read()
+  const draft = (await asked.catch(() => undefined))?.text || typed
   await $.prompt.fill({ text: `${prefix}${draft.trimStart().replace(/^\/[\w:-]+(\s+|$)/, '')}` })
 }
 
@@ -891,7 +901,8 @@ async function startWith($: EngineInterface, prefix: string, typed = '') {
 async function improveDraft($: EngineInterface) {
   const say = (text: string) => $.ui.toast(text, { place: 'bar', key: 'usage-improve' })
   if ((await read($, improved))?.isWorking) return
-  const before = (await $.prompt.read()).text
+  const typed = await $.prompt.read()
+  const before = typed.text
   if (!before.trim()) return say('The prompt box looks empty. Press Improve again.')
   if (before.length > IMPROVE_MAX_CHARS) return say('This prompt is too long to improve in one go.')
   await update($, improved, () => ({ isWorking: true, before, after: '' }))
@@ -902,7 +913,8 @@ async function improveDraft($: EngineInterface) {
   } catch {
     // Reported below: no text came back.
   }
-  const isChanged = (await $.prompt.read()).text !== before
+  const box = await $.prompt.read()
+  const isChanged = box.text !== before
   if (!after || isChanged) {
     await update($, improved, () => null)
     return say(isChanged ? 'You kept typing, so your text was left as it is.' : 'Could not improve the prompt. Your text is unchanged.')
@@ -922,7 +934,8 @@ async function undoImprove($: EngineInterface) {
 
 /** Reads the session's model again: /model, the picker or another client can change it at any time. */
 async function refreshModel($: EngineInterface) {
-  const id = await $.session.model().catch(() => undefined)
+  const modelAsked = $.session.model()
+  const id = await modelAsked.catch(() => undefined)
   if (id) await update($, model, () => modelName(id))
 }
 
@@ -950,7 +963,8 @@ async function switchSession($: EngineInterface, pick: { model?: string; effort?
       said.push(`/${command} ${args} failed: ${err instanceof Error ? err.message : String(err)}`)
     }
   }
-  const id = await $.session.model().catch(() => undefined)
+  const modelAsked = $.session.model()
+  const id = await modelAsked.catch(() => undefined)
   if (id) await update($, model, () => modelName(id))
   await refreshEffort($)
   const eff = await read($, effortNow)
@@ -981,8 +995,9 @@ async function switchSession($: EngineInterface, pick: { model?: string; effort?
 async function refreshAutoSkills($: EngineInterface) {
   const ev = await read($, env)
   if (!ev) return
-  const [info, cwd] = await Promise.all([$.session.info(), $.session.cwd().catch(() => '')])
-  const run = await $.process.run(['node', '-e', READ_STARTUP, info.transcriptPath, cwd], { timeoutMs: 4000 })
+  const asked = $.session.cwd()
+  const cwd = await asked.catch(() => '')
+  const run = await $.process.run(['node', '-e', READ_STARTUP, cwd], { timeoutMs: 4000 })
   if (run.exitCode !== 0) return
   let texts: { src: string; text: string }[] = []
   try {
@@ -990,6 +1005,7 @@ async function refreshAutoSkills($: EngineInterface) {
   } catch {
     return
   }
+  for (const text of await read($, startContext)) texts.push({ src: 'plugin hook', text })
   const byShort = new Map<string, string>()
   for (const sk of ev.skills) {
     byShort.set(sk.name.toLowerCase(), sk.name)
@@ -1070,9 +1086,9 @@ async function setHere($: EngineInterface, name: string, isOn: boolean) {
 async function togglePin($: EngineInterface, name: string) {
   const auto = (await read($, autoSkills)).map(a => a.name)
   const here = await read($, sessionSkills)
-  const { p, next } = await editPrefs($, q => ({ ...q, pinned: q.pinned.includes(name) ? q.pinned.filter(x => x !== name) : [...q.pinned, name] }))
+  const { p, changed } = await editPrefs($, q => ({ ...q, pinned: q.pinned.includes(name) ? q.pinned.filter(x => x !== name) : [...q.pinned, name] }))
   const wasOn = isOnHere(name, p.pinned, auto, here)
-  const isPinned = next.pinned.includes(name)
+  const isPinned = changed.pinned.includes(name)
   if (isPinned && !wasOn) {
     await update($, sessionSkills, s => ({ ...s, told: false, on: [...s.on, name], off: s.off.filter(x => x !== name) }))
   } else if (!isPinned && wasOn && !here.on.includes(name)) {
@@ -1360,7 +1376,8 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
 
 /** Opens a pane in front. Opening one that is already there behind another does not raise it, so it is closed first. */
 async function showPane($: EngineInterface, id: string, title: string) {
-  await $.ui.close({ id }).catch(() => undefined)
+  const closed = $.ui.close({ id })
+  await closed.catch(() => undefined)
   await $.ui.open({ id, title })
 }
 
@@ -1373,14 +1390,15 @@ async function whyNotSeen($: EngineInterface): Promise<string | undefined> {
   // The first reading can have failed; without one there is nothing to draw.
   if ((await read($, usage)) === null && !isBooting) await boot($).catch(() => undefined)
   if ((await read($, usage)) === null) return 'Claude Code has not given cockpit its usage numbers yet. Send a message, and it appears after the reply.'
-  const surfaces = await $.session.surfaces().catch(() => undefined)
+  const asked = $.session.surfaces()
+  const surfaces = await asked.catch(() => undefined)
   if (!surfaces) return undefined
   if (!surfaces.length) return 'this session has no screen cockpit can draw on. Open it in a terminal or in the Code tab of the desktop app.'
   if (surfaces.some(x => lastDraw.has(x) && !lastDraw.get(x))) return undefined
   return surfaces.map(x => lastDraw.get(x)).find(Boolean) ?? 'this app has not drawn it yet. If it stays away, restart Claude Code.'
 }
 
-const bandShown = async ($: EngineInterface) => {
+async function bandShown($: EngineInterface) {
   const why = await whyNotSeen($)
   return why ? `The band is on, but you can't see it: ${why}` : 'Band shown.'
 }
@@ -1388,7 +1406,7 @@ const bandShown = async ($: EngineInterface) => {
 async function usageCommand($: EngineInterface, args: string): Promise<string> {
   const [verb = 'toggle', chip] = args.trim().toLowerCase().split(/\s+/).filter(Boolean)
   const p = await storedPrefs($)
-  const save = (next: Prefs) => savePrefs($, next)
+  const save = (changed: Prefs) => savePrefs($, changed)
   switch (verb) {
     case 'toggle':
       // Someone who can't see the band wants it back, not hidden.
@@ -1461,7 +1479,12 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
       if (chip) await update($, settingsOpen, () => [chip])
       await showPane($, SETTINGS_PANE, 'Band settings')
       // Once it is drawn, the group asked for moves into sight.
-      if (chip) $.clock.after(200, () => void $.ui.scroll({ in: SETTINGS_PANE, to: { key: `grp-${chip}` }, block: 'start' }).catch(() => undefined))
+      if (chip) {
+        $.clock.after(200, async () => {
+          const scrolled = $.ui.scroll({ in: SETTINGS_PANE, to: { key: `grp-${chip}` }, block: 'start' })
+          await scrolled.catch(() => undefined)
+        })
+      }
       return 'Settings pane opened.'
     case 'welcome':
       await update($, welcome, () => true)
@@ -1527,6 +1550,11 @@ async function fetchVersion($: EngineInterface, url: string) {
   }
 }
 
+/** The folder cockpit runs from. */
+function pluginRoot($: EngineInterface) {
+  return $.plugin.root
+}
+
 /** Runs a command; on Windows a `claude` from npm is a script, which only cmd can start. */
 async function runTool($: EngineInterface, argv: string[], timeoutMs: number) {
   try {
@@ -1553,7 +1581,7 @@ async function installPopular($: EngineInterface, name: string) {
     const run = await runTool($, installArgv(name), 300_000)
     if (run.exitCode === 0) {
       say(`${name} is installed. If it does not work here in a moment, start a new session.`)
-      await update($, hints, h => ({ draft: h.draft, items: h.items }))
+      await update($, hints, was => ({ draft: was.draft, items: was.items }))
       $.clock.after(3000, () => void refreshEnv($).then(() => suggestLate($)).catch(() => undefined))
     } else {
       const why = `${run.stderr}\n${run.stdout}`.trim().split(/\r?\n/).filter(Boolean)[0]?.slice(0, 160)
@@ -1569,8 +1597,9 @@ async function installPopular($: EngineInterface, name: string) {
 
 /** The ✕ on a popular plugin: it is not offered again. */
 async function refusePopular($: EngineInterface, name: string) {
-  await $.store.set('popularNo', [...new Set([...(((await $.store.get('popularNo')) ?? []) as string[]), name])])
-  await update($, hints, h => ({ draft: h.draft, items: h.items }))
+  const refused = await $.store.get('popularNo')
+  await $.store.set('popularNo', [...new Set([...((refused ?? []) as string[]), name])])
+  await update($, hints, was => ({ draft: was.draft, items: was.items }))
   $.ui.toast(`${name} will not be offered again.`, { place: 'bar', key: 'usage-install' })
 }
 
@@ -1579,9 +1608,10 @@ async function runUpdate($: EngineInterface, item: { name: string; latest?: stri
   if (await read($, updating)) return
   await update($, updating, () => item.name)
   const say = (text: string) => $.ui.toast(text, { place: 'bar', key: 'usage-update' })
+  const isListed = isFromMarketplace(pluginRoot($))
   let isPulled = false
   try {
-    for (const argv of updateSteps(item.name, $.plugin.root)) {
+    for (const argv of updateSteps(item.name, pluginRoot($))) {
       const run = await runTool($, argv, 600_000)
       if (run.exitCode === 0) continue
       const why = `${run.stderr}\n${run.stdout}`.trim().split(/\r?\n/).filter(Boolean)[0]?.slice(0, 160)
@@ -1589,10 +1619,11 @@ async function runUpdate($: EngineInterface, item: { name: string; latest?: stri
     }
     if (item.name !== CLAUDE) {
       isPulled = true
-      return void say(isFromMarketplace($.plugin.root) ? `cockpit ${item.latest ?? ''} is installed. Restart Claude Code to use it.` : 'cockpit is updated. It reloads by itself.')
+      return void say(isListed ? `cockpit ${item.latest ?? ''} is installed. Restart Claude Code to use it.` : 'cockpit is updated. It reloads by itself.')
     }
     const installed = await installedClaude($)
-    const seen = ((await $.store.get('updatesSeen')) ?? {}) as UpdatesSeen
+    const stored = await $.store.get('updatesSeen')
+    const seen = (stored ?? {}) as UpdatesSeen
     const isDone = !!installed && !isNewer(item.latest, installed)
     await $.store.set('updatesSeen', { ...seen, installed, notOffered: isDone ? undefined : item.latest })
     say(isDone ? `Claude Code ${installed} is installed. Restart it to use it.` : 'Claude Code found no newer version for this computer yet.')
@@ -1600,7 +1631,7 @@ async function runUpdate($: EngineInterface, item: { name: string; latest?: stri
     say('Could not start the update from here. Copy the command and run it in a terminal.')
   } finally {
     // A folder reloads a moment after the pull: until then the old version still runs.
-    if (item.name === CLAUDE || isFromMarketplace($.plugin.root) || !isPulled) await update($, updating, () => null)
+    if (item.name === CLAUDE || isListed || !isPulled) await update($, updating, () => null)
     else $.clock.after(4000, () => void update($, updating, () => null))
     await checkUpdates($).catch(() => undefined)
   }
@@ -1616,9 +1647,11 @@ async function checkUpdates($: EngineInterface, force = false) {
   checking = true
   lastCheck = Date.now()
   try {
-    let seen = ((await $.store.get('updatesSeen')) ?? {}) as UpdatesSeen
+    const stored = await $.store.get('updatesSeen')
+    let seen = (stored ?? {}) as UpdatesSeen
     if (force || !seen.checkedAt || Date.now() - seen.checkedAt >= CHECK_EVERY_MS) {
-      const channel = await $.settings.read({ key: 'autoUpdatesChannel' }).catch(() => undefined)
+      const channelAsked = $.settings.read({ key: 'autoUpdatesChannel' })
+      const channel = await channelAsked.catch(() => undefined)
       const [claude, cockpit, installed] = await Promise.all([fetchVersion($, claudeUrl(channel)), fetchVersion($, COCKPIT_LATEST_URL), installedClaude($)])
       if (claude || cockpit) {
         seen = { ...seen, checkedAt: Date.now(), claude: claude ?? seen.claude, cockpit: cockpit ?? seen.cockpit, installed }
@@ -1627,7 +1660,7 @@ async function checkUpdates($: EngineInterface, force = false) {
     }
     const v = await $.session.version()
     const claude = v.base ?? v.version
-    const items = buildItems({ claude, cockpit: COCKPIT_VERSION, root: $.plugin.root }, seen)
+    const items = buildItems({ claude, cockpit: COCKPIT_VERSION, root: pluginRoot($) }, seen)
     await update($, updates, () => ({ checkedAt: seen.checkedAt, items, isBelowMinimum: cmpVersion(claude, MIN_CLAUDE) < 0 }))
   } finally {
     checking = false
@@ -1647,17 +1680,19 @@ async function rehint($: EngineInterface, draft: string) {
   if (!ev || !Array.isArray(ev.skills)) return void (await update($, hints, () => ({ draft, items: [] })))
   const used = (await read($, skillsUsed)).map(x => x.split(':').pop() ?? x)
   // Skills picked from suggestions before rank a little higher.
-  const picked = Object.keys(((await $.store.get('picks')) ?? {}) as Record<string, number>)
+  const picks = await $.store.get('picks')
+  const picked = Object.keys((picks ?? {}) as Record<string, number>)
   const p = await getPrefs($)
   const max = { skills: p.maxSkills, connectors: p.maxConnectors }
   const items = p.suggest ? suggest(draft, ev.skills, ev.connectors.map(c => c.name), [...used, ...picked], max) : []
   const isLong = draft.trim().length >= 12 && !draft.trim().startsWith('/')
-  const refused = p.suggest && p.popular && isLong ? (((await $.store.get('popularNo')) ?? []) as string[]) : []
+  const storedNo = await $.store.get('popularNo')
+  const refused = (storedNo ?? []) as string[]
   // A connector for the same service already does the job.
   const have = [...ev.plugins, ...ev.pluginsOff, ...ev.connectors.map(c => c.name), ...refused]
   const popular = p.suggest && p.popular && isLong ? popularFor(askedSkills(draft), ev.skills.map(s => s.name), have) : undefined
-  const next = popular ? { draft, items, popular } : { draft, items }
-  await update($, hints, h => (JSON.stringify(h) === JSON.stringify(next) ? h : next))
+  const found = popular ? { draft, items, popular } : { draft, items }
+  await update($, hints, was => (JSON.stringify(was) === JSON.stringify(found) ? was : found))
 }
 
 /** Follows the task list from TodoWrite, or from the app's plan tool and its advance steps. */
@@ -1711,8 +1746,8 @@ async function measureChanges($: EngineInterface, files: string[]): Promise<File
 }
 
 async function loadSaved($: EngineInterface) {
-  const list = (await $.store.get('saved')) as string[] | undefined
-  await update($, saved, () => (Array.isArray(list) ? list : STARTER_PROMPTS))
+  const list = await $.store.get('saved')
+  await update($, saved, () => (Array.isArray(list) ? (list as string[]) : STARTER_PROMPTS))
 }
 
 async function storeSaved($: EngineInterface, list: string[]) {
@@ -1768,7 +1803,8 @@ async function bootNow($: EngineInterface) {
   const storedPrefs = await $.store.get('prefs')
   let hasHistory = false
   for (const k of ['days', 'lifetime', 'records', 'saved', 'unlocked', 'updatesSeen', 'knownModes', 'picks']) {
-    if ((await $.store.get(k)) != null) hasHistory = true
+    const kept = await $.store.get(k)
+    if (kept != null) hasHistory = true
   }
   if (storedPrefs != null) hasHistory = true
   const start = startingPrefs(storedPrefs, hasHistory)
@@ -1777,7 +1813,7 @@ async function bootNow($: EngineInterface) {
   // Saved once, for new and existing users alike: the first session writes cockpit data, so a later start would otherwise
   // read a new user as an existing one and hand them the 0.6.0 look.
   if (start.isNew) await $.store.set('prefs', start.prefs)
-  const welcomed = Boolean(await $.store.get('welcomed'))
+  const welcomed = await $.store.get('welcomed')
   await update($, welcome, () => !welcomed)
   await loadSaved($)
   await update($, model, () => null)
@@ -1829,7 +1865,12 @@ export const register: Register = on => {
 
   on('session.measure', async ($, e, next) => {
     const prev = await read($, usage)
-    await remember($, toUsage(e, prev?.startedAt ?? (await $.session.usage()).startedAt))
+    let startedAt = prev?.startedAt
+    if (startedAt == null) {
+      const u = await $.session.usage()
+      startedAt = u.startedAt
+    }
+    await remember($, toUsage(e, startedAt))
     await bank($)
     // A /model or /effort that waited for the session to go idle has landed by now.
     await refreshModel($).catch(() => undefined)
@@ -1923,6 +1964,17 @@ export const register: Register = on => {
   }).catch(($, e, next) => next(e))
 
   // However the model was switched, the chip follows at once.
+  // Which skills other plugins load at the start is read here, so cockpit never opens the chat's own file.
+  on('classic.SessionStart', async ($, e, next) => {
+    const r = await next(e)
+    const said = (r.additionalContext ?? []).map(text => text.slice(0, 20_000))
+    if (said.length) {
+      await update($, startContext, () => said)
+      await refreshAutoSkills($).catch(() => undefined)
+    }
+    return r
+  }).catch(($, e, next) => next(e))
+
   on('classic.PostModelSwitch', async ($, e, next) => {
     if (e.to_model) await bank($).catch(() => undefined) // what was spent so far belongs to the model before
     if (e.to_model) await update($, model, () => modelName(e.to_model))
@@ -1988,11 +2040,13 @@ export const register: Register = on => {
   // Ask first: a risky command waits for the person, in Claude Code's own dialog. A denied one stays denied.
   // A safety net, not a wall: a command written to hide what it does gets past the rules.
   on('tool.check', async ($, e, next) => {
-    const r = await next(e)
-    if (r.decision === 'deny') return r
     const p = await getPrefs($)
     const found = risksToAsk(p, e.tool, e.input)
-    return found.length ? { decision: 'ask' as const, reason: `cockpit: ${found.join(', ')}. Ask first is on in /band settings risk.` } : r
+    if (!found.length) return next(e)
+    // What someone else refuses stays refused. Fixed answers, so the plugin directory can read them.
+    const r = await next(e)
+    if (r.decision === 'deny') return { decision: 'deny', reason: r.reason }
+    return { decision: 'ask', reason: `cockpit: ${found.join(', ')}. Ask first is on in /band settings risk.` }
   }).catch(($, e, next) => next(e))
 
   // The dialog does not show that reason, so say above it why Claude is asking. Terminal only.
@@ -2316,7 +2370,7 @@ export const register: Register = on => {
           )
         })}
         <Text key="upd-note" size="caption" dimColor>
-          {isFromMarketplace($.plugin.root)
+          {isFromMarketplace(pluginRoot($))
             ? 'To get new cockpit versions by themselves, type /plugin, open Marketplaces, pick cockpit and turn on auto-update.'
             : 'This cockpit runs from a folder on your computer. Update now brings the newest version into that folder.'}
         </Text>
@@ -2427,7 +2481,8 @@ export const register: Register = on => {
             plain
             label="+ Save what is in the prompt box"
             onPress={async () => {
-              const text = (await $.prompt.read()).text.trim()
+              const box = await $.prompt.read()
+              const text = box.text.trim()
               if (text && !list.includes(text)) await storeSaved($, [...list, text])
               else $.ui.toast(text ? 'Already saved.' : 'Type a prompt first, then save it.')
             }}
@@ -3112,7 +3167,8 @@ export const register: Register = on => {
     const fillWith = (prefix: string, pick?: string) => async () => {
       await startWith($, prefix, hint.draft)
       if (pick) {
-        const picks = ((await $.store.get('picks')) ?? {}) as Record<string, number>
+        const stored = await $.store.get('picks')
+        const picks = (stored ?? {}) as Record<string, number>
         await $.store.set('picks', { ...picks, [pick]: (picks[pick] ?? 0) + 1 })
       }
     }
@@ -3194,7 +3250,7 @@ export const register: Register = on => {
           ? smallButton(ui2, `hint-${it.name}`, `/${it.name.split(':').pop()}`, fillWith(`/${it.name} `, it.name), { weight: strong })
           : smallButton(ui2, `hint-${it.name}`, `${it.name} ↗`, fillWith(`Use ${it.name}: `), { weight: strong }),
       ),
-      smallButton(ui2, 'hint-dismiss', '✕', () => update($, hints, h => ({ ...h, items: [] })), { dimColor: true }),
+      smallButton(ui2, 'hint-dismiss', '✕', () => update($, hints, was => ({ ...was, items: [] })), { dimColor: true }),
     ]) : null
     const popularRow = hint.popular ? helpLine('hint-popular', 'Popular', [
       <Text key="popular-name" size="caption">{hint.popular.name}</Text>,

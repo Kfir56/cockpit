@@ -9,6 +9,10 @@ All notable changes to cockpit. Format follows [Keep a Changelog](https://keepac
 - **Your rules survive compacting.** Write "don't touch config.json" and cockpit tells Claude again after every compact, word for word. `/band rules` lists the rules of the chat, `/band rules clear` forgets them.
 - **Two more risky commands**: skipping commit checks (`git commit --no-verify`), and force-removing a worktree, which counts as discarding changes.
 
+### Changed
+- cockpit no longer opens the chat's own file to find the skills other plugins load. It hears about them from Claude Code as the session starts.
+- The README lists everything cockpit reads, keeps, runs and sends.
+
 ## 0.34.1
 
 ### Fixed

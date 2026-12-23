@@ -221,7 +221,7 @@ export const ownWords = (draft: string) =>
 
 const strip = (text: string, opener: RegExp) => {
   let t = text.replace(/^[\s¿¡"'([]+/, '')
-  for (let next = t.replace(opener, ''); next !== t; next = t.replace(opener, '')) t = next
+  for (let rest = t.replace(opener, ''); rest !== t; rest = t.replace(opener, '')) t = rest
   return t
 }
 

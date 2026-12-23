@@ -83,8 +83,8 @@ export function applyCustom(p: Prefs): Prefs {
 
 /** Merges a change. Touching a preset setting by hand makes the preset Custom. */
 export function withPatch(p: Prefs, patch: Partial<Prefs>): Prefs {
-  const next = { ...p, ...patch }
-  return PRESET_KEYS.some(k => k in patch) && !('preset' in patch) ? { ...next, preset: 'custom' } : next
+  const patched = { ...p, ...patch }
+  return PRESET_KEYS.some(k => k in patch) && !('preset' in patch) ? { ...patched, preset: 'custom' } : patched
 }
 
 /**

@@ -14,9 +14,9 @@ export function fullOrder(order: Chip[]): Chip[] {
 /** Moves a chip one place among the ones that are on; the hidden ones keep their places. */
 export function moveChip(order: Chip[], off: Chip[], chip: Chip, step: -1 | 1): Chip[] {
   const all = fullOrder(order)
-  const on = all.filter(c => !off.includes(c))
-  const other = on[on.indexOf(chip) + step]
-  if (!on.includes(chip) || !other) return all
+  const shown = all.filter(c => !off.includes(c))
+  const other = shown[shown.indexOf(chip) + step]
+  if (!shown.includes(chip) || !other) return all
   return all.map(c => (c === chip ? other : c === other ? chip : c))
 }
 
