@@ -1341,7 +1341,8 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
     }
     case 'settings':
       if (chip && !SETTINGS_GROUPS.includes(chip)) return `Name a group: ${SETTINGS_GROUPS.join(', ')}.`
-      if (chip) await update($, settingsOpen, xs => (xs.includes(chip) ? xs : toggleGroup(xs, chip)))
+      // Only the group that was asked for, so it is in sight without scrolling.
+      if (chip) await update($, settingsOpen, () => [chip])
       await $.ui.open({ id: SETTINGS_PANE, title: 'Band settings' })
       return 'Settings pane opened.'
     case 'welcome':
@@ -2035,7 +2036,9 @@ export const register: Register = on => {
           )
         })}
         <Text key="upd-note" size="caption" dimColor>
-          To get new cockpit versions by themselves, type /plugin, open Marketplaces, pick cockpit and turn on auto-update. Other plugins: Claude Code does not tell mods their versions, so run claude plugin marketplace update, then claude plugin update with the plugin's name.
+          {isFromMarketplace($.plugin.root)
+            ? 'To get new cockpit versions by themselves, type /plugin, open Marketplaces, pick cockpit and turn on auto-update.'
+            : 'This cockpit runs from a folder on your computer. Update now brings the newest version into that folder.'}
         </Text>
         <Box key="upd-foot" flexDirection="row" gap="md" alignItems="center">
           <Text size="caption" dimColor>{when}</Text>
@@ -2823,6 +2826,7 @@ export const register: Register = on => {
       await $.store.set('welcomed', true)
       await update($, welcome, () => false)
     }
+    const canUndoLook = showWelcome && (await read($, undo)).length > 0
     const welcomeRow = showWelcome ? (
       <Box key="welcome" flexDirection="column" gap="xs">
         <Text size="caption" dimColor>
@@ -2839,6 +2843,7 @@ export const register: Register = on => {
             />
           ))}
           {pr.preset === 'custom' && !tight ? <Button key="welcome-custom" plain label="● Custom" onPress={() => {}} /> : null}
+          {canUndoLook ? <Button key="welcome-undo" plain dimColor label="↶ Undo" onPress={() => void undoPrefs($)} /> : null}
           {tight ? null : (
             <Button
               key="welcome-details"

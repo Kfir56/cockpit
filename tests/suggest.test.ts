@@ -53,7 +53,62 @@ test('a skill with a long description needs more than two shared words', () => {
     { name: 'invoice-tool', description: 'Total the price of items' },
   ]
   const names = (draft: string) => suggest(draft, skills, []).map(x => x.name)
-  expect(names('the cart shows a wrong total when two items have a discount')).toEqual(['invoice-tool'])
+  expect(names('add up the total price of these items')).toEqual(['invoice-tool'])
   expect(names('fix the formulas and columns in this csv spreadsheet, rows are malformed')).toEqual(['xlsx'])
   expect(names('open the budget xlsx please')).toEqual(['xlsx'])
+})
+
+// Skills people often have, with descriptions as short as they get, so the match is on what was asked.
+const COMMON = [
+  'superpowers:systematic-debugging', 'superpowers:test-driven-development', 'superpowers:writing-plans', 'superpowers:brainstorming',
+  'superpowers:receiving-code-review', 'superpowers:using-git-worktrees', 'engineering:code-review', 'engineering:documentation',
+  'engineering:incident-response', 'engineering:system-design', 'engineering:tech-debt', 'design:accessibility-review', 'design:ux-copy',
+  'design:user-research', 'data:write-query', 'data:create-viz', 'data:build-dashboard', 'marketing:seo-audit', 'marketing:email-sequence',
+  'marketing:content-creation', 'finance:close-management', 'pdf', 'pptx', 'xlsx', 'docx', 'productivity:update',
+].map(name => ({ name, description: '' }))
+
+test('a skill is suggested for what the prompt asks, in English and Hebrew', () => {
+  const cases: [string, string][] = [
+    ['users say the checkout is stuck on loading', 'systematic-debugging'],
+    ['the image upload returns a 413', 'systematic-debugging'],
+    ['page goes blank after login', 'systematic-debugging'],
+    ['write some tests for this file', 'test-driven-development'],
+    ['look over my PR and tell me if anything is wrong', 'code-review'],
+    ['is this code safe to merge', 'code-review'],
+    ['write a runbook for restarting the workers', 'documentation'],
+    ['break this feature into small tasks before we start', 'writing-plans'],
+    ['I got an idea for a game, help me shape it', 'brainstorming'],
+    ['the api is down and customers are complaining', 'incident-response'],
+    ['should we use kafka or sqs for the queue', 'system-design'],
+    ['our code has a lot of duplicated logic', 'tech-debt'],
+    ['can blind people use this form', 'accessibility-review'],
+    ['what should the empty state say', 'ux-copy'],
+    ['sql to count active users per month', 'write-query'],
+    ['visualize the signups per week', 'create-viz'],
+    ['build me a kpi dashboard', 'build-dashboard'],
+    ['why is our site not showing up on google', 'seo-audit'],
+    ['write a linkedin post about the launch', 'content-creation'],
+    ['make slides for the investor meeting', 'pptx'],
+    ['clean up this messy excel file', 'xlsx'],
+    ['split this pdf into chapters', 'pdf'],
+    ['יש באג בעמוד התשלום', 'systematic-debugging'],
+    ['הכפתור לא מגיב כשאני לוחץ עליו', 'systematic-debugging'],
+    ['תוסיף בדיקות לפונקציה הזאת', 'test-driven-development'],
+    ['תסתכל על הקוד ותגיד לי אם יש בעיות', 'code-review'],
+    ['תעשה מצגת למנהלים', 'pptx'],
+    ['תסדר את קובץ האקסל', 'xlsx'],
+  ]
+  const top = (draft: string) => suggest(draft, COMMON, [])[0]?.name.split(':').pop()
+  expect(cases.filter(([x, want]) => top(x) !== want).map(([x]) => `${x} => ${top(x)}`)).toEqual([])
+})
+
+test('small everyday asks get no skill', () => {
+  const quiet = [
+    'add error handling to the upload function', 'show an error message when the password is too short', 'add a test id to the button',
+    'move the down arrow to the right side', 'set the timeout to 30 seconds', 'update the version number in package.json',
+    'add an email field to the signup form', 'close the modal when I press escape', 'add a copy button next to the code',
+    'save the choice of the user in local storage', 'add a link to the docs in the menu', 'add a chart icon next to the title',
+    'make the font bigger', 'translate the app to Spanish', 'תעשה את הכותרת יותר גדולה', 'תוסיף שדה של טלפון לטופס',
+  ]
+  expect(quiet.map(x => [x, suggest(x, COMMON, []).map(h => h.name).join(' ')]).filter(([, got]) => got).map(x => x.join(' => '))).toEqual([])
 })

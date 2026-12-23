@@ -2,6 +2,20 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.28.0
+
+### Changed
+- **Skill suggestions understand what you ask for**, not only the words in a skill's name. "The login is broken" now suggests a debugging skill, and "make slides for the meeting" a presentation skill, in English and in Hebrew.
+- Fewer suggestions that do not fit: one shared word is no longer enough, and weak matches beside a strong one are left out.
+- `/band settings <group>` opens only that group, so it is in sight at once.
+- The Updates view has a shorter note that fits how cockpit was installed.
+
+### Added
+- **Undo** on the welcome card, to go back to your own look after trying others.
+
+### Fixed
+- "Set the timeout to 30 seconds" is no longer taken for a bug.
+
 ## 0.27.0
 
 ### Added
