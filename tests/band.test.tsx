@@ -30,11 +30,12 @@ const USAGE = {
 }
 
 // Every engine call the mod makes, answered as the engine would.
-function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown; claude?: string; latest?: { claude?: string; cockpit?: string }; fetched?: string[]; toasts?: string[]; gets?: string[]; sets?: unknown[]; ownClock?: boolean; refuse?: boolean; permMode?: () => string; agents?: unknown[]; toolCall?: () => unknown; live?: Record<string, unknown>; context?: unknown; tools?: unknown[] } = {}) {
+function stubEngine(on: Parameters<Parameters<typeof test>[1]>[1], seed: { store?: Record<string, unknown>; commands?: unknown[]; model?: string; ran?: string[]; run?: (e: { argv: string[] }) => unknown; claude?: string; latest?: { claude?: string; cockpit?: string }; fetched?: string[]; toasts?: string[]; gets?: string[]; sets?: unknown[]; ownClock?: boolean; refuse?: boolean; surfaces?: string[]; permMode?: () => string; agents?: unknown[]; toolCall?: () => unknown; live?: Record<string, unknown>; context?: unknown; tools?: unknown[] } = {}) {
   // The welcome card is off by default so unrelated tests stay unchanged; a test turns it on with `welcomed: undefined`.
   const store: Record<string, unknown> = seed.live ?? { welcomed: true, ...seed.store }
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.usage', () => ({ value: seed.context ? { ...USAGE, context: seed.context } : USAGE }))
+  on('session.surfaces', () => ({ value: seed.surfaces ?? ['desktop'] }))
   on('session.model', () => ({ value: seed.model ?? 'claude-opus-5-5' }))
   on('session.version', () => ({ value: { version: seed.claude ?? '2.1.353', base: seed.claude ?? '2.1.353' } }))
   on('http.fetch', (_, e) => {
@@ -122,6 +123,33 @@ test('/band hide removes the band and /band brings it back', async ($, on) => {
   ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect((await ui.find({ type: 'Text', text: 'Context' }))?.text).toBe('Context')
   await ui.unmount()
+})
+
+test('/band show says why the band is still not on screen', async ($, on) => {
+  stubEngine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const show = async (args = 'show') => (await $.command.run({ command: 'band', args })).text
+  expect(await show()).toContain('has not drawn it')
+
+  let ui = await $.ui.mount({ ...BAND, surface: 'desktop', props: { ...BAND.props, isCollapsed: true } })
+  expect(await show()).toContain('Ctrl+X')
+  expect(await show('')).toContain('Ctrl+X') // a bare /band does not hide a band that is already out of sight
+  await ui.unmount()
+
+  ui = await $.ui.mount({ ...BAND, surface: 'desktop', props: { ...BAND.props, hasSurvey: true } })
+  expect(await show()).toContain('survey')
+  await ui.unmount()
+
+  ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await show()).toBe('Band shown.')
+  expect(await show('')).toContain('hidden')
+  await ui.unmount()
+})
+
+test('/band show says so when the session has no screen', async ($, on) => {
+  stubEngine(on, { surfaces: [] })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect((await $.command.run({ command: 'band', args: 'show' })).text).toContain('no screen')
 })
 
 test('/band off git hides only that chip', async ($, on) => {
@@ -1347,6 +1375,7 @@ test('an existing user at 50 columns gets a one-line welcome row', async ($, on)
 test('/band welcome tells you to show the band when it is hidden; reset replies say Balanced', async ($, on) => {
   stubEngine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect((await $.command.run({ command: 'band', args: 'welcome' })).text).toBe('Welcome card shown.')
   await $.command.run({ command: 'band', args: 'hide' })
   expect((await $.command.run({ command: 'band', args: 'welcome' })).text).toMatch(/\/band show/)

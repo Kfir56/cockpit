@@ -1331,17 +1331,39 @@ async function showPane($: EngineInterface, id: string, title: string) {
   await $.ui.open({ id, title })
 }
 
+// Why the last draw on each surface left the band off the screen; undefined when it was drawn. Not in $.state: drawing may not write it.
+const lastDraw = new Map<string, string | undefined>()
+const FOLDED = 'it is folded. Press Ctrl+X, then Ctrl+A, to unfold it.'
+
+/** What keeps a band that is switched on off the screen, as far as cockpit can tell. */
+async function whyNotSeen($: EngineInterface): Promise<string | undefined> {
+  // The first reading can have failed; without one there is nothing to draw.
+  if ((await read($, usage)) === null && !isBooting) await boot($).catch(() => undefined)
+  if ((await read($, usage)) === null) return 'Claude Code has not given cockpit its usage numbers yet. Send a message, and it appears after the reply.'
+  const surfaces = await $.session.surfaces().catch(() => undefined)
+  if (!surfaces) return undefined
+  if (!surfaces.length) return 'this session has no screen cockpit can draw on. Open it in a terminal or in the Code tab of the desktop app.'
+  if (surfaces.some(x => lastDraw.has(x) && !lastDraw.get(x))) return undefined
+  return surfaces.map(x => lastDraw.get(x)).find(Boolean) ?? 'this app has not drawn it yet. If it stays away, restart Claude Code.'
+}
+
+const bandShown = async ($: EngineInterface) => {
+  const why = await whyNotSeen($)
+  return why ? `The band is on, but you can't see it: ${why}` : 'Band shown.'
+}
+
 async function usageCommand($: EngineInterface, args: string): Promise<string> {
   const [verb = 'toggle', chip] = args.trim().toLowerCase().split(/\s+/).filter(Boolean)
   const p = await storedPrefs($)
   const save = (next: Prefs) => savePrefs($, next)
   switch (verb) {
     case 'toggle':
-      await save({ ...p, isHidden: !p.isHidden })
-      return p.isHidden ? 'Band shown.' : 'Band hidden. `/band` shows it again.'
+      // Someone who can't see the band wants it back, not hidden.
+      if (!p.isHidden && !(await whyNotSeen($))) return usageCommand($, 'hide')
+      return usageCommand($, 'show')
     case 'show':
       await save({ ...p, isHidden: false })
-      return 'Band shown.'
+      return bandShown($)
     case 'hide':
       await save({ ...p, isHidden: true })
       return 'Band hidden. `/band` shows it again.'
@@ -1401,7 +1423,7 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
       return 'Settings pane opened.'
     case 'welcome':
       await update($, welcome, () => true)
-      return p.isHidden ? 'The band is hidden, so the welcome card has nowhere to show. Run `/band show` first.' : 'Welcome card shown.'
+      return p.isHidden ? 'The band is hidden, so the welcome card has nowhere to show. Run `/band show` first.' : (await whyNotSeen($)) ? bandShown($) : 'Welcome card shown.'
     case 'skills':
       await showPane($, SKILLS_PANE, 'Skills')
       return 'Skills pane opened.'
@@ -2708,6 +2730,7 @@ export const register: Register = on => {
       }
     }
     const pr = await getPrefs($)
+    lastDraw.set(e.surface, e.props.hasSurvey ? 'Claude Code is asking a short survey in its place. Answer or close the survey.' : e.props.isCollapsed ? FOLDED : undefined)
     if (u === null || !u.context || !u.limits || e.props.hasSurvey || pr.isHidden) return next(e)
 
     const s = await read($, stats)
@@ -3190,5 +3213,8 @@ export const register: Register = on => {
         </Box>
       </Box>
     )
+  }).catch(($, e, next) => {
+    lastDraw.set(e.surface, 'cockpit hit an error while drawing it. Restart Claude Code, and report it if it comes back.')
+    return next(e)
   })
 }
