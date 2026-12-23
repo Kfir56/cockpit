@@ -5,7 +5,7 @@ All notable changes to cockpit. Format follows [Keep a Changelog](https://keepac
 ## 0.32.0
 
 ### Added
-- **Did Claude really test it?** After a code change, the Changes chip says `not tested`, `tests passed` or `tests failed`. It reads the commands Claude ran, not what Claude says. A new edit makes an old pass `not tested` again, and a failure hidden by a pipe (`npm test | tail`) still shows as failed when the output names it.
+- **Did Claude really test it?** After a code change, the band says `not tested`, `tests passed` or `tests failed`. It reads the commands Claude ran, not what Claude says. A new edit makes an old pass `not tested` again, and a failure hidden by a pipe (`npm test | tail`) still shows as failed when the output names it.
 - **What each helper agent uses**: `/band agents` now also lists its model, thinking level, tokens, share of its context and estimated cost.
 
 ### Changed

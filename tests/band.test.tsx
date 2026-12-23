@@ -527,7 +527,7 @@ test('after a turn edits files, a chip opens what changed', async ($, on) => {
   await $.tool.call({ tool: 'Edit', file_path: '/repo/src/app.ts', old_string: 'a', new_string: 'b' })
   await $.turn.complete({ turnId: 't1', durationMs: 5000, reason: 'answer', answer: 'done', isAborted: false })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect((await ui.find({ type: 'Button', key: 'changes' }))?.props.label).toBe('Changed 1 file +7 −2 · not tested')
+  expect((await ui.find({ type: 'Button', key: 'changes' }))?.props.label).toBe('Changed 1 file +7 −2')
   await ui.unmount()
   const p = await pane($, 'usage-changes')
   await p.press({ key: 'chg-review' })
@@ -535,7 +535,7 @@ test('after a turn edits files, a chip opens what changed', async ($, on) => {
   await p.unmount()
 })
 
-test('the Changes chip says what the last test run showed, and a new edit makes it old', async ($, on) => {
+test('beside Changes, the band says what the last test run showed, and a new edit makes it old', async ($, on) => {
   let answer: unknown = { result: {} }
   stubEngine(on, { toolCall: () => answer })
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
@@ -548,11 +548,11 @@ test('the Changes chip says what the last test run showed, and a new edit makes 
     await $.turn.start({ text: 'go', turnId })
     await work()
     await $.turn.complete({ turnId, durationMs: 5000, reason: 'answer', answer: 'All tests pass', isAborted: false })
-    return (await ui.find({ type: 'Button', key: 'changes' }))?.props.label
+    return (await ui.find({ type: 'Button', key: 'tested' }))?.props.label
   }
-  expect(await chip('t1', async () => { await edit(); await run({ result: { stdout: '1 failed, 5 passed' } }) })).toMatch(/tests failed$/)
-  expect(await chip('t2', async () => { await edit(); await run({ result: { stdout: '6 passed' } }) })).toMatch(/tests passed$/)
-  expect(await chip('t3', async () => { await run({ result: { stdout: '6 passed' } }); await edit() })).toMatch(/not tested$/)
+  expect(await chip('t1', async () => { await edit(); await run({ result: { stdout: '1 failed, 5 passed' } }) })).toBe('tests failed')
+  expect(await chip('t2', async () => { await edit(); await run({ result: { stdout: '6 passed' } }) })).toBe('tests passed')
+  expect(await chip('t3', async () => { await run({ result: { stdout: '6 passed' } }); await edit() })).toBe('not tested')
   await ui.unmount()
 })
 

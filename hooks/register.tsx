@@ -2786,9 +2786,7 @@ export const register: Register = on => {
       const minus = changed.reduce((a, c) => a + (c.removed ?? 0), 0)
       const files = `${changed.length} file${changed.length === 1 ? '' : 's'}`
       const test = changed.some(c => isCode(c.path)) ? await read($, tested) : null
-      // On a thin band only a failure is worth the room.
-      const note = test && (isWide || test === 'failed') ? ` · ${TESTED_SHORT[test]}` : ''
-      const label = `Changed ${files}${plus || minus ? ` +${plus} −${minus}` : ''}${note}`
+      const label = `Changed ${files}${plus || minus ? ` +${plus} −${minus}` : ''}`
       add(
         1,
         3,
@@ -2798,10 +2796,11 @@ export const register: Register = on => {
           <Text size="caption" weight={strong}>{files}</Text>
           {plus || minus ? <Text size="caption" tabular color="success">{` +${plus}`}</Text> : null}
           {plus || minus ? <Text size="caption" tabular color="error">{` −${minus}`}</Text> : null}
-          {note ? <Text size="caption" color={test === 'failed' ? 'error' : undefined} dimColor={test !== 'failed'}>{note}</Text> : null}
         </Button>,
         'changes',
       )
+      // Its own chip, so on a full band it gives way before the model or the cost. A failure does not.
+      if (test) add(1, test === 'failed' ? 3 : 8, TESTED_SHORT[test], smallButton({ Text, Button }, 'tested', TESTED_SHORT[test], () => void $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' }), test === 'failed' ? { color: 'error' } : { dimColor: true }), 'tested')
     }
     if (shows('model') && mdl) {
       const eff = await read($, effortNow)
@@ -2892,7 +2891,9 @@ export const register: Register = on => {
       ordered.filter(it => (it.group === 0) === (side === 'left') && kept.has(it.key)).map(it => it.node)
     // What did not fit: a second row, or behind a +N button that unfolds them here.
     const moreShown = await read($, moreOpen)
-    const dropped = items.filter(it => !kept.has(it.key)).sort((a, b) => a.prio - b.prio)
+    const left = items.filter(it => !kept.has(it.key)).sort((a, b) => a.prio - b.prio)
+    // "not tested" alone is not worth a second row.
+    const dropped = left.length === 1 && left[0]!.key === 'tested' ? [] : left
     const overflow = dropped.length
       ? pr.rows >= 2
         ? (
