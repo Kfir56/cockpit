@@ -3,6 +3,7 @@
 
 import type { SkillEntry } from '../types'
 import { readKind } from './fit'
+import { installsOf } from './popular'
 
 export type Suggestion = { kind: 'skill' | 'connector'; name: string; score: number }
 
@@ -65,7 +66,13 @@ const INTENTS: [ask: RegExp, skill: RegExp][] = [
   [/\b(?:(?:user|customer) (?:interviews?|research|feedback)|usability (?:tests?|study))\b|ראיונות (?:עם )?משתמשים/i, /synthes|user-research/],
   [/\b(?:worktrees?|(?:two|several|separate|multiple) branches|at the same time)\b/i, /worktree/],
   [/\b(?:microcopy|better (?:copy|wording)|(?:what|how) should (?:the|this) [\w ]{1,25} say|re?phrase)\b|\berror message\b.*\b(?:confusing|unclear|copy|wording)\b|ניסוח/i, /ux-copy|microcopy/],
-  [/\b(?:mock-?ups?|wireframes?|figma|(?:screen|page|this) design)\b/i, /design-critique|figma/],
+  [/\b(?:design|redesign|restyle|build|create|make)\b[^.\n]{0,25}\b(?:landing page|home ?page|website|web page|portfolio)\b|\b(?:redesign|restyle)\b[^.\n]{0,25}\b(?:page|screen|ui|site|app)\b|\bmake\b[^.\n]{0,30}\b(?:look (?:better|nicer|good|modern|professional|more)|prettier|beautiful)\b|(?:תעצב|עיצוב)[^.\n]{0,15}(?:דף|אתר|מסך)|(?:תבנה|תעשה)[^.\n]{0,8}(?:דף נחיתה|אתר)/i, /frontend-design|web-design|ui-design/],
+  [/\bclaude\.md\b/i, /claude-md/],
+  [/\b(?:e2e|end[- ]to[- ]end|browser|playwright) tests?\b|\bplaywright\b/i, /playwright|e2e|webapp-testing/],
+  [/\bstripe\b/i, /stripe/],
+  [/\bsentry\b/i, /sentry/],
+  [/\bfigma\b/i, /figma/],
+  [/\b(?:mock-?ups?|wireframes?|(?:screen|page|this) design)\b/i, /design-critique/],
   [/\b(?:newsletter|(?:email|welcome) (?:series|sequence|campaign)|drip campaign)\b|ניוזלטר/i, /email-sequence|newsletter/],
   [/\b(?:deep research|(?:do|run) (?:some |a )?research|research (?:the|what|which|how|best)\b)|מחקר על/i, /deep-research/],
   [/\b(?:create|make|write|build)\b[^.\n]{0,15}\bskill\b(?! (?:page|list|level|section|tree))/i, /skill-creator|writing-skills/],
@@ -73,8 +80,22 @@ const INTENTS: [ask: RegExp, skill: RegExp][] = [
   [/\b(?:write|draft|send|prepare)\b[^.\n]{0,20}\b(?:update|status|report)\b[^.\n]{0,12}\bfor (?:the |my |our )?(?:managers?|leadership|stakeholders?|boss|team)\b/i, /stakeholder|status-update/],
 ]
 
+/** The draft without links and paths, which are full of words nobody asked about. */
+const ownText = (text: string) => text.replace(/https?:\/\/\S+|\S*[\\/]\S*[\\/]\S*/g, ' ')
+
+/** The skill names a draft calls for, one pattern per kind of task in it. */
+export function askedSkills(draft: string): RegExp[] {
+  const own = ownText(draft.trim())
+  const asked = INTENTS.filter(([ask]) => ask.test(own)).map(([, skill]) => skill)
+  // "Retry if it fails" and "watch for errors" are not bug reports.
+  if (readKind(own.replace(/\b(?:if|until|unless|in case)\b[^.,\n]{0,25}\b(?:fail\w*|errors?)|\bfor (?:any )?(?:errors?|bugs?|failures?)\b|\bbug ?fix(?:es)?\b/gi, ' ')).isBug) asked.push(DEBUG)
+  return asked
+}
+
 /** What a skill that fits the kind of task scores: more than a few shared words. */
 const INTENT_SCORE = 5
+/** From this many installs, a skill ranks like one the person already uses. */
+const WIDELY_USED = 100_000
 
 /** Lowercase words of 3+ letters in any alphabet (2+ in Hebrew), stop words out. */
 export const words = (text: string) =>
@@ -114,8 +135,8 @@ export function suggest(
 ): Suggestion[] {
   const text = draft.trim()
   if (text.length < 12 || text.startsWith('/')) return []
-  // Links and paths are full of words nobody asked about; "notes.pdf" says pdf, not notes.
-  const own = text.replace(/https?:\/\/\S+|\S*[\\/]\S*[\\/]\S*/g, ' ')
+  // "notes.pdf" says pdf, not notes.
+  const own = ownText(text)
   const ws = new Set(words(own.replace(/[\w-]+\.(?=[a-z]{2,4}\b)/gi, '')))
   // A long prompt shares words with any description by chance.
   const extra = Math.floor(ws.size / 10)
@@ -123,9 +144,7 @@ export function suggest(
 
   const idx = indexOf(skills)
   const common = Math.max(3, skills.length * 0.12)
-  const asked = INTENTS.filter(([ask]) => ask.test(own)).map(([, skill]) => skill)
-  // "Retry if it fails" and "watch for errors" are not bug reports.
-  if (readKind(own.replace(/\b(?:if|until|unless|in case)\b[^.,\n]{0,25}\b(?:fail\w*|errors?)|\bfor (?:any )?(?:errors?|bugs?|failures?)\b|\bbug ?fix(?:es)?\b/gi, ' ')).isBug) asked.push(DEBUG)
+  const asked = askedSkills(text)
   const skillHits: Suggestion[] = []
   for (const d of idx.docs) {
     let score = 0
@@ -149,9 +168,10 @@ export function suggest(
     const name = d.skill.name.split(':').pop()!
     const isMadeFor = asked.some(re => re.test(name))
     if (isMadeFor) score += INTENT_SCORE
-    if (isMadeFor || nameHits >= 2 || nameHits + descHits >= (nameHits ? 2 : 3) + extra + Math.floor(d.desc.size / 25)) skillHits.push({ kind: 'skill', name: d.skill.name, score: score + (used.includes(d.skill.name) ? 1 : 0) })
+    if (isMadeFor || nameHits >= 2 || nameHits + descHits >= (nameHits ? 2 : 3) + extra + Math.floor(d.desc.size / 25)) skillHits.push({ kind: 'skill', name: d.skill.name, score: score + (used.includes(d.skill.name) || installsOf(d.skill.plugin) >= WIDELY_USED ? 1 : 0) })
   }
-  skillHits.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name))
+  const installs = new Map(skills.map(s => [s.name, installsOf(s.plugin)]))
+  skillHits.sort((a, b) => b.score - a.score || installs.get(b.name)! - installs.get(a.name)! || a.name.localeCompare(b.name))
 
   const connHits: Suggestion[] = []
   for (const name of connectors) {

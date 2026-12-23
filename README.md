@@ -170,7 +170,8 @@ Every chip can be turned off with `/band off <chip>`.
 <details>
 <summary><b>While you type</b> (no model calls and no tokens, except when you click Improve)</summary>
 
-- **💡 Suggestions**: skills and connectors that fit the prompt. Click one to put it in front of your text.
+- **💡 Suggestions**: skills and connectors that fit the prompt. Click one to put it in front of your text. Among skills that fit equally well, widely used ones come first.
+- **Popular plugins**: when nothing you have fits the task and a widely used plugin does, one line offers it, with its number of installs. **Install** asks once more and then adds it from Anthropic's official list; **✕** stops offering it. The counts are a copy of [Anthropic's public install numbers](https://github.com/anthropics/claude-plugins-official/tree/stats/stats) from 18 December 2026.
 - **✎ Tips**: one short tip that fits the task (a bug, a new feature, tests, a review...), based on Anthropic's Claude Code guides, and a button that adds a ready sentence such as "Write a failing test that reproduces it, then fix it." Clear prompts get no tip. Tips are in English and Hebrew.
 - **🧠 Model and thinking**: a fit for the prompt (Haiku for quick questions, Sonnet for everyday work and bug fixes, Opus for hard or long jobs), judged on the whole prompt, with a button that switches the session to it. It stays quiet on Fable, and in a long chat it does not offer a cheaper model. It reads English, Hebrew, Arabic, Russian, Spanish, French, German, Portuguese, Chinese, Japanese and Korean, skips pasted code and logs, and says nothing when it is unsure.
 - **Improve this prompt**: rewrites what you typed to fit the model and thinking level you are on, with Undo. It runs only when you click it, and uses a little of your limit (one small Haiku call).

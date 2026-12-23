@@ -2,6 +2,15 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.29.0
+
+### Added
+- **Popular plugins you lack**: when nothing you have fits the task and a widely used plugin does, one line offers it with its number of installs. Install asks once more first; ✕ stops offering that plugin. Turn it off in Settings, under While you type.
+
+### Changed
+- Popular skills you have but never used now rank as high as the ones you use, when they fit the prompt. The fit still comes first.
+- More prompts find a skill: designing a page, CLAUDE.md, browser tests, Figma, Stripe and Sentry.
+
 ## 0.28.4
 
 ### Fixed

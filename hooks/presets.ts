@@ -40,6 +40,7 @@ export const V060_DEFAULTS: Prefs = Object.freeze({
   ctxAlert: 85,
   limitAlert: 90,
   suggest: true,
+  popular: true,
   promptHints: true,
   celebrate: false,
   breakReminder: false,
