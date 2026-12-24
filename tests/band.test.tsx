@@ -2923,7 +2923,7 @@ test('the automatic model names the request, and a model picked by hand pauses i
   const sent: unknown[] = []
   stubEngine(on, { store: { prefs: { ...DEFAULT_PREFS, autoModel: true } }, context: { percent: 5, tokens: 10_000, window: 200_000 } })
   on('prompt.submit', (_, e) => ({ text: e.text }))
-  on('turn.step', async function* (_, e) { sent.push([e.model, e.effort]); return { turnId: e.turnId, index: e.index } })
+  on('turn.step', async function* (_, e) { sent.push([e.model, e.effort]); return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn', usage: null } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ask = async () => {
     await $.prompt.submit({ text: 'what is a closure in javascript?' })
