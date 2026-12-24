@@ -2985,17 +2985,19 @@ export const register: Register = on => {
     let items: Item[] = []
     // A terminal draws one cell per letter; the app's caption face is narrower.
     const add = (group: Item['group'], prio: number, text: string, node: RenderChildren, key: string, needsYou = false, title?: string) => {
-      const cells = isTerminal ? text.length + 2 : Math.ceil(text.length * 0.8) + 2
-      // A frame adds two borders and two spaces; the name moves up onto it.
-      const framed = isFramed && title ? (
-        <Box key={`frame-${key}`} borderStyle="round" borderColor={color(th, 'track', e.surface)} paddingX={1} flexShrink={0}>
-          <Box position="relative" minWidth={title.length + 1}>
-            {node}
-            <Box position="absolute" top={-1} left={0}><Text size="caption" dimColor>{` ${title} `}</Text></Box>
-          </Box>
+      if (!isFramed) {
+        items.push({ key, group, prio, cells: isTerminal ? text.length + 2 : Math.ceil(text.length * 0.8) + 2, node, needsYou })
+        return
+      }
+      // The name moves up onto the frame, painted over its top edge; what has no frame sits level with the text inside the others.
+      const inner = title ? Math.max(title.length + 2, text.startsWith(title) ? text.length - title.length - 1 : text.length) : text.length
+      const framed = title ? (
+        <Box key={`frame-${key}`} position="relative" flexShrink={0}>
+          <Box borderStyle="round" borderColor={color(th, 'track', e.surface)} paddingX={1} minWidth={title.length + 5}>{node}</Box>
+          <Box position="absolute" top={0} left={1}><Text size="caption" dimColor>{` ${title} `}</Text></Box>
         </Box>
-      ) : node
-      items.push({ key, group, prio, cells: isFramed && title ? cells + 3 : cells, node: framed, needsYou })
+      ) : <Box key={`level-${key}`} height={3} paddingY={1} flexShrink={0}>{node}</Box>
+      items.push({ key, group, prio, cells: inner + (title ? 6 : 2), node: framed, needsYou })
     }
     const isLow = (pct?: number) => pct != null && clamp(pct) >= pr.warnAt
     // What a meter and its figure take, for the width estimate.
@@ -3007,7 +3009,7 @@ export const register: Register = on => {
     const isRows = style === 'rows'
     const lines: RenderChildren[] = []
     // What a dashboard bar may take beside its label, figure and note.
-    const longW = Math.max(12, Math.min(60, (e.props.bodyColumns ?? 120) - 42))
+    const longW = Math.max(12, Math.min(60, (e.props.bodyColumns ?? 120) - 48))
     const dashLine = (key: string, label: string, raw: number, quiet?: string, extra?: string, clock?: number, isEstimate?: boolean) => {
       const pct = clamp(raw)
       return (
@@ -3015,7 +3017,8 @@ export const register: Register = on => {
           <Box width={8} flexShrink={0}><Text size="caption" dimColor>{label}</Text></Box>
           {clock == null ? themedBar({ Box, Text }, th, e.surface, pct, longW, pr) : clockBar({ Box, Text }, th, e.surface, pct, longW, pr, clock)}
           <Box width={5} flexShrink={0} justifyContent="flex-end"><Text size="caption" weight={strong} tabular color={figureColor(th, pct, e.surface, pr)}>{`${isEstimate ? '~' : ''}${pct}%`}</Text></Box>
-          {extra ? <Text size="caption" color={hue('warn')} tabular wrap="truncate">{extra}</Text> : quiet ? <Text size="caption" dimColor tabular wrap="truncate">{quiet}</Text> : null}
+          {extra ? <Text size="caption" color={hue('warn')} tabular>{extra}</Text> : null}
+          {quiet ? <Text size="caption" dimColor tabular wrap="truncate">{quiet}</Text> : null}
         </Box>
       )
     }
@@ -3032,7 +3035,7 @@ export const register: Register = on => {
       for (const x of u.limits) {
         const mins = etaOf(x)
         const ahead = aheadOfClock(x, t)
-        const warn = mins != null ? `${warnSign}${isFuel ? 'empty' : 'full'} in ~${span(mins)}` : ahead != null ? `${ahead}% ahead` : undefined
+        const warn = mins != null ? `${warnSign}${isFuel ? 'empty' : 'full'} in ~${span(mins)}` : ahead != null ? (isFuel ? `${ahead}% too fast` : `${ahead}% ahead`) : undefined
         // Short labels and thinner windows keep the reset time in the details card.
         const resets = x.resetsAt && !pr.compact && isWide ? `${isFuel ? 'refills' : 'resets'} ${span(minsUntil(Date.parse(x.resetsAt), t))}` : undefined
         const label = short(LABELS[x.kind] ?? x.kind)
@@ -3053,7 +3056,8 @@ export const register: Register = on => {
         }))
       add(
         1,
-        1,
+        // The newer styles take more room, so there the warning goes in before anything can push it out.
+        style === 'classic' ? 1 : 0,
         label + ' ✕',
         <Box key="risk" flexDirection="row" alignItems="center" gap="xs" flexShrink={0}>
           <Text size="caption" weight="semibold" color="error">{label}</Text>
@@ -3285,7 +3289,7 @@ export const register: Register = on => {
     const flightRow = isFlying ? (
       <Box key="flight" flexDirection="row" gap="xs" alignItems="center">
         <Text size="caption" dimColor>{short('Context')}</Text>
-        {flightLine({ Box, Text }, th, e.surface, ctxPct, isTerminal ? budget - short('Context').length - 6 : 20, pr)}
+        {flightLine({ Box, Text }, th, e.surface, ctxPct, isTerminal ? Math.max(10, (e.props.bodyColumns ?? 120) - short('Context').length - flown.length - 5) : 20, pr)}
         <Text size="caption" weight={strong} tabular color={figureColor(th, ctxPct, e.surface, pr)}>{flown}</Text>
       </Box>
     ) : null

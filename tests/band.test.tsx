@@ -2308,6 +2308,18 @@ for (const style of STYLE_NAMES) {
   })
 }
 
+test('Instruments keeps a risk warning on screen and Instruments names its frames', async ($, on) => {
+  const live: Record<string, unknown> = { welcomed: true, prefs: { style: 'panel', off: [], preset: 'everything' } }
+  stubEngine(on, { live })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'Bash', command: 'git push --force' })
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await ui.find({ type: 'Button', key: 'more' })).not.toBe(undefined)
+  expect(await ui.find({ type: 'Button', key: 'risk-dismiss' })).not.toBe(undefined)
+  for (const name of [' Context ', ' 5h ', ' Risk ']) expect(await ui.find({ type: 'Text', text: name })).not.toBe(undefined)
+  await ui.unmount()
+})
+
 test('the Quiet style shows only what needs you, and still watches limits whose chip is off', async ($, on) => {
   stubEngine(on, { store: { prefs: { style: 'quiet', off: ['limits', 'context', 'risk'] } } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
