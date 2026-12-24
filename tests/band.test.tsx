@@ -3,6 +3,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import { PRESETS, V060_DEFAULTS, applyPreset } from '../hooks/presets'
 import { CHIPS, CHIP_HELP, CHIP_ORDER, DEFAULT_PREFS, normalizePrefs } from '../hooks/prefs'
 import { THEMES, THEME_NAMES, color } from '../hooks/theme'
+import { STYLE_HELP, STYLE_NAMES } from '../hooks/styles'
 import { COCKPIT_VERSION, claudeUrl, updateSteps } from '../hooks/updates'
 
 const BAND = {
@@ -1948,7 +1949,7 @@ test('picking a theme in Settings saves it', async ($, on) => {
   p = await pane($, 'usage-settings')
   expect((await p.find({ type: 'Button', key: 'theme-calm' }))?.props.label).toBe('● Ocean')
   // the folded Look header names the theme, so it can be found without unfolding
-  expect(await p.find({ type: 'Text', text: 'theme: Ocean, two rows, full labels' })).not.toBe(undefined)
+  expect(await p.find({ type: 'Text', text: 'Classic style, theme: Ocean, two rows, full labels' })).not.toBe(undefined)
   // one line per theme, each in its own colours
   const colours = async (v: RegExp) => (await p.findAll({ type: 'Text', text: v })).map(x => x.props.color)
   expect(await colours(/^30%$/)).toEqual(THEME_NAMES.map(() => undefined))
@@ -2281,6 +2282,62 @@ test('Custom swaps the list for a field in the same place, and ✕ swaps back', 
   await p.press({ key: 'set-breakmin-cancel' })
   expect(await p.find({ type: 'Select', key: 'set-breakmin' })).toBeDefined()
   await p.unmount()
+})
+
+test('every style draws the context, the limits and the model on every surface', async ($, on) => {
+  const live: Record<string, unknown> = { welcomed: true, prefs: { style: 'classic' } }
+  stubEngine(on, { live })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  for (const style of STYLE_NAMES) {
+    await $.command.run({ command: 'band', args: 'settings look' })
+    const p = await pane($, 'usage-settings')
+    if (!(await p.find({ type: 'Button', key: `set-style-${style}` }))) await p.press({ key: 'grp-look' })
+    await p.press({ key: `set-style-${style}` })
+    expect((live.prefs as { style: string }).style).toBe(style)
+    expect(await p.find({ type: 'Text', text: new RegExp(STYLE_HELP[style].slice(0, 20)) })).not.toBe(undefined)
+    await p.unmount()
+    for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
+      for (const bodyColumns of [40, 80, 120]) {
+        const ui = await $.ui.mount({ ...BAND, surface, props: { ...BAND.props, bodyColumns } })
+        const all = (await ui.findAll({ type: 'Text' })).map(x => x.text).join(' ')
+        if (style === 'quiet') expect(all).toContain('All clear')
+        else expect(all).toContain(style === 'fuel' ? '69% left' : '31%')
+        expect(all).toContain(style === 'quiet' ? 'resets in' : style === 'fuel' ? '60% left' : '40%')
+        expect((await ui.find({ type: 'Button', key: 'toggle' }))?.props.label).toBe('▸')
+        await ui.unmount()
+      }
+    }
+  }
+})
+
+test('the Quiet style shows only what needs you, and still watches limits whose chip is off', async ($, on) => {
+  stubEngine(on, { store: { prefs: { style: 'quiet', off: ['limits', 'context', 'risk'] } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  let ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: '31%' })).toBe(undefined)
+  await ui.unmount()
+  USAGE.rateLimits[0].percentUsed = 90
+  try {
+    await $.session.measure({ ...USAGE, changed: ['rateLimits'] } as never)
+    ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    const all = (await ui.findAll({ type: 'Text' })).map(x => x.text).join(' ')
+    expect(all).toContain('90%')
+    expect(all).not.toContain('All clear')
+    expect(all).not.toContain('31%')
+    await ui.unmount()
+  } finally {
+    USAGE.rateLimits[0].percentUsed = 40
+  }
+})
+
+test("another mod's row above the prompt is left to that mod", async ($, on) => {
+  stubEngine(on)
+  on('ui.render', { component: 'AbovePrompt', plugin: 'deck' }, () => ({ type: 'Text', props: {}, children: ['deck row'] }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, plugin: 'deck', surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: 'Context' })).toBe(undefined)
+  expect(await ui.find({ type: 'Text', text: 'deck row' })).not.toBe(undefined)
+  await ui.unmount()
 })
 
 test('a theme colours Settings, the details card and the model chip, not just the meters', async ($, on) => {

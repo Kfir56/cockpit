@@ -109,8 +109,11 @@ export const DEFAULT_PREFS: Prefs = {
   modelHint: true,
   preset: 'balanced',
   theme: 'default',
+  style: 'classic',
   custom: null,
 }
+
+const STYLES: Prefs['style'][] = ['classic', 'flight', 'quiet', 'rows', 'panel', 'fuel', 'dots', 'blocks']
 
 /** Settings back to defaults. Pinned skills and hidden modes stay unless `all`. */
 export function resetPrefs(p: Prefs, all: boolean): Prefs {
@@ -165,6 +168,7 @@ export function normalizePrefs(raw: unknown, d: Prefs = DEFAULT_PREFS): Prefs {
     modelHint: bool(r.modelHint, d.modelHint),
     preset: r.preset === 'minimal' || r.preset === 'balanced' || r.preset === 'everything' ? r.preset : 'custom',
     theme: r.theme === 'calm' || r.theme === 'teal' || r.theme === 'grape' || r.theme === 'mono' ? r.theme : 'default',  // a saved 'contrast' (removed in 0.13.1) reads as Claude
+    style: STYLES.find(s => s === r.style) ?? 'classic',
     custom: r.custom && typeof r.custom === 'object' ? readLook(r.custom, d) : null,
   }
 }

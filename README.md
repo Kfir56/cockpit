@@ -128,8 +128,8 @@ thinking level that fit, with one click to switch, and a button that improves yo
 <tr>
 <td valign="top">
 
-### 🎨 Presets and themes
-Minimal, Balanced or Everything, and five colour themes (Claude, Ocean, Teal, Grape, Mono)
+### 🎨 Presets, styles and themes
+Minimal, Balanced or Everything, eight styles for the band (Flight path, Quiet, Dashboard, Instruments…), and five colour themes (Claude, Ocean, Teal, Grape, Mono)
 that follow light and dark mode.
 
 </td>
@@ -222,7 +222,24 @@ If you change something, the preset reads **Custom**. Try another preset and coc
 
 If you used cockpit before, your band stays exactly as it was and shows **Custom**. Presets only
 touch the chips, the second row, the details card sections and the typing helpers. Alerts,
-budget, risk list, short labels, meters, theme and pins stay as you set them.
+budget, risk list, short labels, meters, style, theme and pins stay as you set them.
+
+## ✈️ Styles
+
+Settings, Look. A style changes the shape of the band; the theme colours it, so any two go together. Each line in Settings shows a sample.
+
+| Style | What you see |
+| --- | --- |
+| Classic | Thin meters on one line. The default. |
+| Flight path | A plane flies along a line as the context fills; the end of the line is full. Takes one more line. |
+| Quiet | "All clear", and a figure only when it needs you. It always watches context, limits and risky commands, also when their chips are off. |
+| Dashboard | Context and each limit on a line of its own, with long bars lined up. |
+| Instruments | A frame around every chip in a terminal, round dials in the app. |
+| Fuel gauge | What is left instead of what is used, from F (full) down to E (empty). |
+| Dots | Eight dots that fill up. |
+| Blocks | Thick, solid meters. |
+
+On Flight path and Dashboard, the upright mark on a limit is the clock: a bar past it uses the limit faster than time passes. In a very thin window Flight path, Dashboard and Instruments draw as Classic. The first two also do so with meter bars off. In a terminal, Instruments keeps one row of frames and folds the rest behind `+N more`.
 
 ## 🎨 Themes
 
@@ -260,13 +277,13 @@ Below that, six folded groups for the finer settings. One is open at a time, and
 - **Alerts**: popups when context or limits pass a percent you pick, after a long stretch without a break, or for a new record, and a daily budget. **Compact by itself at** (off by default) shrinks the conversation to a summary after a reply once context passes the percent you pick, like `/compact`. It waits while Claude or a helper agent is working. **Helper agents alert at** ($2 by default) pops up while helper agents still work, once together they pass that amount at API prices, and again each time it doubles. **Repeat my rules after compacting** (on by default) tells Claude again what you said not to do, such as "don't touch config.json". It finds rules in English and Hebrew by their wording, so it can miss one; `/band rules` shows what it found. The rules are kept only while the chat is open, never saved: a chat you reopen later starts without them.
 - **Risky commands**: which risky actions to warn about. **Ask me before these run** (off by default) makes Claude wait for your OK before a risky command runs, even in modes that skip permissions. In a terminal, a line above the question names the risk, though Claude Code sometimes hides that line. In runs with nobody to ask, such as `claude -p`, the command is refused. It is a safety net, not a wall: a command written to hide what it does can get past it.
 - **While you type**: suggestions, prompt tips, model and thinking suggestions, and how many to show.
-- **Look**: the colour theme, a second row or `+N more`, short labels, meter bars, when meters turn orange and red, which sections the details card shows, and which modes to show.
+- **Look**: the band's style, the colour theme, a second row or `+N more`, short labels, meter bars, when meters turn orange and red, which sections the details card shows, and which modes to show.
 - **Skills**: one list, each skill once, with where it comes from (your setup, or pinned by you). Each skill has two buttons. **On / Off in this session** changes only the chat you are in, from your next message, and keeps the pin. **Pin for every session / Remove pin** decides what new sessions load. A skill your CLAUDE.md or a plugin asks for can be turned off for this session only; to stop it for good, change your CLAUDE.md or that plugin. Type in **Add a skill** to find more.
 - **Your setup**: **Copy my setup** turns your look, chips and alerts into one line of text; paste it under **Use a setup** on another computer, or send it to a teammate. Pinned skills and risk warnings are never part of it, so someone else's setup can't change those.
 
 Every number (alert percents, budget, Break after, how many skills and connectors) offers ready values plus **Custom…**, which opens a field for your own number.
 
-Back to defaults and `/band reset` return to Balanced and to the Claude theme. Pinned skills and hidden modes stay.
+Back to defaults and `/band reset` return to Balanced, the Classic style and the Claude theme. Pinned skills and hidden modes stay.
 
 </details>
 

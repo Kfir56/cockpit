@@ -2,6 +2,13 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.36.0
+
+### Added
+- **Eight styles for the band.** Pick one in Settings, Look; each line shows a sample. Classic is the look you know and stays the default. The new ones: **Flight path** (a plane flies along a line as the context fills), **Quiet** ("All clear" until something needs you), **Dashboard** (context and each limit on a line of its own, with long bars lined up), **Instruments** (framed chips in a terminal, round dials in the app), **Fuel gauge** (what is left instead of what is used), **Dots** and **Blocks**.
+- Flight path and Dashboard mark the clock on the limits: a bar past the mark uses the limit faster than time passes.
+- Styles work with every colour theme, and "Copy my setup" carries yours along.
+
 ## 0.35.2
 
 ### Fixed

@@ -20,16 +20,21 @@ export function weekForecast(l: Limit, t: number): number | undefined {
 
 const WINDOW_MIN: Record<string, number> = { five_hour: 300, seven_day: WEEK_MIN }
 
+/** How much of a limit's window has passed, in percent. */
+export function windowGone(l: Limit, t: number): number | undefined {
+  const size = WINDOW_MIN[l.kind]
+  const left = l.resetsAt ? (Date.parse(l.resetsAt) - t) / 60000 : NaN
+  return size && left > 0 ? Math.max(0, ((size - left) / size) * 100) : undefined
+}
+
 /**
  * Points of a limit used beyond an even pace: 40% used with 30% of the window
  * gone is 10. Undefined under 10, and in the first tenth of the window, where
  * one prompt already looks fast.
  */
 export function aheadOfClock(l: Limit, t: number): number | undefined {
-  const size = WINDOW_MIN[l.kind]
-  const left = l.resetsAt ? (Date.parse(l.resetsAt) - t) / 60000 : NaN
-  if (!size || !(left > 0)) return undefined
-  const gone = ((size - left) / size) * 100
+  const gone = windowGone(l, t)
+  if (gone == null) return undefined
   const ahead = Math.round(l.percent - gone)
   return gone >= 10 && l.percent < 100 && ahead >= 10 ? ahead : undefined
 }

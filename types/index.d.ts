@@ -96,6 +96,8 @@ export type Prefs = {
   preset: 'minimal' | 'balanced' | 'everything' | 'custom'
   /** Colour theme for the whole mod (band, details card, Settings, panes); red always means danger. */
   theme: 'default' | 'calm' | 'teal' | 'grape' | 'mono'
+  /** The shape of the band: how its meters draw and what it shows. The theme colours it. */
+  style: 'classic' | 'flight' | 'quiet' | 'rows' | 'panel' | 'fuel' | 'dots' | 'blocks'
   /** Your own arrangement, kept when a preset replaces it, so Custom brings it back. */
   custom: CustomLook | null
 }
