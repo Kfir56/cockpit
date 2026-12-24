@@ -3,11 +3,13 @@ import type { EngineInterface, Register, RenderChildren, SessionMeasureInput, Se
 
 import { applyCustom, applyPreset, startingPrefs, withPatch, type PresetName } from './presets'
 import { CARD_LABELS, CARD_SECTIONS, CHIPS, CHIP_HELP, CHIP_ORDER, CHIP_SHORT, DEFAULT_PREFS, RISK_LABELS, normalizePrefs, resetPrefs } from './prefs'
-import { LEVELS, THEME_LABELS, THEME_NAMES, color, figureColor, roleFor } from './theme'
-import type { Levels, Role, ThemeName } from './theme'
+import { THEME_LABELS, THEME_NAMES, color, figureColor, roleFor } from './theme'
+import type { Role, ThemeName } from './theme'
+import { BAR_W, METER_W, clockBar, STYLE_HELP, STYLE_LABELS, STYLE_NAMES, flightLine, styledMeter, themedBar } from './styles'
+import type { StyleName } from './styles'
 import { fullOrder, moveChip, readSetup, setupText } from './setup'
 import { IMPROVE_MAX_CHARS, improveRequest } from './improve'
-import { aheadOfClock, weekForecast } from './pace'
+import { aheadOfClock, weekForecast, windowGone } from './pace'
 import { addSpend, insightsOf, weekEndsAt } from './insights'
 import { risksOf } from './risk'
 import { addRules, rulesNote, rulesOf } from './rules'
@@ -20,28 +22,6 @@ import { CHECK_EVERY_MS, CLAUDE, COCKPIT_LATEST_URL, COCKPIT_VERSION, MIN_CLAUDE
 import type { UpdatesSeen } from './updates'
 import type { AgentRow, AutoSkill, Banked, CardSection, FileChange, Todo } from '../types'
 import type { Chip, Day, DaySpend, Life, Lifetime, Limit, Pace, Prefs, Records, Stats, Usage } from '../types'
-
-// One meter bar, shared by the band and the theme preview in Settings.
-// A bar needs a fill even when the theme draws the role plain. A terminal draws a thin line in half cells, so
-// bars on neighbouring rows do not melt into one block and 70% is shorter than 90%. Only 100% has no empty part.
-const BAR_W = 5
-function themedBar({ Box, Text }: any, th: ThemeName, surface: string, pct: number, w = BAR_W, at: Levels = LEVELS) {
-  if (surface === 'terminal') {
-    const halves = pct ? Math.min(pct < 100 ? 2 * w - 2 : 2 * w, Math.max(1, Math.round((pct / 100) * 2 * w))) : 0
-    const n = Math.ceil(halves / 2)
-    return (
-      <Box flexDirection="row" flexShrink={0}>
-        {n ? <Text color={color(th, roleFor(pct, at), surface)}>{'━'.repeat(Math.floor(halves / 2)) + (halves % 2 ? '╸' : '')}</Text> : null}
-        {n < w ? <Text color={color(th, 'track', surface)}>{'━'.repeat(w - n)}</Text> : null}
-      </Box>
-    )
-  }
-  return (
-    <Box width={w} height={0.3} backgroundColor={color(th, 'track', surface)}>
-      {pct ? <Box width={`${pct}%`} height={0.3} backgroundColor={color(th, roleFor(pct, at), surface) ?? 'text'} /> : null}
-    </Box>
-  )
-}
 
 // A slim row above the prompt: usage meters, model, git, turn timer, what the
 // last turn changed, risk warnings, cache and cost. While typing it suggests
@@ -195,6 +175,7 @@ const smallButton = ({ Text, Button }: any, key: string, label: string, onPress:
 const emptyLine = (Text: any, key: string, text: string) => <Text key={key} size="caption" dimColor>{text}</Text>
 const usd = (n: number) => `$${n.toFixed(2)}`
 const minsUntil = (at: number, from: number) => Math.max(0, (at - from) / 60000)
+const svgOf = (elements: object) => (elements as { Svg?: unknown }).Svg
 const clamp = (v: number) => Math.min(100, Math.max(0, Math.round(v)))
 const sparkline = (xs: number[]) => xs.map(x => SPARK[Math.min(7, Math.floor((clamp(x) / 100) * 8))]).join('')
 const dayKey = (t: number) => {
@@ -2534,7 +2515,9 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'Pane', requestId: SETTINGS_PANE }, async ($, e) => {
-    const { Box, Text, Button, Select } = $.ui.resolve(e)
+    const elements = $.ui.resolve(e)
+    const { Box, Text, Button, Select, Input } = elements
+    const Svg = svgOf(elements)
     const p = await getPrefs($)
     const md = await read($, modes)
     const ev = await read($, env)
@@ -2547,7 +2530,7 @@ export const register: Register = on => {
     const query = typed.trim().toLowerCase()
     const canUndo = (await read($, undo)).length > 0
     const idle = await idleChips($, p, e.surface)
-    const { Input } = $.ui.resolve(e)
+    const isTerminal = e.surface === 'terminal'
     const set = (patch: (q: Prefs) => Partial<Prefs>) => () => void changePrefs($, q => withPatch(q, patch(q)))
     const flipIn = (list: string[], v: string) => (list.includes(v) ? list.filter(x => x !== v) : [...list, v])
 
@@ -2786,7 +2769,23 @@ export const register: Register = on => {
           p.suggest ? choose('maxconn', 'Connectors shown', p.maxConnectors, [0, 1, 2, 3], v => String(v), v => ({ maxConnectors: v }), { min: 0, max: 10 }) : null,
         ])}
 
-        {group('look', 'Look', `theme: ${THEME_LABELS[p.theme]}, ${p.rows >= 2 ? 'two rows' : 'one row'}, ${p.compact ? 'short' : 'full'} labels`, [
+        {group('look', 'Look', `${STYLE_LABELS[p.style]} style, theme: ${THEME_LABELS[p.theme]}, ${p.rows >= 2 ? 'two rows' : 'one row'}, ${p.compact ? 'short' : 'full'} labels`, [
+          <Box key="styles" flexDirection="column" gap="xs">
+            {STYLE_NAMES.map(n => (
+              <Box key={`style-line-${n}`} flexDirection="row" alignItems="center" columnGap="md">
+                <Box width={15} flexShrink={0}>{pill(`style-${n}`, STYLE_LABELS[n], p.style === n, set(() => ({ style: n })))}</Box>
+                {n === 'quiet'
+                  ? <Text size="caption" weight="medium"><Text color={sTint('good')}>● </Text>All clear</Text>
+                  : n === 'flight'
+                    ? <Box width={16} flexDirection="row">{flightLine({ Box, Text }, p.theme, e.surface, 41, 16, p)}</Box>
+                    : n === 'panel' && isTerminal
+                      ? <Box flexDirection="row"><Text dimColor>│ </Text>{styledMeter({ Box, Text }, n, p.theme, e.surface, 41, p)}<Text dimColor> │</Text></Box>
+                      : styledMeter({ Box, Text, Svg }, n, p.theme, e.surface, 41, p)}
+                {n === 'quiet' ? null : <Text size="caption" weight="medium" tabular>{n === 'fuel' ? '59% left' : '41%'}</Text>}
+              </Box>
+            ))}
+          </Box>,
+          note('style-help', `${STYLE_LABELS[p.style]}: ${STYLE_HELP[p.style]}`),
           <Box key="themes" flexDirection="column" gap="xs">
             {THEME_NAMES.map(n => (
               <Box key={`theme-line-${n}`} flexDirection="row" flexWrap="wrap" columnGap="md" alignItems="center">
@@ -2907,34 +2906,60 @@ export const register: Register = on => {
     const md = await read($, modes)
     const l = await read($, life)
     const t = (await read($, now)) || Date.now()
-    const { Box, Text, Button } = $.ui.resolve(e)
+    const elements = $.ui.resolve(e)
+    const { Box, Text, Button } = elements
+    // The terminal has no Svg.
+    const Svg = svgOf(elements)
     const isTerminal = e.surface === 'terminal'
     // A phone, or a very thin window: short labels, notes under their values, footer buttons that wrap.
     const isNarrow = (e.props.bodyColumns ?? 120) < 46
     // Extras beside a value (reset time, last prompt's cost) only where they push no chip out.
     const isWide = (e.props.bodyColumns ?? 120) >= 100
-    const shows = (c: Chip) => !pr.off.includes(c)
+    // In a very thin window the wide styles draw as Classic, and so does a flight without its meter bars.
+    const isLined = pr.style === 'flight' || pr.style === 'rows'
+    const style: StyleName = (isNarrow && (isLined || pr.style === 'panel')) || (isLined && pr.meters !== 'bar') ? 'classic' : pr.style
+    const isQuiet = style === 'quiet'
+    const isFuel = style === 'fuel'
+    // A frame around every chip, its name on the frame.
+    const isFramed = style === 'panel' && isTerminal
+    const isDials = style === 'panel' && !isTerminal
+    // "All clear" must hold for what matters most, so Quiet watches these also when their chips are off.
+    const shows = (c: Chip) => (isQuiet && (c === 'context' || c === 'limits' || c === 'risk')) || !pr.off.includes(c)
 
     // Sizes are text cells on every surface.
     const th: ThemeName = pr.theme
     const hue = (r: Role) => color(th, r, e.surface)
     const strong = 'medium' as const
-    const bar = (pct: number, w?: number) => themedBar({ Box, Text }, th, e.surface, pct, w, pr)
 
     // Many terminals draw ⚠ two cells wide, over the space after it.
     const warnSign = isTerminal ? '⚠  ' : '⚠ '
-    const meter = (key: string, label: string, raw?: number, extra?: string, quiet?: string, isEstimate?: boolean) => {
+    const meter = (key: string, label: string, raw?: number, extra?: string, quiet?: string, isEstimate?: boolean, clock?: number) => {
       const pct = raw == null ? undefined : clamp(raw)
-      const showBar = pr.meters === 'bar'
-      return (
+      const drawn = pct == null || pr.meters !== 'bar' ? null : styledMeter({ Box, Text, Svg }, style, th, e.surface, pct, pr, clock, `${label} ${pct}%`)
+      const figure = (
+        <Text size="caption" weight={strong} tabular color={pct == null ? undefined : figureColor(th, pct, e.surface, pr)}>
+          {pct == null ? '–' : `${isEstimate ? '~' : ''}${isFuel ? 100 - pct : pct}%${isFuel ? ' left' : ''}`}
+        </Text>
+      )
+      const notes = [
+        quiet ? <Text key="quiet" size="caption" dimColor tabular>{quiet}</Text> : null,
+        extra ? <Text key="extra" size="caption" color={hue('warn')} tabular>{extra}</Text> : null,
+      ]
+      const name = isFramed ? null : <Text size="caption" dimColor>{label}</Text>
+      return isDials ? (
+        <Box key={key} flexDirection="row" gap="sm" alignItems="center" flexShrink={0}>
+          {drawn}
+          <Box flexDirection="column">
+            {name}
+            <Box flexDirection="row" gap="xs">{figure}{notes}</Box>
+          </Box>
+        </Box>
+      ) : (
         <Box key={key} flexDirection="row" gap="xs" alignItems="center" flexShrink={0}>
-          <Text size="caption" dimColor>{label}</Text>
-          {pct == null || !showBar ? null : bar(pct)}
-          <Text size="caption" weight={strong} tabular color={pct == null ? undefined : figureColor(th, pct, e.surface, pr)}>
-            {pct == null ? '–' : `${isEstimate ? '~' : ''}${pct}%`}
-          </Text>
-          {quiet ? <Text size="caption" dimColor tabular>{quiet}</Text> : null}
-          {extra ? <Text size="caption" color={hue('warn')} tabular>{extra}</Text> : null}
+          {name}
+          {drawn}
+          {figure}
+          {notes}
         </Box>
       )
     }
@@ -2942,7 +2967,7 @@ export const register: Register = on => {
     // A dim word that says what it is, then the value: the same shape as the meters, no emoji.
     const chip = (key: string, label: string, value: string, tint?: string) => (
       <Box key={key} flexDirection="row" gap="xs" alignItems="center" flexShrink={0}>
-        <Text size="caption" dimColor>{label}</Text>
+        {isFramed ? null : <Text size="caption" dimColor>{label}</Text>}
         <Text size="caption" weight={strong} tabular color={tint}>{value}</Text>
       </Box>
     )
@@ -2955,30 +2980,72 @@ export const register: Register = on => {
     // cells; the lowest-priority items drop out first when the row runs short.
     // Items also carry a group, by the question they answer: 0 room left, 1 safety, 2 the rest.
     // They render in group order, then the order they were added. Room sits on the left, the rest on the right.
-    type Item = { key: string; group: 0 | 1 | 2; prio: number; cells: number; node: RenderChildren }
-    const items: Item[] = []
+    // `needsYou` marks what the Quiet style lights up.
+    type Item = { key: string; group: 0 | 1 | 2; prio: number; cells: number; node: RenderChildren; needsYou: boolean }
+    let items: Item[] = []
     // A terminal draws one cell per letter; the app's caption face is narrower.
-    const add = (group: Item['group'], prio: number, text: string, node: RenderChildren, key: string) =>
-      items.push({ key, group, prio, cells: isTerminal ? text.length + 2 : Math.ceil(text.length * 0.8) + 2, node })
+    const add = (group: Item['group'], prio: number, text: string, node: RenderChildren, key: string, needsYou = false, title?: string) => {
+      if (!isFramed) {
+        items.push({ key, group, prio, cells: isTerminal ? text.length + 2 : Math.ceil(text.length * 0.8) + 2, node, needsYou })
+        return
+      }
+      // The name moves up onto the frame, painted over its top edge; what has no frame sits level with the text inside the others.
+      const inner = title ? Math.max(title.length + 2, text.startsWith(title) ? text.length - title.length - 1 : text.length) : text.length
+      const framed = title ? (
+        <Box key={`frame-${key}`} position="relative" flexShrink={0}>
+          <Box borderStyle="round" borderColor={color(th, 'track', e.surface)} paddingX={1} minWidth={title.length + 5}>{node}</Box>
+          <Box position="absolute" top={0} left={1}><Text size="caption" dimColor>{` ${title} `}</Text></Box>
+        </Box>
+      ) : <Box key={`level-${key}`} height={3} paddingY={1} flexShrink={0}>{node}</Box>
+      items.push({ key, group, prio, cells: inner + (title ? 6 : 2), node: framed, needsYou })
+    }
+    const isLow = (pct?: number) => pct != null && clamp(pct) >= pr.warnAt
+    // What a meter and its figure take, for the width estimate.
+    const gauge = `${'▬'.repeat(METER_W[style])} 100%${isFuel ? ' left' : ''}`
 
     const short = (full: string) => (pr.compact || isNarrow ? (SHORT[full] ?? full) : full)
-    if (shows('context')) add(0, 0, `${short('Context')} ▬▬▬▬▬ 100%`, meter('ctx', short('Context'), u.context.percent, undefined, undefined, u.context.isEstimate), 'ctx')
+    // Flight path draws the context as its own line above the row; Dashboard does so for the context and every limit.
+    const isFlying = style === 'flight' && ctxPct != null && shows('context')
+    const isRows = style === 'rows'
+    const lines: RenderChildren[] = []
+    // What a dashboard bar may take beside its label, figure and note.
+    const longW = Math.max(12, Math.min(60, (e.props.bodyColumns ?? 120) - 48))
+    const dashLine = (key: string, label: string, raw: number, quiet?: string, extra?: string, clock?: number, isEstimate?: boolean) => {
+      const pct = clamp(raw)
+      return (
+        <Box key={`line-${key}`} flexDirection="row" gap="sm" alignItems="center">
+          <Box width={8} flexShrink={0}><Text size="caption" dimColor>{label}</Text></Box>
+          {clock == null ? themedBar({ Box, Text }, th, e.surface, pct, longW, pr) : clockBar({ Box, Text }, th, e.surface, pct, longW, pr, clock)}
+          <Box width={5} flexShrink={0} justifyContent="flex-end"><Text size="caption" weight={strong} tabular color={figureColor(th, pct, e.surface, pr)}>{`${isEstimate ? '~' : ''}${pct}%`}</Text></Box>
+          {extra ? <Text size="caption" color={hue('warn')} tabular>{extra}</Text> : null}
+          {quiet ? <Text size="caption" dimColor tabular wrap="truncate">{quiet}</Text> : null}
+        </Box>
+      )
+    }
+    if (isRows && ctxPct != null && shows('context')) lines.push(dashLine('ctx', short('Context'), ctxPct, u.context.tokens && u.context.window && !pr.compact ? `${k(u.context.tokens)} of ${k(u.context.window)}` : undefined, undefined, undefined, u.context.isEstimate))
+    if (shows('context') && !isFlying && !(isRows && ctxPct != null)) add(0, 0, `${short('Context')} ${gauge}`, meter('ctx', short('Context'), u.context.percent, undefined, undefined, u.context.isEstimate), 'ctx', isLow(ctxPct), short('Context'))
     if (shows('context') && ctxPct != null && ctxPct >= 80) {
-      add(0, 1, 'Compact', smallButton({ Text, Button }, 'compact', 'Compact', () => void pressCompact($), { weight: strong }), 'compact')
+      add(0, 1, 'Compact', smallButton({ Text, Button }, 'compact', 'Compact', () => void pressCompact($), { weight: strong }), 'compact', true)
     }
     if (shows('limits') && !u.limits.length) {
       // No reading yet (before Claude's first reply), or an API key with no subscription limits.
-      add(0, 1, `${short('5h')} –`, meter('five_hour', short('5h'), undefined), 'five_hour')
+      add(0, 1, `${short('5h')} –`, meter('five_hour', short('5h'), undefined), 'five_hour', false, short('5h'))
     }
     if (shows('limits')) {
       for (const x of u.limits) {
         const mins = etaOf(x)
         const ahead = aheadOfClock(x, t)
-        const warn = mins != null ? `${warnSign}full in ~${span(mins)}` : ahead != null ? `${ahead}% ahead` : undefined
+        const warn = mins != null ? `${warnSign}${isFuel ? 'empty' : 'full'} in ~${span(mins)}` : ahead != null ? (isFuel ? `${ahead}% too fast` : `${ahead}% ahead`) : undefined
         // Short labels and thinner windows keep the reset time in the details card.
-        const resets = x.resetsAt && !pr.compact && isWide ? `resets ${span(minsUntil(Date.parse(x.resetsAt), t))}` : undefined
+        const resets = x.resetsAt && !pr.compact && isWide ? `${isFuel ? 'refills' : 'resets'} ${span(minsUntil(Date.parse(x.resetsAt), t))}` : undefined
         const label = short(LABELS[x.kind] ?? x.kind)
-        add(0, x === five ? 1 : isTerminal ? 2 : 4, `${label} ▬▬▬▬▬ 100% ${resets ?? ''} ${warn ?? ''}`, meter(x.kind, label, x.percent, warn, resets), x.kind)
+        if (isRows) {
+          lines.push(dashLine(x.kind, label, x.percent, resets, warn, windowGone(x, t)))
+          continue
+        }
+        // In the newer styles a limit in the red goes in first, like the risk warning.
+        const isRed = style !== 'classic' && clamp(x.percent) >= pr.badAt
+        add(0, isRed ? 0 : x === five ? 1 : isTerminal ? 2 : 4, `${label} ${gauge} ${resets ?? ''} ${warn ?? ''}`, meter(x.kind, label, x.percent, warn, resets, false, windowGone(x, t)), x.kind, isLow(x.percent) || warn != null, label)
       }
     }
     const { shown: riskLabels, mode: evMode } = await riskState($, pr.riskOff)
@@ -2991,13 +3058,16 @@ export const register: Register = on => {
         }))
       add(
         1,
-        1,
+        // The newer styles take more room, so there the warning goes in before anything can push it out.
+        style === 'classic' ? 1 : 0,
         label + ' ✕',
         <Box key="risk" flexDirection="row" alignItems="center" gap="xs" flexShrink={0}>
           <Text size="caption" weight="semibold" color="error">{label}</Text>
           <Button key="risk-dismiss" plain dimColor label="✕" onPress={hide} />
         </Box>,
         'risk',
+        true,
+        'Risk',
       )
       // Its own chip, so on a full band the offer gives way before the figures do.
       if (riskLabels.includes(BYPASS_LABEL) && !pr.riskAsk) {
@@ -3005,7 +3075,7 @@ export const register: Register = on => {
           await changePrefs($, q => ({ ...q, riskAsk: true }))
           $.ui.toast('Claude now waits for your OK before risky commands. Change it in /band settings risk.', { place: 'bar', key: 'usage-ask' })
         }
-        add(1, 7, 'Ask before risky commands', smallButton({ Text, Button }, 'risk-ask', 'Ask before risky commands', () => void askFirst(), { color: hue('link') }), 'risk-ask')
+        add(1, 7, 'Ask before risky commands', smallButton({ Text, Button }, 'risk-ask', 'Ask before risky commands', () => void askFirst(), { color: hue('link') }), 'risk-ask', true)
       }
     }
     const up = await read($, updates)
@@ -3021,6 +3091,8 @@ export const register: Register = on => {
           <Text size="caption" weight={strong} color={up?.isBelowMinimum ? hue('bad') : hue('link')}>{label}</Text>
         </Button>,
         'updates',
+        up?.isBelowMinimum === true,
+        'Updates',
       )
     }
     const working = await read($, agents)
@@ -3028,7 +3100,7 @@ export const register: Register = on => {
       const spent = agentsUsd(working)
       const isCostly = pr.agentAlert > 0 && spent >= pr.agentAlert
       const label = `${working.length} agent${working.length === 1 ? '' : 's'}${isCostly ? ` ~${usd(spent)}` : ''}`
-      add(1, 4, label, smallButton({ Text, Button }, 'agents', label, () => void $.ui.open({ id: AGENTS_PANE, title: 'Agents' }), { weight: strong, color: isCostly ? hue('warn') : undefined }), 'agents')
+      add(1, 4, label, smallButton({ Text, Button }, 'agents', label, () => void $.ui.open({ id: AGENTS_PANE, title: 'Agents' }), { weight: strong, color: isCostly ? hue('warn') : undefined }), 'agents', isCostly, 'Agents')
     }
     const changed = await read($, lastTurn)
     if (shows('changes') && !isRunning && changed.length) {
@@ -3047,12 +3119,14 @@ export const register: Register = on => {
           {plus || minus ? <Text size="caption" tabular color="error">{` −${minus}`}</Text> : null}
         </Button>,
         'changes',
+        false,
+        'Changes',
       )
     }
     // Its own chip: the tests often run a turn after the edit, and on a full band it gives way before the model or the cost. A failure does not.
     const test = await read($, tested)
     if (shows('changes') && !isRunning && test) {
-      add(1, test === 'failed' ? 3 : 8, TESTED_SHORT[test], smallButton({ Text, Button }, 'tested', TESTED_SHORT[test], () => void $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' }), test === 'failed' ? { color: 'error' } : { dimColor: true }), 'tested')
+      add(1, test === 'failed' ? 3 : 8, TESTED_SHORT[test], smallButton({ Text, Button }, 'tested', TESTED_SHORT[test], () => void $.ui.open({ id: CHANGES_PANE, title: 'Last turn changed' }), test === 'failed' ? { color: 'error' } : { dimColor: true }), 'tested', test === 'failed', 'Tests')
     }
     if (shows('model') && mdl) {
       const eff = await read($, effortNow)
@@ -3069,6 +3143,8 @@ export const register: Register = on => {
           <Text size="caption" weight={strong} color={hue('accent')}>{label}</Text>
         </Button>,
         'model',
+        false,
+        'Model',
       )
     }
     if (shows('modes')) {
@@ -3083,6 +3159,8 @@ export const register: Register = on => {
             <Text size="caption" color={isOn ? hue('good') : undefined} dimColor={!isOn}>{label}</Text>
           </Button>,
           `mode-${m.name}`,
+          false,
+          'Mode',
         )
       }
     }
@@ -3093,48 +3171,66 @@ export const register: Register = on => {
         8,
         `Git ${g.branch}${diff}`,
         <Box key="git" flexDirection="row" gap="xs" alignItems="center" flexShrink={0}>
-          <Text size="caption" dimColor>Git</Text>
+          {isFramed ? null : <Text size="caption" dimColor>Git</Text>}
           <Text size="caption" weight="medium" wrap="truncate">{g.branch}</Text>
           {g.added ? <Text size="caption" tabular color="success">{`+${g.added}`}</Text> : null}
           {g.removed ? <Text size="caption" tabular color="error">{`−${g.removed}`}</Text> : null}
         </Box>,
         'git',
+        false,
+        'Git',
       )
     }
     if (shows('turn') && (isRunning || tc.lastMs != null)) {
       // Running: how long this turn has taken. Idle: how long the last one took.
       const label = isRunning ? 'Working' : 'Last reply'
       const v = clockFmt(isRunning ? t - tc.startedAt! : tc.lastMs!)
-      add(1, 2, `${label} ${v}`, chip('turn', label, v, isRunning ? hue('accent') : undefined), 'turn')
+      add(1, 2, `${label} ${v}`, chip('turn', label, v, isRunning ? hue('accent') : undefined), 'turn', false, label)
     }
-    if (shows('time')) add(2, 6, `Session ${span(hereMins)}`, chip('time', 'Session', span(hereMins)), 'time')
+    if (shows('time')) add(2, 6, `Session ${span(hereMins)}`, chip('time', 'Session', span(hereMins)), 'time', false, 'Session')
     if (shows('counts')) {
       // Zeros say nothing, so a count shows once it has one.
-      if (s.turns) add(2, 7, `Prompts ${s.turns}`, chip('turns', 'Prompts', String(s.turns)), 'turns')
-      if (s.tools) add(2, 7, `Tools ${s.tools}`, chip('tools', 'Tools', String(s.tools)), 'tools')
-      if (s.files.length) add(2, 9, `Files ${s.files.length}`, chip('files', 'Files', String(s.files.length)), 'files')
+      if (s.turns) add(2, 7, `Prompts ${s.turns}`, chip('turns', 'Prompts', String(s.turns)), 'turns', false, 'Prompts')
+      if (s.tools) add(2, 7, `Tools ${s.tools}`, chip('tools', 'Tools', String(s.tools)), 'tools', false, 'Tools')
+      if (s.files.length) add(2, 9, `Files ${s.files.length}`, chip('files', 'Files', String(s.files.length)), 'files', false, 'Files')
     }
     if (shows('cache') && u.cache) {
       // Warm: replies are cheaper and faster for the minutes shown; orange when it is about to cool.
       const soon = cacheWarm && cacheLeft != null && cacheLeft < 5
       const text = cacheWarm ? (cacheLeft != null ? span(cacheLeft) : 'warm') : u.context.tokens ? `cold, rereads ${k(u.context.tokens)}` : 'cold'
-      add(0, soon ? 3 : 10, `Cache ${text}`, chip('cache', 'Cache', text, soon ? hue('warn') : cacheWarm ? undefined : 'inactive'), 'cache')
+      add(0, soon ? 3 : 10, `Cache ${text}`, chip('cache', 'Cache', text, soon ? hue('warn') : cacheWarm ? undefined : 'inactive'), 'cache', soon, 'Cache')
     }
     if (shows('streak') && l && l.streak >= 1) {
       const days = `${l.streak} day${l.streak === 1 ? '' : 's'}`
-      add(2, 7, `Streak ${days}`, chip('streak', 'Streak', days), 'streak')
+      add(2, 7, `Streak ${days}`, chip('streak', 'Streak', days), 'streak', false, 'Streak')
     }
     if (shows('cost')) {
       const text = `${usd(u.usd ?? 0)}${lastUsd != null && isWide ? ` · last ${usd(lastUsd)}` : ''}`
-      add(2, 0, `Cost ${text}`, chip('cost', 'Cost', text), 'cost')
+      add(2, 0, `Cost ${text}`, chip('cost', 'Cost', text), 'cost', false, 'Cost')
     }
     add(2, 0, '▸', smallButton({ Text, Button }, 'toggle', open ? '▾' : '▸', () => void showDetails(), { dimColor: true }), 'toggle')
+
+    if (isQuiet) {
+      const isCalm = !items.some(it => it.needsYou)
+      items = items.filter(it => it.needsYou || ['model', 'updates', 'toggle'].includes(it.key))
+      if (isCalm) {
+        // Before the first reply there is nothing to judge by.
+        const word = u.context.percent == null ? 'No reading yet' : 'All clear'
+        const next5 = five?.resetsAt && !pr.compact ? `5h resets in ${span(minsUntil(Date.parse(five.resetsAt), t))}` : undefined
+        add(0, 0, `● ${word} ${next5 ?? ''}`, (
+          <Box key="clear" flexDirection="row" gap="md" alignItems="center" flexShrink={0}>
+            <Text size="caption" weight={strong}><Text color={u.context.percent == null ? undefined : hue('good')}>● </Text>{word}</Text>
+            {next5 ? <Text size="caption" dimColor tabular>{next5}</Text> : null}
+          </Box>
+        ), 'clear')
+      }
+    }
 
     // Arranged by the person: one run from the left in their order, and what comes last drops first.
     const isArranged = pr.order.length > 0
     if (isArranged) {
       const order = fullOrder(pr.order)
-      const chipOf = (key: string) => (CHIPS.includes(key as Chip) ? key as Chip : key === 'ctx' || key === 'compact' ? 'context' : key === 'tested' ? 'changes' : key === 'risk-ask' ? 'risk' : key.startsWith('mode-') ? 'modes' : ['turns', 'tools', 'files'].includes(key) ? 'counts' : 'limits')
+      const chipOf = (key: string) => (CHIPS.includes(key as Chip) ? key as Chip : key === 'ctx' || key === 'compact' || key === 'clear' ? 'context' : key === 'tested' ? 'changes' : key === 'risk-ask' ? 'risk' : key.startsWith('mode-') ? 'modes' : ['turns', 'tools', 'files'].includes(key) ? 'counts' : 'limits')
       const place = (it: Item) => (it.key === 'toggle' ? -1 : order.indexOf(chipOf(it.key)))
       items.sort((a, b) => place(a) - place(b))
       // A warning always has room, and so do failed tests.
@@ -3164,7 +3260,8 @@ export const register: Register = on => {
     // "not tested" alone is not worth a second row.
     const dropped = left.length === 1 && left[0]!.key === 'tested' ? [] : left
     const overflow = dropped.length
-      ? pr.rows >= 2
+      // A second row of frames would take six lines, so there the rest waits behind +N.
+      ? pr.rows >= 2 && !isFramed
         ? (
             // Under the first row's halves: meters on the left, the rest on the right.
             <Box key="row2" flexDirection="row" alignItems="center" justifyContent="space-between" gap="md">
@@ -3190,8 +3287,19 @@ export const register: Register = on => {
           )
       : null
 
+    const flown = `${u.context.isEstimate ? '~' : ''}${ctxPct}%`
+    const flightRow = isFlying ? (
+      <Box key="flight" flexDirection="row" gap="xs" alignItems="center">
+        <Text size="caption" dimColor>{short('Context')}</Text>
+        {flightLine({ Box, Text }, th, e.surface, ctxPct, isTerminal ? Math.max(10, (e.props.bodyColumns ?? 120) - short('Context').length - flown.length - 5) : 20, pr)}
+        <Text size="caption" weight={strong} tabular color={figureColor(th, ctxPct, e.surface, pr)}>{flown}</Text>
+      </Box>
+    ) : null
+
     const row = (
       <Box key="rows" flexDirection="column" gap="xs">
+      {flightRow}
+      {lines}
       <Box key="row" flexDirection="row" alignItems="center" justifyContent="space-between" gap="md">
         <Box key="left" flexDirection="row" alignItems="center" gap="md" flexShrink={0}>
           {pick('left')}

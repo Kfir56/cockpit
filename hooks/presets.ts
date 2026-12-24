@@ -66,6 +66,7 @@ export const V060_DEFAULTS: Prefs = Object.freeze({
   modelHint: true,
   preset: 'custom',
   theme: 'default',
+  style: 'classic',
   custom: null,
 })
 

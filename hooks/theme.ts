@@ -45,3 +45,7 @@ export const roleFor = (pct: number, at: Levels = LEVELS): Role => (pct >= at.ba
 
 /** The colour of a figure: none while all is well, so a coloured number always means something. */
 export const figureColor = (theme: ThemeName, pct: number, surface: string, at: Levels = LEVELS) => (roleFor(pct, at) === 'good' ? undefined : color(theme, roleFor(pct, at), surface))
+
+// The dials are pictures, and a picture can't use the engine's named colours. Mid tones that read on light and dark.
+const DIAL: Record<ThemeName, string> = { default: '#4a9f5c', calm: '#6b8fe8', teal: '#3f9c97', grape: '#a874dd', mono: '#8c8c8c' }
+export const dialColor = (theme: ThemeName, role: Role) => (role === 'bad' ? '#e0556a' : role === 'warn' && theme !== 'mono' ? '#d39a1c' : DIAL[theme])
