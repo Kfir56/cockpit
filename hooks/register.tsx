@@ -178,6 +178,8 @@ const smallButton = ({ Text, Button }: any, key: string, label: string, onPress:
 )
 /** Every "nothing here" message: one short grey line, the same everywhere. */
 const emptyLine = (Text: any, key: string, text: string) => <Text key={key} size="caption" dimColor>{text}</Text>
+/** Cut to a width, with … where something is missing. */
+const cut = (text: string, w: number) => (text.length > w ? `${text.slice(0, Math.max(1, w - 1)).trimEnd()}…` : text)
 const usd = (n: number) => `$${n.toFixed(2)}`
 const minsUntil = (at: number, from: number) => Math.max(0, (at - from) / 60000)
 const svgOf = (elements: object) => (elements as { Svg?: unknown }).Svg
@@ -2797,7 +2799,8 @@ export const register: Register = on => {
     ].filter(Boolean).join(' · ')
     const soundSummary = p.soundAsk || p.soundDone ? `${SOUND_LABELS[p.sound]}: ${[p.soundAsk && 'needs you', p.soundDone && 'done'].filter(Boolean).join(', ')}` : 'off'
     const autoSummary = p.autoModel ? [...PICKABLE.filter(m => p.autoModels.includes(m)), p.autoEffort && 'thinking'].filter(Boolean).join(', ') || 'nothing to pick from' : 'off'
-    const extrasSummary = ['task list', p.agentLines && `${p.agentLines} agent lines`, p.foldKey && `fold key ${p.foldKey.toUpperCase()}`, 'weather', 'pet'].filter(Boolean).join(', ')
+    const extrasSummary = [!p.off.includes('tasks') && 'task list', p.agentLines && `${p.agentLines} agent line${p.agentLines === 1 ? '' : 's'}`, p.foldKey && `fold key ${p.foldKey.toUpperCase()}`, !p.off.includes('weather') && p.weatherPlace && 'weather', !p.off.includes('pet') && 'pet'].filter(Boolean).join(', ') || 'all off'
+    const part = (key: string, text: string) => <Box key={key} paddingTop={sectionTop}><Text size="caption" weight="medium">{text}</Text></Box>
     const sky = await read($, weather)
     const setUnit = (unit: Prefs['weatherUnit']) => async () => {
       await changePrefs($, q => ({ ...q, weatherUnit: unit }))
@@ -2941,14 +2944,16 @@ export const register: Register = on => {
         ])}
 
         {group('extras', 'Extras', extrasSummary, [
-          note('x-tasks', "Claude's task list shows as:"),
+          part('x-tasks', "Claude's task list"),
           pills('x-tasks-pills', [
             pill('tasks-line', 'Its own line', p.tasksAs === 'line', set(() => ({ tasksAs: 'line' }))),
             pill('tasks-chip', 'A chip in the row', p.tasksAs === 'chip', set(() => ({ tasksAs: 'chip' }))),
           ]),
           p.off.includes('tasks') ? note('x-tasks-off', 'The Tasks chip is off. Turn it on above to see the list.') : null,
+          part('x-agents-head', 'Helper agents'),
           choose('agentlines', 'Lines for helper agents', p.agentLines, [0, 1, 2, 3, 5], v => (v ? String(v) : 'Off'), v => ({ agentLines: v }), { min: 0, max: 10 }),
           note('x-agents', 'While agents work, each gets a line under the band: its task, time, model and tokens.'),
+          part('x-fold-head', 'Fold and hide'),
           <Select
             key="set-foldkey"
             label="Fold key"
@@ -2958,6 +2963,7 @@ export const register: Register = on => {
           />,
           note('x-fold', 'Folded, the band keeps context, the 5h limit and warnings. In a terminal press Ctrl+X, then Tab, then this key, or click Fold.'),
           smallButton({ Text, Button }, 'tidy-start', 'Hide chips with ✕', () => void usageCommand($, 'tidy'), { weight: 'medium', color: sTint('link') }),
+          part('x-weather-head', 'Weather'),
           <Input
             key="set-place"
             label="Weather in"
@@ -2977,7 +2983,8 @@ export const register: Register = on => {
             pill('unit-f', 'Fahrenheit', p.weatherUnit === 'f', setUnit('f')),
           ]),
           note('x-weather', 'Data by Open-Meteo.com. The town you type is sent there, at most twice an hour, and nothing else. Leave it empty to ask nobody.'),
-          note('x-pet', p.off.includes('pet') ? 'Pet (turn on the Pet chip above to see it):' : 'Pet:'),
+          part('x-pet', 'Pet'),
+          p.off.includes('pet') ? note('x-pet-off', 'The Pet chip is off. Turn it on above to see it.') : null,
           pills('x-pets', PETS.map(n => pill(`pet-${n}`, `${n[0]!.toUpperCase()}${n.slice(1)} ${petFace(n, 'calm')}`, p.petKind === n, set(() => ({ petKind: n }))))),
           <Input
             key="set-petname"
@@ -3464,7 +3471,8 @@ export const register: Register = on => {
     const taskCount = `${doneN} of ${tasks.length}`
     const isTaskLine = hasTasks && pr.tasksAs === 'line' && !tidying
     if (hasTasks && !isTaskLine) {
-      add(1, 3, `Tasks ${'▬'.repeat(8)} ${taskCount}`, (
+      // Asked for as a chip, so it goes in before the chips that are only nice to have.
+      add(1, 2, `Tasks ${'▬'.repeat(8)} ${taskCount}`, (
         <Box key="tasks" flexDirection="row" gap="xs" alignItems="center" flexShrink={0}>
           {isFramed ? null : <Text size="caption" dimColor>Tasks</Text>}
           {pr.meters === 'bar' ? taskBar(8) : null}
@@ -3474,25 +3482,30 @@ export const register: Register = on => {
     }
     const roomy = e.props.bodyColumns ?? 120
     const below: RenderChildren[] = []
-    if (isTaskLine && !folded) {
+    const taskLine = (room: number) => {
       const barW = pr.meters !== 'bar' ? 0 : isNarrow ? 8 : 20
-      below.push(
+      return (
         <Box key="line-tasks" flexDirection="row" gap="sm" alignItems="center">
           <Text size="caption" dimColor>Tasks</Text>
           {barW ? taskBar(barW) : null}
           <Box flexShrink={0}>{smallButton({ Text, Button }, 'tasks-open', taskCount, openTasks, { weight: strong })}</Box>
-          {doing ? <Text size="caption" dimColor wrap="truncate">{doing.slice(0, Math.max(8, roomy - barW - 24))}</Text> : null}
-        </Box>,
+          {doing ? <Text size="caption" dimColor wrap="truncate">{cut(doing, Math.max(8, room - barW - 24))}</Text> : null}
+        </Box>
       )
     }
     if (pr.agentLines && working.length && !folded && !tidying) {
-      for (const a of working.slice(0, pr.agentLines)) {
-        const facts = [span(minsUntil(t, a.startedAt)), a.model && modelName(a.model), a.tokens && `${k(a.tokens)} tokens`, a.usd && `~${usd(a.usd)}`].filter(Boolean).join(' · ')
+      const shownAgents = working.slice(0, pr.agentLines)
+      const factsOf = (a: AgentRow) => [span(minsUntil(t, a.startedAt)), a.model && modelName(a.model), a.tokens && `${k(a.tokens)} tokens`, a.usd && `~${usd(a.usd)}`].filter(Boolean).join(' · ')
+      // Three columns, so the lines read as a table.
+      const kindW = Math.min(16, Math.max(...shownAgents.map(a => a.type.length)))
+      const factsW = isNarrow ? 0 : Math.max(...shownAgents.map(a => factsOf(a).length))
+      const taskW = Math.max(8, Math.min(Math.max(...shownAgents.map(a => a.task.length)), roomy - kindW - factsW - 10))
+      for (const a of shownAgents) {
         below.push(
           <Box key={`line-agent-${a.id}`} flexDirection="row" gap="sm" alignItems="center">
-            <Text size="caption" color={hue('accent')}>{a.type.slice(0, 16)}</Text>
-            <Text size="caption" wrap="truncate">{a.task.slice(0, Math.max(8, roomy - Math.min(a.type.length, 16) - facts.length - 10))}</Text>
-            {isNarrow ? null : <Text size="caption" dimColor tabular>{facts}</Text>}
+            <Box width={kindW} flexShrink={0}><Text size="caption" color={hue('accent')}>{cut(a.type, kindW)}</Text></Box>
+            <Box width={taskW} flexShrink={0}><Text size="caption" wrap="truncate">{cut(a.task, taskW)}</Text></Box>
+            {isNarrow ? null : <Text size="caption" dimColor tabular>{factsOf(a)}</Text>}
           </Box>,
         )
       }
@@ -3501,7 +3514,8 @@ export const register: Register = on => {
     }
     if (pr.foldKey && !tidying) {
       const word = folded ? 'Unfold' : 'Fold'
-      add(2, folded ? 0 : 20, word, (
+      // A terminal draws the key in front: "f: Fold".
+      add(2, folded ? 0 : 20, `f: ${word}`, (
         <Button key="fold" plain hotkey={pr.foldKey} label={word} onPress={() => void changePrefs($, q => ({ ...q, isFolded: !q.isFolded }))}>
           <Text size="caption" dimColor>{word}</Text>
         </Button>
@@ -3563,7 +3577,8 @@ export const register: Register = on => {
     let isFull = false
     for (const it of [...items].sort((a, b) => a.prio - b.prio)) {
       // In the person's own order a smaller chip never jumps ahead of one that did not fit.
-      if (isFull || used + it.cells > budget) {
+      // The widths are generous guesses, so the last small control may use what they leave spare.
+      if (it.key === 'fold' ? used + it.cells > budget + 6 : isFull || used + it.cells > budget) {
         isFull = isArranged
         continue
       }
@@ -3579,6 +3594,12 @@ export const register: Register = on => {
     // "not tested" alone is not worth a second row.
     const waitingRoom = left.filter(it => it.key !== 'fold') // a control, not worth a row either
     const dropped = waitingRoom.length === 1 && waitingRoom[0]!.key === 'tested' ? [] : waitingRoom
+    // Where the first row is full, Fold sits at the end of the second, so its key always works there.
+    const lateFold = dropped.length ? left.find(it => it.key === 'fold')?.node ?? null : null
+    // With nothing for its left half, the second row carries the task list there instead of leaving a gap.
+    const lateCells = dropped.reduce((sum, it) => sum + it.cells, lateFold ? 9 : 0)
+    const isShared = isTaskLine && !folded && dropped.length > 0 && pr.rows >= 2 && !isFramed && !dropped.some(isLeft) && lateCells < roomy - 50
+    if (isTaskLine && !folded && !isShared) below.unshift(taskLine(roomy))
     const overflow = dropped.length
       // A second row of frames would take six lines, so there the rest waits behind +N.
       ? pr.rows >= 2 && !isFramed && !folded
@@ -3586,10 +3607,11 @@ export const register: Register = on => {
             // Under the first row's halves: meters on the left, the rest on the right.
             <Box key="row2" flexDirection="row" alignItems="center" justifyContent="space-between" gap="md">
               <Box key="left2" flexDirection="row" alignItems="center" columnGap="md" flexWrap="wrap" flexShrink={isArranged ? 1 : 0}>
-                {dropped.filter(isLeft).map(it => it.node)}
+                {isShared ? taskLine(roomy - lateCells - 4) : dropped.filter(isLeft).map(it => it.node)}
               </Box>
               <Box key="right2" flexDirection="row" alignItems="center" justifyContent="flex-end" columnGap={isTerminal ? 'md' : 'sm'} flexWrap="wrap" flexShrink={1}>
                 {dropped.filter(it => !isLeft(it)).map(it => it.node)}
+                {lateFold}
               </Box>
             </Box>
           )
@@ -3603,6 +3625,7 @@ export const register: Register = on => {
                 label={moreShown ? 'less ▴' : `+${dropped.length} more ▾`}
                 onPress={() => void update($, moreOpen, v => !v)}
               />
+              {lateFold}
             </Box>
           )
       : null

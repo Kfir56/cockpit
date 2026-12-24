@@ -2850,6 +2850,8 @@ test('each helper agent gets a line, up to the number picked', async ($, on) => 
   expect(await ui.find({ type: 'Text', text: 'Find the callers' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: 'Check the docs' })).toBe(undefined)
   expect(await label(ui, 'agents-more')).toBe('+1 more agent')
+  // A busy band still has its Fold button, so the key works.
+  expect(await label(ui, 'fold')).toBe('Fold')
   await ui.unmount()
 })
 
