@@ -2,8 +2,9 @@
 // Defaults are calm: the useful chips on, popups that can nag off.
 
 import type { CardSection, Chip, Prefs } from '../types'
+import { PETS, PICKABLE, SOUNDS } from './extras'
 
-export const CHIPS: Chip[] = ['context', 'limits', 'model', 'git', 'turn', 'time', 'counts', 'cache', 'streak', 'cost', 'modes', 'changes', 'risk', 'updates', 'agents']
+export const CHIPS: Chip[] = ['context', 'limits', 'model', 'git', 'turn', 'time', 'counts', 'cache', 'streak', 'cost', 'modes', 'changes', 'risk', 'updates', 'agents', 'tasks', 'weather', 'pet']
 
 export const CHIP_SHORT: Record<Chip, string> = {
   context: 'Context',
@@ -21,6 +22,9 @@ export const CHIP_SHORT: Record<Chip, string> = {
   risk: 'Risk',
   updates: 'Updates',
   agents: 'Agents',
+  tasks: 'Tasks',
+  weather: 'Weather',
+  pet: 'Pet',
 }
 
 /** One plain sentence per chip, shown in Settings and in the README. */
@@ -40,10 +44,13 @@ export const CHIP_HELP: Record<Chip, string> = {
   risk: 'Risk: a red warning when Claude does something hard to undo, like a force push or a recursive delete. Most warnings clear on your next prompt; "bypass permissions on" stays while that mode is on, checked at each prompt. The ✕ hides a warning until a new risky action (for bypass, until the mode changes).',
   updates: 'Updates: shows when a newer Claude Code or cockpit is out. Red means Claude Code is too old for the band.',
   agents: 'Agents: how many helper agents are working for Claude right now. Click it to see what each one does. Hidden when none are.',
+  tasks: "Tasks: how far Claude is on its own task list, and what it does now. Click it to see the list. Hidden when Claude made no list.",
+  weather: 'Weather: the weather in a town you type in Settings, Extras. Nothing is asked until you type one.',
+  pet: 'Pet: a small animal that shows how the session goes: it watches Claude work, asks when Claude waits for you, worries when something is red and sleeps when nothing happens.',
 }
 
 /** The chips as Settings lists them at the top: the ones people check most come first. */
-export const CHIP_ORDER: Chip[] = ['context', 'limits', 'model', 'risk', 'changes', 'agents', 'git', 'turn', 'cache', 'cost', 'updates', 'modes', 'time', 'counts', 'streak']
+export const CHIP_ORDER: Chip[] = ['context', 'limits', 'model', 'risk', 'changes', 'tasks', 'agents', 'git', 'turn', 'cache', 'cost', 'updates', 'modes', 'time', 'counts', 'streak', 'weather', 'pet']
 
 export const CARD_SECTIONS: CardSection[] = ['context', 'limits', 'cache', 'session', 'today', 'streak', 'connected']
 
@@ -78,7 +85,7 @@ export const RISK_LABELS = [
 export const DEFAULT_PREFS: Prefs = {
   isHidden: false,
   // Balanced preset (see presets.ts, a test keeps the two in step).
-  off: ['time', 'counts', 'streak', 'cost', 'modes'],
+  off: ['time', 'counts', 'streak', 'cost', 'modes', 'weather', 'pet'],
   alerts: true,
   ctxAlert: 85,
   limitAlert: 90,
@@ -110,6 +117,21 @@ export const DEFAULT_PREFS: Prefs = {
   preset: 'balanced',
   theme: 'default',
   style: 'classic',
+  soundAsk: false,
+  soundDone: false,
+  soundAfter: 30,
+  sound: 'chime',
+  autoModel: false,
+  autoModels: ['haiku', 'sonnet', 'opus'],
+  autoEffort: true,
+  tasksAs: 'line',
+  agentLines: 0,
+  isFolded: false,
+  foldKey: 'f',
+  weatherPlace: '',
+  weatherUnit: 'c',
+  petKind: 'cat',
+  petName: '',
   custom: null,
 }
 
@@ -121,8 +143,18 @@ export function resetPrefs(p: Prefs, all: boolean): Prefs {
 }
 
 const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback)
+/** One line of text, cut to a length. */
+const short = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '')
 const bool = (v: unknown, fallback: boolean) => (typeof v === 'boolean' ? v : fallback)
 const strings = (v: unknown, fallback: string[]) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : fallback)
+
+/** Settings saved before 0.37.0 don't know its chips: the band stays as it was, so Weather and Pet start off, and Tasks too in Minimal. */
+function readOff(r: Record<string, unknown>, d: Prefs): Chip[] {
+  if (!Array.isArray(r.off)) return d.off
+  const off = r.off.filter(c => CHIPS.includes(c as Chip)) as Chip[]
+  if (r.petKind !== undefined || r.preset === 'everything') return off
+  return [...new Set<Chip>([...off, ...(r.preset === 'minimal' ? (['tasks'] as const) : []), 'weather', 'pet'])]
+}
 
 /** The kept arrangement, each value checked the same way as the live one. */
 function readLook(raw: object, d: Prefs): Prefs['custom'] {
@@ -136,7 +168,7 @@ export function normalizePrefs(raw: unknown, d: Prefs = DEFAULT_PREFS): Prefs {
   const badAt = Math.max(6, Math.min(num(r.badAt, DEFAULT_PREFS.badAt), 100))
   return {
     isHidden: bool(r.isHidden, d.isHidden),
-    off: Array.isArray(r.off) ? (r.off.filter(c => CHIPS.includes(c as Chip)) as Chip[]) : d.off,
+    off: readOff(r, d),
     alerts: bool(r.alerts, d.alerts),
     ctxAlert: num(r.ctxAlert, d.ctxAlert),
     limitAlert: num(r.limitAlert, d.limitAlert),
@@ -169,6 +201,21 @@ export function normalizePrefs(raw: unknown, d: Prefs = DEFAULT_PREFS): Prefs {
     preset: r.preset === 'minimal' || r.preset === 'balanced' || r.preset === 'everything' ? r.preset : 'custom',
     theme: r.theme === 'calm' || r.theme === 'teal' || r.theme === 'grape' || r.theme === 'mono' ? r.theme : 'default',  // a saved 'contrast' (removed in 0.13.1) reads as Claude
     style: STYLES.find(s => s === r.style) ?? 'classic',
-    custom: r.custom && typeof r.custom === 'object' ? readLook(r.custom, d) : null,
+    soundAsk: bool(r.soundAsk, d.soundAsk),
+    soundDone: bool(r.soundDone, d.soundDone),
+    soundAfter: num(r.soundAfter, d.soundAfter),
+    sound: SOUNDS.find(x => x === r.sound) ?? d.sound,
+    autoModel: bool(r.autoModel, d.autoModel),
+    autoModels: PICKABLE.filter(m => strings(r.autoModels, d.autoModels).includes(m)),
+    autoEffort: bool(r.autoEffort, d.autoEffort),
+    tasksAs: r.tasksAs === 'chip' ? 'chip' : 'line',
+    agentLines: Math.max(0, Math.min(num(r.agentLines, d.agentLines), 10)),
+    isFolded: bool(r.isFolded, d.isFolded),
+    foldKey: typeof r.foldKey === 'string' && /^[a-z]?$/.test(r.foldKey) ? r.foldKey : d.foldKey,
+    weatherPlace: short(r.weatherPlace, 60),
+    weatherUnit: r.weatherUnit === 'f' ? 'f' : 'c',
+    petKind: PETS.find(x => x === r.petKind) ?? d.petKind,
+    petName: short(r.petName, 12),
+    custom: r.custom && typeof r.custom === 'object' ? readLook({ ...r.custom, petKind: r.petKind }, d) : null,
   }
 }

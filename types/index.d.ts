@@ -20,7 +20,7 @@ export type Banked = { usd: number; mins: number; tools: number; turns: number }
 export type Activity = { since: number; last: number; isBreakShown: boolean }
 
 /** Chips the row can show; `/band off <chip>` hides one. */
-export type Chip = 'context' | 'limits' | 'model' | 'git' | 'turn' | 'time' | 'counts' | 'cache' | 'streak' | 'cost' | 'modes' | 'changes' | 'risk' | 'updates' | 'agents'
+export type Chip = 'context' | 'limits' | 'model' | 'git' | 'turn' | 'time' | 'counts' | 'cache' | 'streak' | 'cost' | 'modes' | 'changes' | 'risk' | 'updates' | 'agents' | 'tasks' | 'weather' | 'pet'
 /** A helper agent at work: its task in a few words, and the kind of agent. */
 export type AgentRow = { id: string; task: string; type: string; startedAt: number; model?: string; effort?: string; tokens?: number; window?: number; /** An estimate, at API prices. */ usd?: number }
 /** Something that can be updated: what runs now, the newest seen, and the command that updates it. */
@@ -38,7 +38,7 @@ export type SkillEntry = { name: string; description: string; plugin?: string }
 export type PopularPlugin = { name: string; installs: number }
 /** `pluginsOff` are installed but switched off. */
 export type Env = { connectors: Connector[]; plugins: string[]; pluginsOff: string[]; skills: SkillEntry[]; commands: number; mode?: string }
-export type Todo = { content: string; status: string }
+export type Todo = { content: string; status: string; /** Only tasks made with TaskCreate have one. */ id?: string }
 export type Prefs = {
   isHidden: boolean
   off: Chip[]
@@ -98,6 +98,27 @@ export type Prefs = {
   theme: 'default' | 'calm' | 'teal' | 'grape' | 'mono'
   /** The shape of the band: how its meters draw and what it shows. The theme colours it. */
   style: 'classic' | 'flight' | 'quiet' | 'rows' | 'panel' | 'fuel' | 'dots' | 'blocks'
+  /** Sounds: when Claude waits for an answer, and when it finishes a reply that took at least `soundAfter` seconds. */
+  soundAsk: boolean
+  soundDone: boolean
+  soundAfter: number
+  sound: 'chime' | 'bell' | 'drop' | 'voice'
+  /** Choose the model for each prompt, among `autoModels`, and the thinking level too. */
+  autoModel: boolean
+  autoModels: ModelPick['model'][]
+  autoEffort: boolean
+  /** Claude's task list as a line of its own, or as a chip in the row. */
+  tasksAs: 'line' | 'chip'
+  /** Lines the band may use for helper agents, one each; 0 is off. */
+  agentLines: number
+  /** The band folded to its essentials, and the key that does it while the band has the focus ('' for no button). */
+  isFolded: boolean
+  foldKey: string
+  /** The town the weather is for, as typed; empty asks nobody. */
+  weatherPlace: string
+  weatherUnit: 'c' | 'f'
+  petKind: 'cat' | 'dog' | 'bear' | 'owl' | 'robot'
+  petName: string
   /** Your own arrangement, kept when a preset replaces it, so Custom brings it back. */
   custom: CustomLook | null
 }
@@ -105,6 +126,10 @@ export type Prefs = {
 export type CustomLook = Pick<Prefs, 'off' | 'rows' | 'cardOff' | 'suggest' | 'promptHints' | 'modelHint'>
 
 export type ModelPick = { model: 'haiku' | 'sonnet' | 'opus'; effort: 'low' | 'medium' | 'high' | 'xhigh'; why: string }
+/** What cockpit chose for the turns ahead; a missing part stays as the session has it. */
+export type AutoPick = { model?: ModelPick['model']; effort?: ModelPick['effort']; why: string }
+/** `asked` is the place and unit it was read for, so a changed setting reads again. */
+export type Weather = { asked: string; at: number; name?: string; temp?: number; sky?: string; problem?: string }
 export type AutoSkill = { name: string; source: string }
 
 export type CardSection = 'context' | 'limits' | 'cache' | 'session' | 'today' | 'streak' | 'connected'
@@ -167,6 +192,13 @@ declare module 'claude-code' {
       rules: { id: string; list: string[] }
       /** The latest task list Claude kept (TodoWrite or the app's plan). */
       todos: Todo[]
+      /** The automatic model choice; paused in this session once the person picks a model by hand. */
+      auto: { pick: AutoPick | null; isPaused: boolean }
+      /** Whether Claude waits for the person's answer. */
+      isWaiting: boolean
+      weather: Weather | null
+      /** Whether each chip shows a ✕ that takes it off the band. */
+      isTidying: boolean
       /** Effort level the last model request used. */
       effortNow: string | null
       /** Whether the chips that did not fit are shown (one-row mode). */
