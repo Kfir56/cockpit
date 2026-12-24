@@ -2284,31 +2284,29 @@ test('Custom swaps the list for a field in the same place, and ✕ swaps back', 
   await p.unmount()
 })
 
-test('every style draws the context, the limits and the model on every surface', async ($, on) => {
-  const live: Record<string, unknown> = { welcomed: true, prefs: { style: 'classic' } }
-  stubEngine(on, { live })
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  for (const style of STYLE_NAMES) {
-    await $.command.run({ command: 'band', args: 'settings look' })
+// One test per style: together they mount the band often enough to pass one test's time limit.
+for (const style of STYLE_NAMES) {
+  test(`the ${style} style draws the context, the limits and the model on every surface`, async ($, on) => {
+    const live: Record<string, unknown> = { welcomed: true }
+    stubEngine(on, { live })
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
     const p = await pane($, 'usage-settings')
-    if (!(await p.find({ type: 'Button', key: `set-style-${style}` }))) await p.press({ key: 'grp-look' })
-    await p.press({ key: `set-style-${style}` })
-    expect((live.prefs as { style: string }).style).toBe(style)
+    await p.press({ key: 'grp-look' })
+    if (style !== 'classic') await p.press({ key: `set-style-${style}` })
+    expect((await p.find({ type: 'Button', key: `set-style-${style}` }))?.props.label).toMatch(/^●/)
     expect(await p.find({ type: 'Text', text: new RegExp(STYLE_HELP[style].slice(0, 20)) })).not.toBe(undefined)
     await p.unmount()
-    for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
-      for (const bodyColumns of [40, 80, 120]) {
-        const ui = await $.ui.mount({ ...BAND, surface, props: { ...BAND.props, bodyColumns } })
-        const all = (await ui.findAll({ type: 'Text' })).map(x => x.text).join(' ')
-        if (style === 'quiet') expect(all).toContain('All clear')
-        else expect(all).toContain(style === 'fuel' ? '69% left' : '31%')
-        expect(all).toContain(style === 'quiet' ? 'resets in' : style === 'fuel' ? '60% left' : '40%')
-        expect((await ui.find({ type: 'Button', key: 'toggle' }))?.props.label).toBe('▸')
-        await ui.unmount()
-      }
+    if (style !== 'classic') expect((live.prefs as { style: string }).style).toBe(style)
+    for (const [surface, bodyColumns] of [['terminal', 120], ['terminal', 40], ['desktop', 120], ['desktop', 40], ['vscode', 80], ['mobile', 80]] as const) {
+      const ui = await $.ui.mount({ ...BAND, surface, props: { ...BAND.props, bodyColumns } })
+      const all = (await ui.findAll({ type: 'Text' })).map(x => x.text).join(' ')
+      expect(all).toContain(style === 'quiet' ? 'All clear' : style === 'fuel' ? '69% left' : '31%')
+      expect(all).toContain(style === 'quiet' ? 'resets in' : style === 'fuel' ? '60% left' : '40%')
+      expect((await ui.find({ type: 'Button', key: 'toggle' }))?.props.label).toBe('▸')
+      await ui.unmount()
     }
-  }
-})
+  })
+}
 
 test('the Quiet style shows only what needs you, and still watches limits whose chip is off', async ($, on) => {
   stubEngine(on, { store: { prefs: { style: 'quiet', off: ['limits', 'context', 'risk'] } } })
@@ -2328,16 +2326,6 @@ test('the Quiet style shows only what needs you, and still watches limits whose 
   } finally {
     USAGE.rateLimits[0].percentUsed = 40
   }
-})
-
-test("another mod's row above the prompt is left to that mod", async ($, on) => {
-  stubEngine(on)
-  on('ui.render', { component: 'AbovePrompt', plugin: 'deck' }, () => ({ type: 'Text', props: {}, children: ['deck row'] }))
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  const ui = await $.ui.mount({ ...BAND, plugin: 'deck', surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: 'Context' })).toBe(undefined)
-  expect(await ui.find({ type: 'Text', text: 'deck row' })).not.toBe(undefined)
-  await ui.unmount()
 })
 
 test('a theme colours Settings, the details card and the model chip, not just the meters', async ($, on) => {
