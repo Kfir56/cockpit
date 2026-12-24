@@ -16,11 +16,12 @@ import { addRules, rulesNote, rulesOf } from './rules'
 import { TESTED_HELP, TESTED_SHORT, endOf, isCode, isTestRun } from './checks'
 import { adviceFor } from './advice'
 import { isBigJob, pickModel } from './fit'
+import { MOOD_TEXT, PETS, PICKABLE, SOUNDS, SOUND_LABELS, autoPickFor, autoStep, moodOf, petFace, petName, playersFor, readPlace, readSky, taskStep } from './extras'
 import { CONNECTOR_INFO, askedSkills, suggest } from './suggest'
 import { installArgv, popularFor } from './popular'
 import { CHECK_EVERY_MS, CLAUDE, COCKPIT_LATEST_URL, COCKPIT_VERSION, MIN_CLAUDE, buildItems, claudeUrl, cmpVersion, isDue, isFromMarketplace, isNewer, updateSteps, versionOf } from './updates'
 import type { UpdatesSeen } from './updates'
-import type { AgentRow, AutoSkill, Banked, CardSection, FileChange, Todo } from '../types'
+import type { AgentRow, AutoPick, AutoSkill, Banked, CardSection, FileChange, Todo } from '../types'
 import type { Chip, Day, DaySpend, Life, Lifetime, Limit, Pace, Prefs, Records, Stats, Usage } from '../types'
 
 // A slim row above the prompt: usage meters, model, git, turn timer, what the
@@ -56,6 +57,10 @@ const riskDismissed = atom({ plugin: 'cockpit', key: 'riskDismissed' } as const,
 const rules = atom({ plugin: 'cockpit', key: 'rules' } as const, { id: '', list: [] })
 const promptLog = atom({ plugin: 'cockpit', key: 'promptLog' } as const, [])
 const todos = atom({ plugin: 'cockpit', key: 'todos' } as const, [])
+const auto = atom({ plugin: 'cockpit', key: 'auto' } as const, { pick: null, isPaused: false })
+const isWaiting = atom({ plugin: 'cockpit', key: 'isWaiting' } as const, false)
+const weather = atom({ plugin: 'cockpit', key: 'weather' } as const, null)
+const isTidying = atom({ plugin: 'cockpit', key: 'isTidying' } as const, false)
 const effortNow = atom({ plugin: 'cockpit', key: 'effortNow' } as const, null)
 const moreOpen = atom({ plugin: 'cockpit', key: 'moreOpen' } as const, false)
 const resetArmed = atom({ plugin: 'cockpit', key: 'resetArmed' } as const, false)
@@ -75,9 +80,9 @@ const autoSkills = atom({ plugin: 'cockpit', key: 'autoSkills' } as const, [])
 const sessionSkills = atom({ plugin: 'cockpit', key: 'sessionSkills' } as const, { on: [], off: [], told: true, wasTold: false })
 const hints = atom({ plugin: 'cockpit', key: 'hints' } as const, { draft: '', items: [] })
 // Shape tag: prefs from before the settings pane are read again from $.store.
-const prefs = atom({ plugin: 'cockpit', key: 'prefs' } as const, DEFAULT_PREFS, { shape: 'prefs-8' })
+const prefs = atom({ plugin: 'cockpit', key: 'prefs' } as const, DEFAULT_PREFS, { shape: 'prefs-9' })
 // False until prefs are read from $.store: a hot reload resets the atoms but does not run session.start again.
-const prefsLoaded = atom({ plugin: 'cockpit', key: 'prefsLoaded' } as const, false, { shape: 'prefs-8' })
+const prefsLoaded = atom({ plugin: 'cockpit', key: 'prefsLoaded' } as const, false, { shape: 'prefs-9' })
 const life = atom({ plugin: 'cockpit', key: 'life' } as const, null)
 const banked = atom({ plugin: 'cockpit', key: 'banked' } as const, { usd: 0, mins: 0, tools: 0, turns: 0 })
 const isCounted = atom({ plugin: 'cockpit', key: 'isCounted' } as const, false)
@@ -173,6 +178,8 @@ const smallButton = ({ Text, Button }: any, key: string, label: string, onPress:
 )
 /** Every "nothing here" message: one short grey line, the same everywhere. */
 const emptyLine = (Text: any, key: string, text: string) => <Text key={key} size="caption" dimColor>{text}</Text>
+/** Cut to a width, with … where something is missing. */
+const cut = (text: string, w: number) => (text.length > w ? `${text.slice(0, Math.max(1, w - 1)).trimEnd()}…` : text)
 const usd = (n: number) => `$${n.toFixed(2)}`
 const minsUntil = (at: number, from: number) => Math.max(0, (at - from) / 60000)
 const svgOf = (elements: object) => (elements as { Svg?: unknown }).Svg
@@ -909,6 +916,14 @@ async function pickNow($: EngineInterface, pick: { model?: string; effort?: stri
   await switchSession($, pick, surface)
 }
 
+/** cockpit chooses again, from the next prompt on. */
+async function autoOn($: EngineInterface) {
+  await update($, picker, () => false)
+  await changePrefs($, q => ({ ...q, autoModel: true }))
+  await update($, auto, () => ({ pick: null, isPaused: false }))
+  $.ui.toast('cockpit picks the model for each prompt now. Pick one yourself to pause that.', { place: 'bar', key: 'usage-switch' })
+}
+
 /** Adds a sentence to the end of what is typed. */
 async function addToDraft($: EngineInterface, sentence: string) {
   const box = await $.prompt.read()
@@ -962,13 +977,91 @@ async function undoImprove($: EngineInterface) {
 }
 
 /** Reads the session's model again: /model, the picker or another client can change it at any time. */
+/** The automatic choice in force for the next request, if any. */
+async function activeAuto($: EngineInterface): Promise<AutoPick | null> {
+  const a = await read($, auto)
+  if (!a.pick || a.isPaused) return null
+  return (await getPrefs($)).autoModel ? a.pick : null
+}
+
+/** Chooses the model for the prompt being sent. */
+async function chooseModel($: EngineInterface, text: string) {
+  const p = await getPrefs($)
+  const { pick, isPaused } = await read($, auto)
+  if (!p.autoModel || isPaused) return
+  const id = await $.session.model()
+  const ran = (await read($, model)) ?? modelName(id)
+  const tokens = (await read($, usage))?.context?.tokens ?? 0
+  // Someone on Fable picked it on purpose.
+  const best = modelName(id).startsWith('Fable') ? null : autoPickFor(text, pick, p, ran, tokens)
+  await update($, auto, a => ({ ...a, pick: best }))
+}
+
+/** Plays the person's sound. Nothing here may hold up or break a session: a sound that can't play is left out. */
+async function playSound($: EngineInterface, p: Prefs, words: string) {
+  const surfaces = await $.session.surfaces()
+  if (!surfaces.length) return
+  if (p.sound === 'voice') {
+    const said = $.audio.speak(words)
+    await said.catch(() => undefined)
+    return
+  }
+  const info = await $.session.info()
+  const file = `${pluginRoot($)}/sounds/${p.sound}.wav`
+  const players = surfaces.includes('terminal') ? playersFor(info.platform, file) : []
+  for (const argv of players) {
+    try {
+      const run = await $.process.run(argv, { timeoutMs: 8000, env: { COCKPIT_SOUND: file } })
+      if (run.exitCode === 0) return
+    } catch {
+      // Not installed: the next player.
+    }
+  }
+  if (players.length) return
+  const played = $.audio.play({ asset: `sounds/${p.sound}.wav` })
+  await played.catch(() => undefined)
+}
+
+const WEATHER_EVERY_MS = 30 * 60_000
+let isAskingWeather = false
+
+/** Reads the weather for the town in Settings, at most twice an hour. No town or no chip: nobody is asked. */
+async function refreshWeather($: EngineInterface) {
+  const p = await getPrefs($)
+  if (!p.weatherPlace || p.off.includes('weather') || p.isHidden || isAskingWeather) return
+  const asked = `${p.weatherPlace}|${p.weatherUnit}`
+  const was = await read($, weather)
+  if (was?.asked === asked && Date.now() - was.at < WEATHER_EVERY_MS) return
+  isAskingWeather = true
+  try {
+    const found = await askWeather($, p.weatherPlace, p.weatherUnit).catch(() => ({ problem: 'The weather service did not answer. cockpit tries again in half an hour.' }))
+    await update($, weather, () => ({ asked, at: Date.now(), ...found }))
+  } finally {
+    isAskingWeather = false
+  }
+}
+
+async function askWeather($: EngineInterface, place: string, unit: Prefs['weatherUnit']) {
+  const where = await $.http.fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(place)}&count=1`, { timeoutMs: 8000 })
+  if (!where.ok) throw new Error('no answer')
+  const at = readPlace(where.text)
+  if (!at) return { problem: `No town called “${place}” was found. Try its English name.` }
+  const sky = await $.http.fetch(`https://api.open-meteo.com/v1/forecast?latitude=${at.lat.toFixed(2)}&longitude=${at.lon.toFixed(2)}&current=temperature_2m,weather_code&temperature_unit=${unit === 'f' ? 'fahrenheit' : 'celsius'}`, { timeoutMs: 8000 })
+  const now = sky.ok ? readSky(sky.text) : undefined
+  if (!now) throw new Error('no answer')
+  return { name: at.name, ...now }
+}
+
 async function refreshModel($: EngineInterface) {
+  // While cockpit chooses, the chip names what the requests run on, not the session's own model.
+  if ((await activeAuto($))?.model) return
   const modelAsked = $.session.model()
   const id = await modelAsked.catch(() => undefined)
   if (id) await update($, model, () => modelName(id))
 }
 
 async function refreshEffort($: EngineInterface) {
+  if ((await activeAuto($))?.effort) return
   const eff = await readEffort($)
   if (eff) await update($, effortNow, () => eff)
 }
@@ -978,6 +1071,8 @@ async function refreshEffort($: EngineInterface) {
  * would; both run once the session is idle. Reports what the engine said.
  */
 async function switchSession($: EngineInterface, pick: { model?: string; effort?: string }, surface: string) {
+  // A model picked by hand wins: the automatic choice rests in this session until it is asked back.
+  await update($, auto, () => ({ pick: null, isPaused: true }))
   // Shown on the chip at once: the command itself waits until the session is idle.
   await update($, switching, () => pick)
   let isFailed = false
@@ -1078,12 +1173,14 @@ async function idleChips($: EngineInterface, p: Prefs, surface: string): Promise
     modes: !(await read($, modes)).some(m => !p.hiddenModes.includes(m.name)),
     counts: !s.turns && !s.tools && !s.files.length,
     streak: !(await read($, life))?.streak,
+    tasks: !(await read($, todos)).some(x => x.status !== 'completed'),
+    weather: (await read($, weather))?.temp == null,
   }
   return CHIP_ORDER.filter(c => !p.off.includes(c) && empty[c])
 }
 
 /** The folding groups in Settings. One is open at a time. */
-const SETTINGS_GROUPS = ['alerts', 'risk', 'type', 'look', 'skills', 'share']
+const SETTINGS_GROUPS = ['alerts', 'sound', 'risk', 'type', 'auto', 'extras', 'look', 'skills', 'share']
 
 /** Opens a group and closes the others, or closes it. Chip help and Custom… fields share the list and stay as they are. */
 function toggleGroup(open: string[], id: string) {
@@ -1396,6 +1493,7 @@ async function detailRows($: EngineInterface, u: Usage, surface: string, cols: n
         {smallButton({ Text, Button }, 'recap', 'Recap', () => void $.ui.open({ id: RECAP_PANE, title: 'This session' }), { dimColor: true })}
         {smallButton({ Text, Button }, 'prompts', 'Prompts', () => void $.ui.open({ id: PROMPTS_PANE, title: 'Saved prompts' }), { dimColor: true })}
         {smallButton({ Text, Button }, 'settings', 'Settings', () => void $.ui.open({ id: SETTINGS_PANE, title: 'Band settings' }), { dimColor: true })}
+        {smallButton({ Text, Button }, 'tidy', 'Tidy', () => void usageCommand($, 'tidy'), { dimColor: true })}
         {smallButton({ Text, Button }, 'hide', 'Hide', () => void usageCommand($, 'hide'), { dimColor: true })}
       </Box>
     </Box>,
@@ -1446,6 +1544,13 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
     case 'hide':
       await save({ ...p, isHidden: true })
       return 'Band hidden. `/band` shows it again.'
+    case 'fold':
+      await save({ ...p, isFolded: !p.isFolded })
+      return p.isFolded ? 'Band unfolded.' : 'Band folded. `/band fold` again unfolds it.'
+    case 'tidy':
+      await save({ ...p, isHidden: false, isFolded: false })
+      await update($, isTidying, () => true)
+      return 'Click ✕ next to anything on the band to take it off.'
     case 'on':
     case 'off': {
       if (!chip || !CHIPS.includes(chip as Chip)) return `Name a chip: ${CHIPS.join(', ')}.`
@@ -1541,6 +1646,8 @@ async function usageCommand($: EngineInterface, args: string): Promise<string> {
       return [
         '/band          show or hide the band',
         '/band hide · /band show   hide or show the band',
+        '/band fold     fold the band to its essentials, or unfold it',
+        '/band tidy     a ✕ next to each chip, to take it off the band',
         '/band stats    today, week, streak, records, achievements',
         '/band insights where your usage went: by day, project and model',
         '/band skills   browse every skill, click one to use it',
@@ -1856,7 +1963,7 @@ async function bootNow($: EngineInterface) {
     await $.command.register({
       name: 'band',
       description: 'Band: show/hide, stats, or turn chips on and off',
-      argumentHint: '[settings | welcome | skills | prompts | recap | changes | agents | rules [clear] | updates | stats | chips | on <chip> | off <chip> | pin <skill> | unpin <skill> | hide | show | reset [all]]',
+      argumentHint: '[settings | fold | tidy | welcome | skills | prompts | recap | changes | agents | rules [clear] | updates | stats | chips | on <chip> | off <chip> | pin <skill> | unpin <skill> | hide | show | reset [all]]',
     })
   } catch {
     // A refused name must not stop the band from starting.
@@ -1868,12 +1975,12 @@ async function bootNow($: EngineInterface) {
     await checkBreak($, t)
     await editPrefs($, p => p).catch(() => undefined) // picks up a change made in another session
     await refillLimits($).catch(() => undefined)
-    await Promise.allSettled([refreshModel($), refreshEffort($), refreshGit($), refreshModes($), refreshAgents($)])
+    await Promise.allSettled([refreshModel($), refreshEffort($), refreshGit($), refreshModes($), refreshAgents($), refreshWeather($)])
     if (t - lastCheck >= CHECK_EVERY_MS) void checkUpdates($).catch(() => undefined)
     if (new Date(t).getSeconds() < 30) await bank($) // about once a minute
   })
   // Slow work last, each on its own: none of them can hold up or break the band.
-  await Promise.allSettled([refreshGit($), refreshModes($), refreshEnv($), refreshAgents($), bank($), checkUpdates($)])
+  await Promise.allSettled([refreshGit($), refreshModes($), refreshEnv($), refreshAgents($), bank($), checkUpdates($), refreshWeather($)])
   await suggestLate($)
   // Connectors finish connecting after the session has started, and no event says so.
   for (const ms of [1500, 5000, 15_000]) {
@@ -1888,6 +1995,7 @@ async function bootNow($: EngineInterface) {
 
 export const register: Register = on => {
   let fast: Timer | undefined
+  let turnModel = ''
   on('session.start', async ($, e, next) => {
     const r = await next(e)
     // Many sessions starting together can keep the store busy: try once more instead of showing an error.
@@ -1963,6 +2071,7 @@ export const register: Register = on => {
       await update($, rules, () => ({ id, list: addRules(list, said) }))
     }
     await update($, stats, s => ({ ...s, turns: s.turns + 1 }))
+    if (typeof sent === 'string') await chooseModel($, sent).catch(() => undefined)
     await refreshModel($).catch(() => undefined)
     await update($, activity, a =>
       !a || t - a.last > IDLE_GAP_MIN * 60000 ? { since: t, last: t, isBreakShown: false } : { ...a, last: t },
@@ -1998,7 +2107,20 @@ export const register: Register = on => {
 
   on('classic.PostModelSwitch', async ($, e, next) => {
     if (e.to_model) await bank($).catch(() => undefined) // what was spent so far belongs to the model before
+    if (e.to_model) await update($, auto, () => ({ pick: null, isPaused: true }))
     if (e.to_model) await update($, model, () => modelName(e.to_model))
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  // Waiting means a question or a permission. A dialog the person opened themselves is no reason to ring.
+  on('session.state', async ($, e, next) => {
+    const isAsking = e.status === 'waiting' && e.waitingFor !== 'dialog open'
+    const was = await read($, isWaiting)
+    if (was !== isAsking) await update($, isWaiting, () => isAsking)
+    if (isAsking && !was) {
+      const p = await getPrefs($)
+      if (p.soundAsk) void playSound($, p, 'Claude needs you.').catch(() => undefined)
+    }
     return next(e)
   }).catch(($, e, next) => next(e))
 
@@ -2046,6 +2168,11 @@ export const register: Register = on => {
       ])
     }
     await refreshAgents($, e.agentId).catch(() => undefined)
+    if (!e.agentId && e.reason === 'answer') {
+      const p = await getPrefs($)
+      // Helper agents still at work bring Claude back by itself, so that is not the end yet.
+      if (p.soundDone && e.durationMs >= Math.max(1000, p.soundAfter * 1000) && !(await read($, agents)).length) void playSound($, p, 'Claude is done.').catch(() => undefined)
+    }
     if (e.agentId) await bank($).catch(() => undefined) // the engine drops a finished agent soon after
     // Compacting is refused while a turn runs, so let this one end first. After Esc the person is about to type: leave it.
     if (!e.agentId && !e.isAborted && (await getPrefs($)).autoCompact) $.clock.after(1500, () => void autoCompact($).catch(() => undefined))
@@ -2106,10 +2233,13 @@ export const register: Register = on => {
   // Remembers the effort level each request used, for the band.
   on('turn.step', async function* ($, e, next) {
     if (e.agentId) return yield* next(e)
+    if (e.index === 0) turnModel = e.model
+    const u = await read($, usage)
+    const sent = { ...e, ...autoStep(await activeAuto($), e.model, turnModel, u?.context?.tokens ?? 0) }
     // What the request really runs on.
-    if (e.model) await update($, model, () => modelName(e.model))
-    if (e.effort != null) await update($, effortNow, () => String(e.effort))
-    return yield* next(e)
+    if (sent.model) await update($, model, () => modelName(sent.model))
+    if (sent.effort != null) await update($, effortNow, () => String(sent.effort))
+    return yield* next(sent)
   })
 
   on('skill.prompt', async ($, e, next) => {
@@ -2147,6 +2277,10 @@ export const register: Register = on => {
     const server = /^mcp__(.+?)__/.exec(e.tool)?.[1]
     if (server) await update($, serversUsed, xs => (xs.includes(server) ? xs : [...xs, server]))
     const r = await next(e)
+    if (r.deny == null && !r.isError) {
+      const tasks = taskStep(await read($, todos), e.tool, input, r)
+      if (tasks) await update($, todos, () => tasks)
+    }
     const hasRun = e.tool_use_id != null && ranCalls.delete(e.tool_use_id)
     // Refused, so nothing happened: take back the warnings this call added.
     if (found.length && !hasRun && (r.deny != null || r.isError)) await update($, risks, xs => xs.filter(l => before.includes(l) || !found.includes(l)))
@@ -2521,7 +2655,7 @@ export const register: Register = on => {
     const p = await getPrefs($)
     const md = await read($, modes)
     const ev = await read($, env)
-    const auto = await read($, autoSkills)
+    const loaded = await read($, autoSkills)
     const openGroups = await read($, settingsOpen)
     const sTint = (r: Role) => color(p.theme, r, e.surface)
     const armed = await read($, resetArmed)
@@ -2609,12 +2743,12 @@ export const register: Register = on => {
     const note = (key: string, text: string) => <Text key={key} size="caption" dimColor>{text}</Text>
     // Skills: one list, each skill once, with where it runs now.
     const here = await read($, sessionSkills)
-    const autoNames = auto.map(a => a.name)
+    const autoNames = loaded.map(a => a.name)
     // By name, so a click never moves a row from under the pointer.
     const listed = [...new Set([...autoNames, ...p.pinned, ...here.on, ...here.off])].sort((a, b) => a.localeCompare(b))
     const isOn = (name: string) => isOnHere(name, p.pinned, autoNames, here)
     const sourceOf = (name: string) => {
-      const a = auto.find(x => x.name === name)
+      const a = loaded.find(x => x.name === name)
       return a ? a.source === 'plugin hook' ? 'loaded by a plugin' : `your ${a.source} asks for it when it fits` : p.pinned.includes(name) ? 'pinned: every session' : 'this session only'
     }
     const thisN = listed.filter(isOn).length
@@ -2663,6 +2797,15 @@ export const register: Register = on => {
       p.breakReminder ? `break after ${p.breakMinutes} min` : '',
       p.celebrate ? 'records' : '',
     ].filter(Boolean).join(' · ')
+    const soundSummary = p.soundAsk || p.soundDone ? `${SOUND_LABELS[p.sound]}: ${[p.soundAsk && 'needs you', p.soundDone && 'done'].filter(Boolean).join(', ')}` : 'off'
+    const autoSummary = p.autoModel ? [...PICKABLE.filter(m => p.autoModels.includes(m)), p.autoEffort && 'thinking'].filter(Boolean).join(', ') || 'nothing to pick from' : 'off'
+    const extrasSummary = [!p.off.includes('tasks') && 'task list', p.agentLines && `${p.agentLines} agent line${p.agentLines === 1 ? '' : 's'}`, p.foldKey && `fold key ${p.foldKey.toUpperCase()}`, !p.off.includes('weather') && p.weatherPlace && 'weather', !p.off.includes('pet') && 'pet'].filter(Boolean).join(', ') || 'all off'
+    const part = (key: string, text: string) => <Box key={key} paddingTop={sectionTop}><Text size="caption" weight="medium">{text}</Text></Box>
+    const sky = await read($, weather)
+    const setUnit = (unit: Prefs['weatherUnit']) => async () => {
+      await changePrefs($, q => ({ ...q, weatherUnit: unit }))
+      await refreshWeather($)
+    }
     const isRiskOff = p.off.includes('risk')
     const riskSummary = [
       isRiskOff ? 'Risk chip off' : `warns about ${RISK_LABELS.filter(x => !p.riskOff.includes(x)).length} of ${RISK_LABELS.length}`,
@@ -2749,6 +2892,21 @@ export const register: Register = on => {
           note('rules-help', 'Claude hears what you said not to do, such as “don’t touch config.json”, again after each compact. /band rules lists them.'),
         ])}
 
+        {group('sound', 'Sounds', soundSummary, [
+          pills('sound-pills', [
+            pill('soundask', 'When Claude needs you', p.soundAsk, set(q => ({ soundAsk: !q.soundAsk }))),
+            pill('sounddone', 'When Claude is done', p.soundDone, set(q => ({ soundDone: !q.soundDone }))),
+          ]),
+          note('sound-help', 'Needs you: Claude asks a question or for permission. Done: a reply is finished and no helper agent still works.'),
+          p.soundDone ? choose('soundafter', 'Only after replies longer than', p.soundAfter, [0, 10, 30, 60, 300], v => (v ? `${v} s` : 'Any'), v => ({ soundAfter: v }), { min: 0, max: 3600 }) : null,
+          // Picking one plays it.
+          pills('sound-kinds', SOUNDS.map(n => pill(`sound-${n}`, SOUND_LABELS[n], p.sound === n, () => {
+            void changePrefs($, q => ({ ...q, sound: n }))
+            void playSound($, { ...p, sound: n }, 'Claude needs you.').catch(() => undefined)
+          }))),
+          note('sound-kinds-help', 'Click one to hear it. Spoken words need a voice on the computer: Windows and Mac have one.'),
+        ])}
+
         {group('risk', 'Risky commands', riskSummary, [
           pills('ask-pills', [pill('ask', 'Ask me before these run', p.riskAsk, set(q => ({ riskAsk: !q.riskAsk })))]),
           note('ask-help', 'Claude waits for your OK first, even in modes that skip permissions.'),
@@ -2767,6 +2925,75 @@ export const register: Register = on => {
           note('type-help', 'One line at a time shows the best suggestion and folds the rest behind “+N more”. Popular plugins come up when you have no skill made for the task.'),
           p.suggest ? choose('maxskills', 'Skills shown', p.maxSkills, [1, 2, 3, 4, 5], v => String(v), v => ({ maxSkills: v }), { min: 1, max: 10 }) : null,
           p.suggest ? choose('maxconn', 'Connectors shown', p.maxConnectors, [0, 1, 2, 3], v => String(v), v => ({ maxConnectors: v }), { min: 0, max: 10 }) : null,
+        ])}
+
+        {group('auto', 'Automatic model', autoSummary, [
+          pills('auto-pills', [
+            pill('auto', 'Pick the model for each prompt', p.autoModel, () => {
+              void changePrefs($, q => ({ ...q, autoModel: !q.autoModel }))
+              void update($, auto, () => ({ pick: null, isPaused: false }))
+            }),
+          ]),
+          note('auto-help', 'Quick questions run on Haiku, everyday work on Sonnet, hard or long jobs on Opus. It judges the words of your prompt, so it can be wrong. Your default model stays as it is.'),
+          note('auto-models-help', 'It may use:'),
+          pills('auto-models', [
+            ...PICKABLE.map(m => pill(`auto-${m}`, `${m[0]!.toUpperCase()}${m.slice(1)}`, p.autoModels.includes(m), set(q => ({ autoModels: flipIn(q.autoModels, m) as Prefs['autoModels'] })))),
+            pill('auto-effort', 'Thinking level too', p.autoEffort, set(q => ({ autoEffort: !q.autoEffort }))),
+          ]),
+          note('auto-long', 'It never leaves Fable, and in a long chat it does not move to a cheaper model, because that would reread everything. A model you pick yourself pauses it for the session; Automatic in the model list brings it back.'),
+        ])}
+
+        {group('extras', 'Extras', extrasSummary, [
+          part('x-tasks', "Claude's task list"),
+          pills('x-tasks-pills', [
+            pill('tasks-line', 'Its own line', p.tasksAs === 'line', set(() => ({ tasksAs: 'line' }))),
+            pill('tasks-chip', 'A chip in the row', p.tasksAs === 'chip', set(() => ({ tasksAs: 'chip' }))),
+          ]),
+          p.off.includes('tasks') ? note('x-tasks-off', 'The Tasks chip is off. Turn it on above to see the list.') : null,
+          part('x-agents-head', 'Helper agents'),
+          choose('agentlines', 'Lines for helper agents', p.agentLines, [0, 1, 2, 3, 5], v => (v ? String(v) : 'Off'), v => ({ agentLines: v }), { min: 0, max: 10 }),
+          note('x-agents', 'While agents work, each gets a line under the band: its task, time, model and tokens.'),
+          part('x-fold-head', 'Fold and hide'),
+          <Select
+            key="set-foldkey"
+            label="Fold key"
+            value={p.foldKey || 'none'}
+            options={[{ value: 'none', label: 'No button, no key' }, ...'abcdefghijklmnopqrstuvwxyz'.split('').map(x => ({ value: x, label: x.toUpperCase() }))]}
+            onSelect={v => void changePrefs($, q => ({ ...q, foldKey: v === 'none' ? '' : String(v) }))}
+          />,
+          note('x-fold', 'Folded, the band keeps context, the 5h limit and warnings. In a terminal press Ctrl+X, then Tab, then this key, or click Fold.'),
+          smallButton({ Text, Button }, 'tidy-start', 'Hide chips with ✕', () => void usageCommand($, 'tidy'), { weight: 'medium', color: sTint('link') }),
+          part('x-weather-head', 'Weather'),
+          <Input
+            key="set-place"
+            label="Weather in"
+            placeholder="type a town"
+            value={p.weatherPlace}
+            submitLabel="Set"
+            onSubmit={async v => {
+              const town = String(v).replace(/\s+/g, ' ').trim().slice(0, 60)
+              // Typing a town is asking for the chip.
+              await changePrefs($, q => withPatch(q, { weatherPlace: town, ...(town ? { off: q.off.filter(c => c !== 'weather') } : {}) }))
+              await refreshWeather($)
+            }}
+          />,
+          sky?.problem ? note('x-weather-problem', sky.problem) : null,
+          pills('x-weather-pills', [
+            pill('unit-c', 'Celsius', p.weatherUnit === 'c', setUnit('c')),
+            pill('unit-f', 'Fahrenheit', p.weatherUnit === 'f', setUnit('f')),
+          ]),
+          note('x-weather', 'Data by Open-Meteo.com. The town you type is sent there, at most twice an hour, and nothing else. Leave it empty to ask nobody.'),
+          part('x-pet', 'Pet'),
+          p.off.includes('pet') ? note('x-pet-off', 'The Pet chip is off. Turn it on above to see it.') : null,
+          pills('x-pets', PETS.map(n => pill(`pet-${n}`, `${n[0]!.toUpperCase()}${n.slice(1)} ${petFace(n, 'calm')}`, p.petKind === n, set(() => ({ petKind: n }))))),
+          <Input
+            key="set-petname"
+            label="Its name"
+            placeholder="up to 12 letters"
+            value={p.petName}
+            submitLabel="Set"
+            onSubmit={v => void changePrefs($, q => ({ ...q, petName: String(v).replace(/\s+/g, ' ').trim().slice(0, 12) }))}
+          />,
         ])}
 
         {group('look', 'Look', `${STYLE_LABELS[p.style]} style, theme: ${THEME_LABELS[p.theme]}, ${p.rows >= 2 ? 'two rows' : 'one row'}, ${p.compact ? 'short' : 'full'} labels`, [
@@ -2915,9 +3142,12 @@ export const register: Register = on => {
     const isNarrow = (e.props.bodyColumns ?? 120) < 46
     // Extras beside a value (reset time, last prompt's cost) only where they push no chip out.
     const isWide = (e.props.bodyColumns ?? 120) >= 100
+    // ✕ beside every chip. The styles that hide or stretch chips wait until that is done.
+    const tidying = await read($, isTidying)
+    const folded = pr.isFolded && !tidying
     // In a very thin window the wide styles draw as Classic, and so does a flight without its meter bars.
     const isLined = pr.style === 'flight' || pr.style === 'rows'
-    const style: StyleName = (isNarrow && (isLined || pr.style === 'panel')) || (isLined && pr.meters !== 'bar') ? 'classic' : pr.style
+    const style: StyleName = (isNarrow && (isLined || pr.style === 'panel')) || (isLined && pr.meters !== 'bar') || tidying || (folded && (isLined || pr.style === 'panel')) ? 'classic' : pr.style
     const isQuiet = style === 'quiet'
     const isFuel = style === 'fuel'
     // A frame around every chip, its name on the frame.
@@ -3134,7 +3364,8 @@ export const register: Register = on => {
       const isLanding = want != null && ((want.model != null && !mdl.toLowerCase().startsWith(want.model)) || (want.effort != null && want.effort !== eff))
       const name = want?.model && !mdl.toLowerCase().startsWith(want.model) ? `${want.model[0]!.toUpperCase()}${want.model.slice(1)}` : mdl
       const level = want?.effort ?? eff
-      const label = `${name}${level ? ` · ${level}` : ''}${isLanding ? '…' : ''}`
+      const isAuto = (await activeAuto($)) != null
+      const label = `${name}${level ? ` · ${level}` : ''}${isAuto ? ' auto' : ''}${isLanding ? '…' : ''}`
       add(
         2,
         3,
@@ -3208,6 +3439,88 @@ export const register: Register = on => {
       const text = `${usd(u.usd ?? 0)}${lastUsd != null && isWide ? ` · last ${usd(lastUsd)}` : ''}`
       add(2, 0, `Cost ${text}`, chip('cost', 'Cost', text), 'cost', false, 'Cost')
     }
+    const sky = await read($, weather)
+    if (shows('weather') && sky?.temp != null && sky.asked === `${pr.weatherPlace}|${pr.weatherUnit}`) {
+      const town = sky.name || pr.weatherPlace
+      const label = town.length > 14 ? `${town.slice(0, 13)}…` : town
+      const text = `${sky.temp}° ${sky.sky ?? ''}`
+      add(2, 11, `${label} ${text}`, chip('weather', label, text), 'weather', false, label)
+    }
+    const waiting = await read($, isWaiting)
+    if (shows('pet')) {
+      const seen = await read($, activity)
+      const isRed = riskLabels.length > 0 || [u.context.percent, ...u.limits.map(x => x.percent)].some(v => v != null && clamp(v) >= pr.badAt)
+      const mood = moodOf({ isWaiting: waiting, isRed, isWorking: isRunning, idleMs: seen ? t - seen.last : 120_000 })
+      const face = petFace(pr.petKind, mood)
+      const says = `${petName(pr)} ${MOOD_TEXT[mood]}`
+      add(2, 12, `${pr.petName} ${face}`, (
+        <Button key="pet" plain label={says} onPress={() => void $.ui.toast(says, { place: 'bar', key: 'usage-pet' })}>
+          {pr.petName && !isFramed ? <Text size="caption" dimColor>{`${pr.petName} `}</Text> : null}
+          <Text size="caption" weight={strong} color={mood === 'alarm' ? hue('bad') : mood === 'waiting' ? hue('warn') : hue('accent')}>{face}</Text>
+        </Button>
+      ), 'pet', false, petName(pr))
+    }
+    // Claude's own task list: a bar, how many are done, and the one in hand.
+    const tasks = await read($, todos)
+    const doneN = tasks.filter(x => x.status === 'completed').length
+    const doing = tasks.find(x => x.status === 'in_progress')?.content
+    const hasTasks = shows('tasks') && tasks.length > 0 && (doneN < tasks.length || isRunning)
+    const openTasks = () => void $.ui.open({ id: RECAP_PANE, title: 'This session' })
+    // Filling up is good news here, so the bar never turns orange or red.
+    const taskBar = (w: number) => themedBar({ Box, Text }, th, e.surface, clamp((100 * doneN) / tasks.length), w, pr, 'accent')
+    const taskCount = `${doneN} of ${tasks.length}`
+    const isTaskLine = hasTasks && pr.tasksAs === 'line' && !tidying
+    if (hasTasks && !isTaskLine) {
+      // Asked for as a chip, so it goes in before the chips that are only nice to have.
+      add(1, 2, `Tasks ${'▬'.repeat(8)} ${taskCount}`, (
+        <Box key="tasks" flexDirection="row" gap="xs" alignItems="center" flexShrink={0}>
+          {isFramed ? null : <Text size="caption" dimColor>Tasks</Text>}
+          {pr.meters === 'bar' ? taskBar(8) : null}
+          {smallButton({ Text, Button }, 'tasks-open', taskCount, openTasks, { weight: strong })}
+        </Box>
+      ), 'tasks', false, 'Tasks')
+    }
+    const roomy = e.props.bodyColumns ?? 120
+    const below: RenderChildren[] = []
+    const taskLine = (room: number) => {
+      const barW = pr.meters !== 'bar' ? 0 : isNarrow ? 8 : 20
+      return (
+        <Box key="line-tasks" flexDirection="row" gap="sm" alignItems="center">
+          <Text size="caption" dimColor>Tasks</Text>
+          {barW ? taskBar(barW) : null}
+          <Box flexShrink={0}>{smallButton({ Text, Button }, 'tasks-open', taskCount, openTasks, { weight: strong })}</Box>
+          {doing ? <Text size="caption" dimColor wrap="truncate">{cut(doing, Math.max(8, room - barW - 24))}</Text> : null}
+        </Box>
+      )
+    }
+    if (pr.agentLines && working.length && !folded && !tidying) {
+      const shownAgents = working.slice(0, pr.agentLines)
+      const factsOf = (a: AgentRow) => [span(minsUntil(t, a.startedAt)), a.model && modelName(a.model), a.tokens && `${k(a.tokens)} tokens`, a.usd && `~${usd(a.usd)}`].filter(Boolean).join(' · ')
+      // Three columns, so the lines read as a table.
+      const kindW = Math.min(16, Math.max(...shownAgents.map(a => a.type.length)))
+      const factsW = isNarrow ? 0 : Math.max(...shownAgents.map(a => factsOf(a).length))
+      const taskW = Math.max(8, Math.min(Math.max(...shownAgents.map(a => a.task.length)), roomy - kindW - factsW - 10))
+      for (const a of shownAgents) {
+        below.push(
+          <Box key={`line-agent-${a.id}`} flexDirection="row" gap="sm" alignItems="center">
+            <Box width={kindW} flexShrink={0}><Text size="caption" color={hue('accent')}>{cut(a.type, kindW)}</Text></Box>
+            <Box width={taskW} flexShrink={0}><Text size="caption" wrap="truncate">{cut(a.task, taskW)}</Text></Box>
+            {isNarrow ? null : <Text size="caption" dimColor tabular>{factsOf(a)}</Text>}
+          </Box>,
+        )
+      }
+      const more = working.length - pr.agentLines
+      if (more > 0) below.push(<Box key="line-agents-more" flexDirection="row">{smallButton({ Text, Button }, 'agents-more', `+${more} more agent${more === 1 ? '' : 's'}`, () => void $.ui.open({ id: AGENTS_PANE, title: 'Agents' }), { dimColor: true })}</Box>)
+    }
+    if (pr.foldKey && !tidying) {
+      const word = folded ? 'Unfold' : 'Fold'
+      // A terminal draws the key in front: "f: Fold".
+      add(2, folded ? 0 : 20, `f: ${word}`, (
+        <Button key="fold" plain hotkey={pr.foldKey} label={word} onPress={() => void changePrefs($, q => ({ ...q, isFolded: !q.isFolded }))}>
+          <Text size="caption" dimColor>{word}</Text>
+        </Button>
+      ), 'fold')
+    }
     add(2, 0, '▸', smallButton({ Text, Button }, 'toggle', open ? '▾' : '▸', () => void showDetails(), { dimColor: true }), 'toggle')
 
     if (isQuiet) {
@@ -3226,17 +3539,37 @@ export const register: Register = on => {
       }
     }
 
+    // Folded: room left, and whatever needs the person.
+    if (folded) {
+      lines.length = 0
+      items = items.filter(it => it.needsYou || ['ctx', 'five_hour', 'clear', 'risk', 'fold', 'toggle'].includes(it.key))
+    }
+
     // Arranged by the person: one run from the left in their order, and what comes last drops first.
     const isArranged = pr.order.length > 0
+    const chipOf = (key: string): Chip => (CHIPS.includes(key as Chip) ? key as Chip : key === 'ctx' || key === 'compact' || key === 'clear' ? 'context' : key === 'tested' ? 'changes' : key === 'risk-ask' ? 'risk' : key.startsWith('mode-') ? 'modes' : ['turns', 'tools', 'files'].includes(key) ? 'counts' : 'limits')
+    const isControl = (it: Item) => it.key === 'toggle' || it.key === 'fold'
+    if (tidying) {
+      for (const it of items) {
+        if (isControl(it)) continue
+        const c = chipOf(it.key)
+        it.cells += 3
+        it.node = (
+          <Box key={`tidy-${it.key}`} flexDirection="row" gap="xs" alignItems="center" flexShrink={0}>
+            {it.node}
+            {smallButton({ Text, Button }, `tidy-off-${it.key}`, '✕', () => void changePrefs($, q => withPatch(q, { off: [...new Set([...q.off, c])] })), { weight: strong, color: hue('link') })}
+          </Box>
+        )
+      }
+    }
     if (isArranged) {
       const order = fullOrder(pr.order)
-      const chipOf = (key: string) => (CHIPS.includes(key as Chip) ? key as Chip : key === 'ctx' || key === 'compact' || key === 'clear' ? 'context' : key === 'tested' ? 'changes' : key === 'risk-ask' ? 'risk' : key.startsWith('mode-') ? 'modes' : ['turns', 'tools', 'files'].includes(key) ? 'counts' : 'limits')
-      const place = (it: Item) => (it.key === 'toggle' ? -1 : order.indexOf(chipOf(it.key)))
+      const place = (it: Item) => (isControl(it) ? -1 : order.indexOf(chipOf(it.key)))
       items.sort((a, b) => place(a) - place(b))
       // A warning always has room, and so do failed tests.
-      for (const it of items) it.prio = it.key === 'risk' || (it.key === 'tested' && it.prio === 3) ? 0 : place(it) + 1
+      for (const it of items) it.prio = it.key === 'fold' ? it.prio : it.key === 'risk' || (it.key === 'tested' && it.prio === 3) ? 0 : place(it) + 1
     }
-    const isLeft = (it: Item) => (isArranged ? it.key !== 'toggle' : it.group === 0)
+    const isLeft = (it: Item) => (isArranged ? !isControl(it) : it.group === 0)
 
     const budget = Math.max(30, (e.props.bodyColumns ?? 120) - 6)
     const kept = new Set<string>()
@@ -3244,7 +3577,8 @@ export const register: Register = on => {
     let isFull = false
     for (const it of [...items].sort((a, b) => a.prio - b.prio)) {
       // In the person's own order a smaller chip never jumps ahead of one that did not fit.
-      if (isFull || used + it.cells > budget) {
+      // The widths are generous guesses, so the last small control may use what they leave spare.
+      if (it.key === 'fold' ? used + it.cells > budget + 6 : isFull || used + it.cells > budget) {
         isFull = isArranged
         continue
       }
@@ -3258,18 +3592,26 @@ export const register: Register = on => {
     const moreShown = await read($, moreOpen)
     const left = items.filter(it => !kept.has(it.key)).sort((a, b) => a.prio - b.prio)
     // "not tested" alone is not worth a second row.
-    const dropped = left.length === 1 && left[0]!.key === 'tested' ? [] : left
+    const waitingRoom = left.filter(it => it.key !== 'fold') // a control, not worth a row either
+    const dropped = waitingRoom.length === 1 && waitingRoom[0]!.key === 'tested' ? [] : waitingRoom
+    // Where the first row is full, Fold sits at the end of the second, so its key always works there.
+    const lateFold = dropped.length ? left.find(it => it.key === 'fold')?.node ?? null : null
+    // With nothing for its left half, the second row carries the task list there instead of leaving a gap.
+    const lateCells = dropped.reduce((sum, it) => sum + it.cells, lateFold ? 9 : 0)
+    const isShared = isTaskLine && !folded && dropped.length > 0 && pr.rows >= 2 && !isFramed && !dropped.some(isLeft) && lateCells < roomy - 50
+    if (isTaskLine && !folded && !isShared) below.unshift(taskLine(roomy))
     const overflow = dropped.length
       // A second row of frames would take six lines, so there the rest waits behind +N.
-      ? pr.rows >= 2 && !isFramed
+      ? pr.rows >= 2 && !isFramed && !folded
         ? (
             // Under the first row's halves: meters on the left, the rest on the right.
             <Box key="row2" flexDirection="row" alignItems="center" justifyContent="space-between" gap="md">
               <Box key="left2" flexDirection="row" alignItems="center" columnGap="md" flexWrap="wrap" flexShrink={isArranged ? 1 : 0}>
-                {dropped.filter(isLeft).map(it => it.node)}
+                {isShared ? taskLine(roomy - lateCells - 4) : dropped.filter(isLeft).map(it => it.node)}
               </Box>
               <Box key="right2" flexDirection="row" alignItems="center" justifyContent="flex-end" columnGap={isTerminal ? 'md' : 'sm'} flexWrap="wrap" flexShrink={1}>
                 {dropped.filter(it => !isLeft(it)).map(it => it.node)}
+                {lateFold}
               </Box>
             </Box>
           )
@@ -3283,11 +3625,20 @@ export const register: Register = on => {
                 label={moreShown ? 'less ▴' : `+${dropped.length} more ▾`}
                 onPress={() => void update($, moreOpen, v => !v)}
               />
+              {lateFold}
             </Box>
           )
       : null
 
     const flown = `${u.context.isEstimate ? '~' : ''}${ctxPct}%`
+    const tidyRow = tidying ? (
+      <Box key="tidy-row" flexDirection="row" flexWrap="wrap" gap="md" alignItems="center">
+        <Text size="caption" dimColor>Click ✕ to take a chip off the band. Settings brings it back.</Text>
+        {(await read($, undo)).length ? smallButton({ Text, Button }, 'tidy-undo', 'Undo', () => void undoPrefs($), { weight: strong, color: hue('link') }) : null}
+        {smallButton({ Text, Button }, 'tidy-done', 'Done', () => void update($, isTidying, () => false), { weight: strong, color: hue('link') })}
+      </Box>
+    ) : null
+
     const flightRow = isFlying ? (
       <Box key="flight" flexDirection="row" gap="xs" alignItems="center">
         <Text size="caption" dimColor>{short('Context')}</Text>
@@ -3298,6 +3649,7 @@ export const register: Register = on => {
 
     const row = (
       <Box key="rows" flexDirection="column" gap="xs">
+      {tidyRow}
       {flightRow}
       {lines}
       <Box key="row" flexDirection="row" alignItems="center" justifyContent="space-between" gap="md">
@@ -3309,6 +3661,7 @@ export const register: Register = on => {
         </Box>
       </Box>
       {overflow}
+      {below}
       </Box>
     )
 
@@ -3347,7 +3700,13 @@ export const register: Register = on => {
         </Box>
       </Box>
     )
-    const modelRow = fit && !isFit ? helpLine('hint-model', 'Model', [
+    // On automatic there is nothing to click: say what the prompt will run on.
+    const { pick: lastPick, isPaused } = await read($, auto)
+    const willRun = pr.autoModel && !isPaused && !nowModel.startsWith('fable') && hint.draft ? autoPickFor(hint.draft, lastPick, pr, nowModel, u.context.tokens ?? 0) : null
+    const modelRow = pr.autoModel && !isPaused ? (willRun && willRun !== lastPick ? helpLine('hint-model', 'Model', [
+      <Text key="model-auto" size="caption">{[willRun.model && cap(willRun.model), willRun.effort].filter(Boolean).join(' · ')}</Text>,
+      <Text key="model-why" size="caption" dimColor>{`automatic: ${willRun.why}`}</Text>,
+    ]) : null) : fit && !isFit ? helpLine('hint-model', 'Model', [
       smallButton(ui2, 'model-use', isSameModel ? `Set thinking to ${fit.effort}` : `Switch to ${fitLabel}`, () => void switchSession($, { model: isSameModel ? undefined : fit.model, effort: fit.effort }, e.surface), action),
       <Text key="model-why" size="caption" dimColor>{fit.why}</Text>,
     ]) : null
@@ -3368,6 +3727,7 @@ export const register: Register = on => {
           {MODELS.map(m => (
             <Button key={`pick-model-${m}`} plain dimColor={!nowModel.startsWith(m)} label={cap(m)} onPress={() => void pickNow($, { model: m }, e.surface)} />
           ))}
+          <Button key="pick-model-auto" plain dimColor={!pr.autoModel || isPaused} label="Automatic" onPress={() => void autoOn($)} />
         </Box>
         <Box key="picker-efforts" flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm">
           <Text size="caption" dimColor>Thinking</Text>
@@ -3469,7 +3829,7 @@ export const register: Register = on => {
       return (
         <Box flexDirection="column" gap="xs" paddingX="xs">
           {welcomeRow}
-          {hintRow}
+          {folded ? null : hintRow}
           {row}
         </Box>
       )
@@ -3479,7 +3839,7 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column" gap="xs" paddingX="xs">
         {welcomeRow}
-        {hintRow}
+        {folded ? null : hintRow}
         {row}
         <Box flexDirection="column" gap="xs" paddingX="sm" paddingY="xs" borderStyle="round" borderColor="promptBorder">
           {details}

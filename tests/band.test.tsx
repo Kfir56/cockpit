@@ -1245,8 +1245,8 @@ test('changing the band switch keeps the preset, /band off flips it to Custom', 
 
 test('the default is Balanced and the 0.6.0 defaults stay frozen', async () => {
   expect(DEFAULT_PREFS).toEqual(applyPreset(DEFAULT_PREFS, 'balanced'))
-  expect(PRESETS.balanced.off).toEqual(['time', 'counts', 'streak', 'cost', 'modes'])
-  expect(V060_DEFAULTS.off).toEqual(['streak', 'counts'])
+  expect(PRESETS.balanced.off).toEqual(['time', 'counts', 'streak', 'cost', 'modes', 'weather', 'pet'])
+  expect(V060_DEFAULTS.off).toEqual(['streak', 'counts', 'weather', 'pet'])
   expect(V060_DEFAULTS.preset).toBe('custom')
 })
 
@@ -2716,7 +2716,7 @@ test('Custom brings back your own arrangement after a preset, also in a later se
 
 test('a kept arrangement that is damaged reads as safe values', () => {
   expect(normalizePrefs({ custom: { off: ['git', 'nope'], rows: 9, suggest: 'x' } }).custom).toEqual({
-    off: ['git'], rows: 2, cardOff: [], suggest: true, promptHints: true, modelHint: true,
+    off: ['git', 'weather', 'pet'], rows: 2, cardOff: [], suggest: true, promptHints: true, modelHint: true,
   })
   expect(normalizePrefs({ custom: 'x' }).custom).toBe(null)
 })
@@ -2726,7 +2726,7 @@ test('Settings says which chips are on with nothing to show', async ($, on) => {
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const p = await pane($, 'usage-settings')
   const line = (await p.find({ type: 'Text', text: /^On, but nothing to show/ }))?.text
-  expect(line).toMatch(/Risk, Changes, Agents/)
+  expect(line).toMatch(/Risk, Changes, Tasks, Agents/)
   expect(line).not.toMatch(/Git|Updates|Context/)
   await p.unmount()
 })
@@ -2776,7 +2776,7 @@ test('/band settings <group> opens that group, and an unknown one lists the name
   await $.command.run({ command: 'band', args: 'settings risk' })
   const p = await pane($, 'usage-settings')
   expect(await label(p, 'grp-risk')).toBe('▾ Risky commands')
-  expect((await $.command.run({ command: 'band', args: 'settings nope' })).text).toContain('alerts, risk, type, look, skills')
+  expect((await $.command.run({ command: 'band', args: 'settings nope' })).text).toContain('alerts, sound, risk, type, auto, extras, look, skills, share')
   await p.unmount()
 })
 
@@ -2812,5 +2812,132 @@ test('when only the thinking level differs, the button says just that', async ($
   await $.prompt.change({ text: 'the login button is broken on the settings screen', cursor: 0, origin: { kind: 'history' } })
   await clock.advance(500)
   expect((await ui.find({ type: 'Button', key: 'model-use' }))?.props.label).toBe('Set thinking to high')
+  await ui.unmount()
+})
+
+const ON_ALL = { ...DEFAULT_PREFS, off: [] }
+const newTasks = async $ => {
+  await $.tool.call({ tool: 'TodoWrite', todos: [{ content: 'Read the code', status: 'completed' }, { content: 'Write the fix', status: 'in_progress' }, { content: 'Test it', status: 'pending' }] })
+}
+
+test("Claude's task list draws as a line or as a chip, and goes when it is done", async ($, on) => {
+  stubEngine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await newTasks($)
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...BAND, surface })
+    expect(await label(ui, 'tasks-open')).toBe('1 of 3')
+    expect(await ui.find({ type: 'Text', text: 'Write the fix' })).toBeDefined()
+    await ui.unmount()
+  }
+  const p = await pane($, 'usage-settings')
+  await p.press({ key: 'grp-extras' })
+  await p.press({ key: 'set-tasks-chip' })
+  await p.unmount()
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await label(ui, 'tasks-open')).toBe('1 of 3')
+  expect(await ui.find({ type: 'Text', text: 'Write the fix' })).toBe(undefined)
+  await $.tool.call({ tool: 'TodoWrite', todos: [{ content: 'Test it', status: 'completed' }] })
+  expect(await ui.find({ type: 'Button', key: 'tasks-open' })).toBe(undefined)
+  await ui.unmount()
+})
+
+test('each helper agent gets a line, up to the number picked', async ($, on) => {
+  const agent = (id: string, task: string) => ({ id, type: 'Explore', description: task, status: 'running', startTime: Date.now() - 120_000, model: 'claude-sonnet-5-6', tokenCount: 40_000 })
+  stubEngine(on, { agents: [agent('a', 'Find the callers'), agent('b', 'Read the tests'), agent('c', 'Check the docs')], store: { prefs: { ...DEFAULT_PREFS, agentLines: 2 } } })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: 'Find the callers' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'Check the docs' })).toBe(undefined)
+  expect(await label(ui, 'agents-more')).toBe('+1 more agent')
+  // A busy band still has its Fold button, so the key works.
+  expect(await label(ui, 'fold')).toBe('Fold')
+  await ui.unmount()
+})
+
+test('Fold keeps the essentials and Unfold brings the rest back', async ($, on) => {
+  stubEngine(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await newTasks($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect((await ui.find({ type: 'Button', key: 'fold' }))?.props.hotkey).toBe('f')
+  await ui.press({ key: 'fold' })
+  expect(await ui.find({ type: 'Text', text: '31%' })).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: 'model' })).toBe(undefined)
+  expect(await ui.find({ type: 'Button', key: 'tasks-open' })).toBe(undefined)
+  await ui.press({ key: 'fold' })
+  expect(await ui.find({ type: 'Button', key: 'model' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('Tidy puts a ✕ beside each chip, and Undo brings a chip back', async ($, on) => {
+  stubEngine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'band', args: 'tidy' })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'tidy-off-git' })
+  expect(await ui.find({ type: 'Text', text: 'main' })).toBe(undefined)
+  await ui.press({ key: 'tidy-undo' })
+  expect(await ui.find({ type: 'Text', text: 'main' })).toBeDefined()
+  await ui.press({ key: 'tidy-done' })
+  expect(await ui.find({ type: 'Button', key: 'tidy-off-git' })).toBe(undefined)
+  await ui.unmount()
+})
+
+test('a sound plays when Claude waits for an answer, not for a dialog the person opened', async ($, on) => {
+  const played: string[] = []
+  stubEngine(on, { store: { prefs: { ...DEFAULT_PREFS, soundAsk: true } } })
+  on('audio.play', (_, e) => (played.push(e.clip.asset), { value: undefined }))
+  on('session.state', (_, e) => ({ status: e.status }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.session.state({ status: 'waiting', waitingFor: 'dialog open' })
+  await $.session.state({ status: 'busy' })
+  await $.session.state({ status: 'waiting', waitingFor: 'permission prompt' })
+  await $.session.state({ status: 'waiting', waitingFor: 'permission prompt' })
+  await new Promise(done => setTimeout(done, 20))
+  expect(played).toEqual(['sounds/chime.wav'])
+})
+
+test('the weather is asked for only once a town is set', async ($, on) => {
+  const fetched: string[] = []
+  stubEngine(on, { fetched, store: { prefs: ON_ALL } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(fetched.filter(u => u.includes('open-meteo'))).toEqual([])
+  const p = await pane($, 'usage-settings')
+  await p.press({ key: 'grp-extras' })
+  await p.input({ key: 'set-place', text: 'Nowhere' })
+  expect(fetched.filter(u => u.includes('open-meteo'))).toHaveLength(1)
+  await p.unmount()
+})
+
+test('the pet and its name show, and a click says how it is', async ($, on) => {
+  const toasts: string[] = []
+  stubEngine(on, { toasts, store: { prefs: { ...DEFAULT_PREFS, off: ['weather'], petKind: 'owl', petName: 'Miso' } } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop', props: { ...BAND.props, bodyColumns: 200 } })
+  expect(await ui.find({ type: 'Text', text: '{^.^}' })).toBeDefined()
+  await ui.press({ key: 'pet' })
+  expect(toasts.at(-1)).toBe('Miso is fine.')
+  await ui.unmount()
+})
+
+test('the automatic model names the request, and a model picked by hand pauses it', async ($, on) => {
+  const sent: unknown[] = []
+  stubEngine(on, { store: { prefs: { ...DEFAULT_PREFS, autoModel: true } }, context: { percent: 5, tokens: 10_000, window: 200_000 } })
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('turn.step', async function* (_, e) { sent.push([e.model, e.effort]); return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn', usage: null } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ask = async () => {
+    await $.prompt.submit({ text: 'what is a closure in javascript?' })
+    for await (const _ of $.turn.step({ turnId: 't', index: 0, model: 'claude-opus-5-5', effort: 'high', messageCount: 1 })) { /* drained */ }
+  }
+  await ask()
+  expect(sent.at(-1)).toEqual(['haiku', 'low'])
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await label(ui, 'model')).toBe('Haiku · low auto')
+  await ui.press({ key: 'model' })
+  await ui.press({ key: 'pick-model-opus' })
+  await ask()
+  expect(sent.at(-1)).toEqual(['claude-opus-5-5', 'high'])
   await ui.unmount()
 })

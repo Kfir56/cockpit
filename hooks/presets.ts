@@ -20,7 +20,7 @@ export const PRESETS: Record<PresetName, Pick<Prefs, PresetKeys>> = {
     modelHint: false,
   },
   balanced: {
-    off: except(['context', 'limits', 'model', 'changes', 'turn', 'cache', 'git', 'risk', 'updates', 'agents']),
+    off: except(['context', 'limits', 'model', 'changes', 'turn', 'cache', 'git', 'risk', 'updates', 'agents', 'tasks']),
     rows: 2,
     cardOff: [],
     suggest: true,
@@ -35,7 +35,7 @@ const PRESET_KEYS = Object.keys(PRESETS.balanced) as PresetKeys[]
 /** 0.6.0's defaults, exactly, so an existing user's band does not change on update. */
 export const V060_DEFAULTS: Prefs = Object.freeze({
   isHidden: false,
-  off: Object.freeze(['streak', 'counts']) as unknown as Chip[],
+  off: Object.freeze(['streak', 'counts', 'weather', 'pet']) as unknown as Chip[],
   alerts: true,
   ctxAlert: 85,
   limitAlert: 90,
@@ -67,6 +67,21 @@ export const V060_DEFAULTS: Prefs = Object.freeze({
   preset: 'custom',
   theme: 'default',
   style: 'classic',
+  soundAsk: false,
+  soundDone: false,
+  soundAfter: 30,
+  sound: 'chime',
+  autoModel: false,
+  autoModels: Object.freeze(['haiku', 'sonnet', 'opus']) as unknown as Prefs['autoModels'],
+  autoEffort: true,
+  tasksAs: 'line',
+  agentLines: 0,
+  isFolded: false,
+  foldKey: 'f',
+  weatherPlace: '',
+  weatherUnit: 'c',
+  petKind: 'cat',
+  petName: '',
   custom: null,
 })
 

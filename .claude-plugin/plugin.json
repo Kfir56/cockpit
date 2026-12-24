@@ -1,7 +1,7 @@
 {
   "name": "cockpit",
   "displayName": "Cockpit",
-  "version": "0.36.0",
+  "version": "0.37.0",
   "description": "A slim band above the prompt: usage meters, skill suggestions while you type, what changed, risk warnings, update checks, saved prompts and a session recap",
   "author": {
     "name": "Kfir56",
@@ -31,7 +31,9 @@
   "network": {
     "hosts": [
       "registry.npmjs.org",
-      "raw.githubusercontent.com"
+      "raw.githubusercontent.com",
+      "geocoding-api.open-meteo.com",
+      "api.open-meteo.com"
     ]
   }
 }

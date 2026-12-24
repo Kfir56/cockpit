@@ -4,7 +4,7 @@ import type { Chip, Prefs } from '../types'
 import { CHIPS, DEFAULT_PREFS, normalizePrefs } from './prefs'
 
 /** The order the band draws when nobody arranged it: meters, then safety, then the rest. */
-const BAND_ORDER: Chip[] = ['context', 'limits', 'cache', 'risk', 'agents', 'changes', 'git', 'turn', 'updates', 'model', 'modes', 'time', 'counts', 'streak', 'cost']
+const BAND_ORDER: Chip[] = ['context', 'limits', 'cache', 'risk', 'tasks', 'agents', 'changes', 'git', 'turn', 'updates', 'model', 'modes', 'time', 'counts', 'streak', 'weather', 'pet', 'cost']
 
 /** Every chip once: the person's order first, then any it does not name (a chip added in a later version). */
 export function fullOrder(order: Chip[]): Chip[] {
@@ -21,10 +21,10 @@ export function moveChip(order: Chip[], off: Chip[], chip: Chip, step: -1 | 1): 
 }
 
 /**
- * Never part of a shared setup: what Claude is told to load (pins), and the risk warnings, so a setup
- * from someone else can't put words in a prompt or turn a warning off.
+ * Never part of a shared setup: what Claude is told to load (pins), the risk warnings and the automatic model
+ * choice, so a setup from someone else can't put words in a prompt, turn a warning off or spend more. The town is private.
  */
-const OWN = ['pinned', 'hiddenModes', 'riskOff', 'riskAsk', 'isHidden', 'custom'] as const satisfies readonly (keyof Prefs)[]
+const OWN = ['pinned', 'hiddenModes', 'riskOff', 'riskAsk', 'isHidden', 'isFolded', 'autoModel', 'autoModels', 'autoEffort', 'weatherPlace', 'custom'] as const satisfies readonly (keyof Prefs)[]
 const isShared = (key: string) => !(OWN as readonly string[]).includes(key)
 
 const TAG = 'cockpit-setup'

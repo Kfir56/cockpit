@@ -114,7 +114,7 @@ While permissions are bypassed, the band offers this in one click.
 
 ### What Claude is doing
 After Claude edits files: `Changed 3 files +120 −30`. Click it to see them and ask for a review or tests.
-While helper agents work, `2 agents` opens the list of their tasks.
+While helper agents work, `2 agents` opens the list of their tasks. A progress bar follows Claude's own task list.
 
 </td>
 <td valign="top">
@@ -195,6 +195,9 @@ Every chip can be turned off with `/band off <chip>`.
 | Time | "Session": how long this session has been open. |
 | Counts | Prompts sent, tools Claude ran and files it touched in this session. A count shows once it is above zero. |
 | Streak | How many days in a row you have used Claude. |
+| Tasks | How far Claude is on its own task list, and what it does now. Click it to see the list. |
+| Weather | The weather in a town you type in Settings, Extras. Off by default. |
+| Pet | A small animal that shows how the session goes. It watches Claude work, asks when Claude waits for you, worries when something is red and sleeps when nothing happens. Off by default. |
 
 <details>
 <summary><b>While you type</b> (no model calls and no tokens, except when you click Improve)</summary>
@@ -215,7 +218,7 @@ The best suggestion shows on one line, with **Improve** beside it; **+N more** o
 | Preset | Chips shown | While you type |
 | --- | --- | --- |
 | Minimal | Context, Limits (5h and week), Risk, Updates | Off |
-| **Balanced** (new installs) | Minimal plus Model, Changes, Agents, Timer, Cache and Git | Suggestions, tips and model fit on |
+| **Balanced** (new installs) | Minimal plus Model, Changes, Tasks, Agents, Timer, Cache and Git | Suggestions, tips and model fit on |
 | Everything | Every chip, with a second row | Everything on |
 
 If you change something, the preset reads **Custom**. Try another preset and cockpit keeps your own arrangement: click Custom to bring it back.
@@ -269,17 +272,20 @@ At the top: the Show the band switch, the preset row, and **On the band**, every
 
 **Change the order** puts the chips in your own order: the first is leftmost, and the last ones move first when the band runs out of room.
 
-Below that, six folded groups for the finer settings. One is open at a time, and `/band settings risk` (or `alerts`, `type`, `look`, `skills`, `share`) opens Settings at that group:
+Below that, nine folded groups for the finer settings. One is open at a time, and `/band settings risk` (or `alerts`, `sound`, `type`, `auto`, `extras`, `look`, `skills`, `share`) opens Settings at that group:
 
 <details>
 <summary><b>What each group holds</b></summary>
 
 - **Alerts**: popups when context or limits pass a percent you pick, after a long stretch without a break, or for a new record, and a daily budget. **Compact by itself at** (off by default) shrinks the conversation to a summary after a reply once context passes the percent you pick, like `/compact`. It waits while Claude or a helper agent is working. **Helper agents alert at** ($2 by default) pops up while helper agents still work, once together they pass that amount at API prices, and again each time it doubles. **Repeat my rules after compacting** (on by default) tells Claude again what you said not to do, such as "don't touch config.json". It finds rules in English and Hebrew by their wording, so it can miss one; `/band rules` shows what it found. The rules are kept only while the chat is open, never saved: a chat you reopen later starts without them.
+- **Sounds**: one when Claude needs you, one when it is done with a reply longer than you pick, and which sound. Click a sound to hear it.
 - **Risky commands**: which risky actions to warn about. **Ask me before these run** (off by default) makes Claude wait for your OK before a risky command runs, even in modes that skip permissions. In a terminal, a line above the question names the risk, though Claude Code sometimes hides that line. In runs with nobody to ask, such as `claude -p`, the command is refused. It is a safety net, not a wall: a command written to hide what it does can get past it.
 - **While you type**: suggestions, prompt tips, model and thinking suggestions, and how many to show.
+- **Automatic model**: cockpit picks the model for each prompt, and the thinking level if you like, among the models you allow. It judges the words of the prompt, so it can be wrong. It never leaves Fable, does not move a long chat to a cheaper model, and leaves your default model as it is. Pick a model yourself and it pauses for that session; **Automatic** in the model list brings it back.
+- **Extras**: the task list as a line or a chip, how many lines helper agents get, the fold key, the town and unit for the weather, and the pet with its name.
 - **Look**: the band's style, the colour theme, a second row or `+N more`, short labels, meter bars, when meters turn orange and red, which sections the details card shows, and which modes to show.
 - **Skills**: one list, each skill once, with where it comes from (your setup, or pinned by you). Each skill has two buttons. **On / Off in this session** changes only the chat you are in, from your next message, and keeps the pin. **Pin for every session / Remove pin** decides what new sessions load. A skill your CLAUDE.md or a plugin asks for can be turned off for this session only; to stop it for good, change your CLAUDE.md or that plugin. Type in **Add a skill** to find more.
-- **Your setup**: **Copy my setup** turns your look, chips and alerts into one line of text; paste it under **Use a setup** on another computer, or send it to a teammate. Pinned skills and risk warnings are never part of it, so someone else's setup can't change those.
+- **Your setup**: **Copy my setup** turns your look, chips and alerts into one line of text; paste it under **Use a setup** on another computer, or send it to a teammate. Pinned skills, risk warnings, the automatic model and your town are never part of it, so someone else's setup can't change those.
 
 Every number (alert percents, budget, Break after, how many skills and connectors) offers ready values plus **Custom…**, which opens a field for your own number.
 
@@ -292,6 +298,8 @@ Back to defaults and `/band reset` return to Balanced, the Classic style and the
 ```
 /band          show or hide the band
 /band hide · /band show   hide or show the band
+/band fold     fold the band to its essentials, or unfold it
+/band tidy     a ✕ next to each chip, to take it off the band
 /band stats    today, week, streak, records, achievements
 /band insights where your usage went: by day, project and model
 /band skills   browse every skill, click one to use it
@@ -305,7 +313,7 @@ Back to defaults and `/band reset` return to Balanced, the Classic style and the
 /band updates  Claude Code and cockpit versions, and how to update
 /band recap    what this session did, and what is left
 /band settings every option, in a pane
-/band settings <group>   open it at one group (alerts, risk, type, look, skills, share)
+/band settings <group>   open it at one group (alerts, sound, risk, type, auto, extras, look, skills, share)
 /band welcome  show the welcome card again
 /band pin <skill> · /band unpin <skill>   load a skill in every session
 /band reset    settings back to Balanced (pinned skills and hidden modes stay)
@@ -394,11 +402,15 @@ ends. Remove it all by uninstalling cockpit.
 | `node` with a short script | as a session starts, and with the Modes chip | reads your `CLAUDE.md` files, and reads or writes a mode's own `~/.claude/.<name>-active` file |
 | `claude --version` | when it looks for updates | the version installed |
 | `claude update`, `claude plugin update`, or `git pull` in cockpit's folder | only when you click **Update now** | the update you asked for |
+| `powershell`, `paplay` or `aplay` | in a terminal on Windows or Linux, only with sounds on | plays the sound file that comes with cockpit |
 | `claude plugin install` | only when you click **Install** twice | the plugin you picked |
 
 **What it fetches:** two public files, to learn the newest versions. They are Claude Code's entry on npm
 (`registry.npmjs.org`) and cockpit's `plugin.json` on GitHub (`raw.githubusercontent.com`). It sends nothing
 about you, and asks at most once every 4 hours. `/band off updates` hides the chip.
+
+**The weather, only if you type a town:** the town goes to [Open-Meteo](https://open-meteo.com) to find its place on the map, and
+the place's rounded position to read its weather, at most twice an hour. No town, no request.
 
 **What it can change in a session**
 
@@ -406,7 +418,7 @@ about you, and asks at most once every 4 hours. `/band off updates` hides the ch
   command, and a refusal from elsewhere stays a refusal.
 - It adds the names of your pinned skills to Claude's instructions, and a short note to your next message when you turn a
   skill on or off.
-- It changes the model or the thinking level only when you click them.
+- It changes the model or the thinking level only when you click them, or for each prompt if you turn on **Automatic model**.
 - After a compact, it adds one note for Claude that repeats what you said not to do. To find those sentences it reads
   each prompt as you send it. It keeps them in memory for the open chat only and never saves them. Turn this off with
   **Repeat my rules after compacting** in Settings, Alerts.

@@ -2,6 +2,21 @@
 
 All notable changes to cockpit. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.37.0
+
+### Added
+- **Claude's task list as a progress bar.** While Claude works through a list, a line shows how far it is and what it does now. Click it for the whole list. It can also be a chip in the row, or off.
+- **Sounds.** One when Claude waits for your answer, one when a long reply is done. Pick Chime, Bell, Drop or spoken words, and after how long a reply counts. Off until you turn them on.
+- **A line for each helper agent**, with its task, time, model and tokens. You pick how many lines; off by default.
+- **Fold.** A button, or a key you pick, shrinks the band to context, the 5h limit and warnings. `/band fold` does the same.
+- **Tidy.** `/band tidy` puts a ✕ beside each chip, so you can take it off right there.
+- **Automatic model.** cockpit can pick the model and thinking level for each prompt, among the ones you allow, without changing your default. Off until you turn it on. A model you pick yourself pauses it.
+- **Weather and a pet**, for fun: the weather in a town you type, and a small animal whose face shows how the session goes. Both off by default.
+- Settings has three new groups for these: Sounds, Automatic model and Extras.
+
+### Fixed
+- The session recap now follows the task tools of current Claude Code versions, not only the older one.
+
 ## 0.36.0
 
 ### Added
