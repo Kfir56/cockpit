@@ -1245,7 +1245,7 @@ test('changing the band switch keeps the preset, /band off flips it to Custom', 
 
 test('the default is Balanced and the 0.6.0 defaults stay frozen', async () => {
   expect(DEFAULT_PREFS).toEqual(applyPreset(DEFAULT_PREFS, 'balanced'))
-  expect(PRESETS.balanced.off).toEqual(['time', 'counts', 'streak', 'cost', 'modes'])
+  expect(PRESETS.balanced.off).toEqual(['time', 'counts', 'streak', 'cost', 'modes', 'weather', 'pet'])
   expect(V060_DEFAULTS.off).toEqual(['streak', 'counts', 'weather', 'pet'])
   expect(V060_DEFAULTS.preset).toBe('custom')
 })
@@ -2923,7 +2923,7 @@ test('the automatic model names the request, and a model picked by hand pauses i
   const sent: unknown[] = []
   stubEngine(on, { store: { prefs: { ...DEFAULT_PREFS, autoModel: true } }, context: { percent: 5, tokens: 10_000, window: 200_000 } })
   on('prompt.submit', (_, e) => ({ text: e.text }))
-  on('turn.step', async function* (_, e) { sent.push([e.model, e.effort]); return { turnId: e.turnId } })
+  on('turn.step', async function* (_, e) { sent.push([e.model, e.effort]); return { turnId: e.turnId, index: e.index } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ask = async () => {
     await $.prompt.submit({ text: 'what is a closure in javascript?' })
