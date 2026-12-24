@@ -3043,7 +3043,9 @@ export const register: Register = on => {
           lines.push(dashLine(x.kind, label, x.percent, resets, warn, windowGone(x, t)))
           continue
         }
-        add(0, x === five ? 1 : isTerminal ? 2 : 4, `${label} ${gauge} ${resets ?? ''} ${warn ?? ''}`, meter(x.kind, label, x.percent, warn, resets, false, windowGone(x, t)), x.kind, isLow(x.percent) || warn != null, label)
+        // In the newer styles a limit in the red goes in first, like the risk warning.
+        const isRed = style !== 'classic' && clamp(x.percent) >= pr.badAt
+        add(0, isRed ? 0 : x === five ? 1 : isTerminal ? 2 : 4, `${label} ${gauge} ${resets ?? ''} ${warn ?? ''}`, meter(x.kind, label, x.percent, warn, resets, false, windowGone(x, t)), x.kind, isLow(x.percent) || warn != null, label)
       }
     }
     const { shown: riskLabels, mode: evMode } = await riskState($, pr.riskOff)

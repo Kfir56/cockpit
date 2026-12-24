@@ -2320,6 +2320,21 @@ test('Instruments keeps a risk warning on screen and Instruments names its frame
   await ui.unmount()
 })
 
+test('a limit in the red is not pushed out by a risk warning in a thin terminal', async ($, on) => {
+  stubEngine(on, { store: { prefs: { style: 'panel', off: [] } } })
+  USAGE.rateLimits[0].percentUsed = 90
+  try {
+    await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+    await $.tool.call({ tool: 'Bash', command: 'git push --force' })
+    const ui = await $.ui.mount({ ...BAND, surface: 'terminal', props: { ...BAND.props, bodyColumns: 80 } })
+    expect(await ui.find({ type: 'Text', text: '90%' })).not.toBe(undefined)
+    expect(await ui.find({ type: 'Button', key: 'risk-dismiss' })).not.toBe(undefined)
+    await ui.unmount()
+  } finally {
+    USAGE.rateLimits[0].percentUsed = 40
+  }
+})
+
 test('the Quiet style shows only what needs you, and still watches limits whose chip is off', async ($, on) => {
   stubEngine(on, { store: { prefs: { style: 'quiet', off: ['limits', 'context', 'risk'] } } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
